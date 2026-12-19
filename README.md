@@ -1,4 +1,6 @@
-# AI Translator for TranslatePress
+# AI Translator for TranslatePress（中文名：AI 多语言助手）
+
+站在 TranslatePress 上用的一个插件，两样功能：**AI 翻译**和**站点地图同步**。后台在「设置 → AI 多语言助手」。
 
 TranslatePress 的 AI 翻译引擎，支持 **Google Gemini 原生接口**和**任意 OpenAI 兼容接口**（OpenAI、DeepSeek、智谱、OpenRouter、中转站）。
 
@@ -8,7 +10,10 @@ TranslatePress 的 AI 翻译引擎，支持 **Google Gemini 原生接口**和**�
 
 **旧坏译文体检与修复**：用同一套校验器扫描 TranslatePress 里已有的机器译文（错位、英文、截短、结构化数据损坏、占位符丢失），可导入外部候选清单、可选 AI 复核；人工勾选后先备份再改回「未翻译」交给补翻队列重翻，按批次逐字节回滚；人工译文从不动。人工核过的译文可以导入「已验收清单」，永不被修复；TranslatePress 用的不是本引擎时，补翻队列和修复都会停下。
 
+**站点地图同步**（需要 Yoast SEO + TranslatePress SEO Pack，没装就什么都不做）：译文修好并复查通过后，把这个语言网址在站点地图里的 `<lastmod>` 更新成验收时间，搜索引擎才知道这一页的译文变了。修复后自动登记，也可以手工登记、导入表格、按批次撤销。默认是「观察模式」，只记录、不改站点地图，要人确认才切到「同步」。原来单独装的「Alan Multilingual Sitemap Sync」插件的数据原样接着用，两个同时开着时只有它生效。网址（slug）翻译仍然是 TranslatePress 的事，本插件不碰。
+
 - 使用说明（英文）：见 [readme.txt](readme.txt)
+- 站点地图同步的方案和取舍：见 [docs/站点地图并入方案.md](docs/站点地图并入方案.md)
 - 架构与维护：见 [docs/架构与维护.md](docs/架构与维护.md)
 - 测试报告：见 [第一期](docs/测试报告-第一期.md)、[第二期](docs/测试报告-第二期.md)、[第三期](docs/测试报告-第三期.md)
 
@@ -26,7 +31,7 @@ TranslatePress 的 AI 翻译引擎，支持 **Google Gemini 原生接口**和**�
 
 1. **先做整站备份**（主机面板或备份插件），至少要包含数据库。
 2. 「插件 → 安装插件 → 上传插件」，上传 zip 并启用。需要 TranslatePress（免费版即可）已启用。
-3. 「设置 → AI 翻译 → 设置」：选接口类型，填 API 密钥和模型，保存后点「运行连接测试」，确认能连通。品牌名、型号写进「保护词」。
+3. 「设置 → AI 多语言助手 → 设置」：选接口类型，填 API 密钥和模型，保存后点「运行连接测试」，确认能连通。品牌名、型号写进「保护词」。
 4. 「TranslatePress → 设置 → 自动翻译」：打开自动翻译，引擎选「AI 翻译（Gemini / OpenAI 兼容）」，保存。
 5. 原来用 HHG 的：到插件列表里**停用** HHG，**先不要删除**，万一要退回可以马上重新启用。以后稳定运行一段时间再删。
    - 引擎没换过来之前，本插件的补翻队列不会跑、修复也会拒绝，后台会显示红色提示——不会出现「装了新插件、实际还在用 HHG 翻译」。
@@ -34,17 +39,17 @@ TranslatePress 的 AI 翻译引擎，支持 **Google Gemini 原生接口**和**�
 
 ### 二、补齐没翻译的页面
 
-6. 「设置 → AI 翻译 → 补翻队列」：点「生成页面列表并开始」。队列在后台一页一页访问各语言页面，TranslatePress 照常把没翻的文字交给引擎翻译。
+6. 「设置 → AI 多语言助手 → 补翻队列」：点「生成页面列表并开始」。队列在后台一页一页访问各语言页面，TranslatePress 照常把没翻的文字交给引擎翻译。
    - 先用默认速度（每分钟 4 页）和每日字符上限，观察一两天再调。
    - 站点关了 WP-Cron 时，可以把这个页面开着点「从本页立即推进」，或用 `wp aitp queue run`。
    - 用了 CDN 或服务器整页缓存的，要让带 `aitp_nc` 参数的请求不走缓存。
 
 ### 三、查出并修复旧的错译
 
-7. 「设置 → AI 翻译 → 体检与修复」：点「开始体检」。体检只读，不改任何数据，也不花 AI 费用。
+7. 「设置 → AI 多语言助手 → 体检与修复」：点「开始体检」。体检只读，不改任何数据，也不花 AI 费用。
 8. 有人工核过、确认没问题的译文清单，先用「加入已验收清单」导入（按编号 + 原文 + 译文；编号对不上时按原文找）。这些行永远不会被修复。
 9. 有外部整理的错译候选清单，可以用「导入候选清单」导入，只有和网站当前内容完全一致的才会加入。
-10. **先给要修的页面做映射**：「设置 → AI 翻译 → 页面映射与测试记录」，填页面地址（默认语言，每行一个）、选语言，点「映射这些页面」。它以「只看不翻」的方式打开每个页面一次（不花 AI 费用、不改数据），记下页面上显示的是哪些文字行。
+10. **先给要修的页面做映射**：「设置 → AI 多语言助手 → 页面映射与测试记录」，填页面地址（默认语言，每行一个）、选语言，点「映射这些页面」。它以「只看不翻」的方式打开每个页面一次（不花 AI 费用、不改数据），记下页面上显示的是哪些文字行。
     - 为什么要做：TranslatePress 只把**文章正文里**的文字和页面关联起来；标题、菜单、主题和页面构建器里的文字不属于任何页面，不映射的话，修复时不知道该去哪个页面重翻。
     - 表格里每个页面 × 语言会显示：TranslatePress 关联的行数、页面上实际找到的行数（机器 / 人工 / 未翻译）、没有对应行的文字数；找到 0 行的标「未覆盖」。
     - 勾选页面可以「下载候选清单」（只含机器翻译的行），再用「导入候选清单」导入，就能按页对比、按页修复。
@@ -66,15 +71,30 @@ TranslatePress 的 AI 翻译引擎，支持 **Google Gemini 原生接口**和**�
 16. 测完：先在 TranslatePress 里**关掉自动翻译**，到「修复记录」把这次测试的批次都**回滚**（从最新的开始），再点**「撤销测试期间的译文」**（不满足这两条时它会拒绝并说明原因；被回滚过的行不会再动）——仍然完全是我们译文的行恢复到测试前的状态（多半是「未翻译」），之后被人改过的保留。
 17. 测试期间 TranslatePress 新增的行（页面上第一次出现的文字）只列出、可下载，**不删除**；要不要用整库备份恢复，由站长决定。
 
+### 五、站点地图同步（可选）
+
+需要 Yoast SEO 和 TranslatePress SEO Pack 都已启用。没装的话，这个页签只显示一句说明，别的什么都不做。
+
+18. 「设置 → AI 多语言助手 → 站点地图同步」。第一次打开是**观察模式**：只记下站点地图里有哪些译文网址，不改站点地图的任何内容。
+19. **第 1 步 读一遍站点地图**：点「读一遍全部子地图」，等它读完。之后站点地图每次被访问也会自动更新这份清单。
+20. **第 2 步 登记改过的译文**：
+    - 在「体检与修复」里修好的页面，复查通过后会**自动登记**（「修复记录」表里多了「站点地图」一列，写着登记了几页）。只登记这篇文章正文里改过的页面；菜单、页脚这类全站共用的文字不登记。
+    - 别处改的译文可以手工登记一条，或导入 CSV（列：`url,language,effective_at,before_sha256,after_sha256,evidence,verified`）。导入先预览、再确认。
+21. **第 3 步 开始同步**：勾选确认后点「开始同步」。从这时起，登记过的网址在站点地图里显示验收时间；没登记的网址一个字都不变。随时可以切回观察模式，站点地图立刻恢复原样。
+22. 登记错了：在「最近的登记批次」里按批次撤销；修复批次整批回滚时，它登记的记录会一起撤销。
+23. 命令行：`wp aitp sitemap status | read | import <文件> [--apply] | undo <批次> [--yes] | mode observe|sync | feed <修复批次>`。老命令 `wp amss import / status / undo` 和 PHP 函数 `amss_record_verified_changes()` 照旧能用。
+24. 原来单独装了「Alan Multilingual Sitemap Sync」的站点：升级本插件后什么都不会变（两个都开着时由它管）。确认无误后把它停用，本插件原样接手它的记录和模式，站点地图的输出一个字不差；它的数据表不动，随时可以换回去。
+
 ### 不会做的事
 
 - 不动 TranslatePress 里标为「人工翻译」的译文；不清空翻译表，不删任何行。
 - 不会自己动手修：体检查出来的问题，要么人工勾选修复，要么由人打开「分批自动修复」并点开始；它出问题会自己停，不会一口气改完。
+- 不翻译网址（slug）：那是 TranslatePress 的功能。站点地图同步只改 `<lastmod>` 这一个日期，不增删网址、不改 hreflang。
 - 不能保证语义完全准确：规则和 AI 复查只拦已知类型的错误，重要页面仍建议人工抽查。
 
 ## English
 
-A translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API. Translations are mapped by ID, whole answers are checked for misalignment, and every string is validated before TranslatePress saves it; strings that fail stay untranslated and are retried later. Old machine translations can be checked, repaired page by page (with a page map of which strings each page shows) with a backup, and rolled back exactly; a test journal undoes what was translated during a staging test. See [readme.txt](readme.txt).
+A translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API. Translations are mapped by ID, whole answers are checked for misalignment, and every string is validated before TranslatePress saves it; strings that fail stay untranslated and are retried later. Old machine translations can be checked, repaired page by page (with a page map of which strings each page shows) with a backup, and rolled back exactly; a test journal undoes what was translated during a staging test. With Yoast SEO and TranslatePress SEO Pack, the sitemap dates of translated addresses follow the fixes that were checked (observe mode by default). See [readme.txt](readme.txt).
 
 ## 开发
 

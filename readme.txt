@@ -69,6 +69,17 @@ Translations saved earlier by another engine may be misaligned, left in English 
 * Human translations (status "manually translated") are never listed, changed or restored over. No table is emptied, no row deleted, at most 1000 rows per action.
 * WP-CLI: `wp aitp audit scan|status|list|repair|rollback|import|ai-check|dismiss`, `wp aitp autofix status|settings|start|stop|run`, `wp aitp map start|run|stop|status|list|export|clear`, `wp aitp journal start|stop|status|undo|new-rows`.
 
+= Sitemap sync (optional) =
+
+With Yoast SEO and TranslatePress SEO Pack active, Settings → AI Translator → Sitemap sync keeps the `<lastmod>` of translated addresses in step with translation fixes. Without those two plugins this part does nothing.
+
+* Starts in observe mode: it only notes which translated addresses the sitemaps list and changes nothing. Sync mode has to be switched on by a person and can be switched off at any time; the sitemap is then exactly as before.
+* A repair made in Audit & repair is recorded by itself once its new translation passed the check: one record per page and language whose own content changed, dated at the time of the check. Text shared by the whole site (menus, footer) is not recorded. Rolling a repair back takes its records back.
+* Records can also be added by hand, imported from a CSV file (preview first) and undone per batch. An address that is not in the sitemap is refused with the reason.
+* Only the date changes. No address is added or removed and hreflang links are untouched. URL (slug) translation stays with TranslatePress.
+* It replaces the separate plugin "Alan Multilingual Sitemap Sync" and uses the same tables, so its records and mode are taken over as they are. While that plugin is active it stays in charge and this part only shows a note. Its WP-CLI commands (`wp amss …`) and the function `amss_record_verified_changes()` keep working.
+* WP-CLI: `wp aitp sitemap status | read | import <file> [--apply] | undo <batch> [--yes] | mode observe|sync | feed <repair batch>`.
+
 = Security =
 
 * The API key is stored encrypted (libsodium or AES-256-GCM, key derived from the site's secret keys) and is never shown again, put in a URL, logged or sent to the browser. It can also be set in wp-config.php with `define( 'AITP_API_KEY', '…' );`.
@@ -119,6 +130,7 @@ Updates come from the GitHub releases of this plugin. To turn update checks off:
 == Changelog ==
 
 = 0.7.0 (in progress, not released) =
+* New: Sitemap sync. The separate plugin "Alan Multilingual Sitemap Sync" 1.1.0 is now part of this plugin (same tables, same output), and repairs that passed their check are recorded by themselves. Off unless Yoast SEO and TranslatePress SEO Pack are active; observe mode by default.
 * Requires TranslatePress 3.3.5 or newer; older versions get an admin notice and the engine is not offered.
 * One text that the provider's content review refuses (HTTP 400 "Content Exists Risk" and similar) no longer pauses the engine: failed batches are split in halves until the one text is isolated; the rest of the batch is translated. The same applies to timeouts, safety blocks, truncated or unreadable answers.
 * Two different texts that get the same translation ("Contact" / "Contact us") no longer make the whole answer look misaligned: only those texts are asked again on their own.
