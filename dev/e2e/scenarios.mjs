@@ -36,6 +36,9 @@ const setOpt = ( obj ) => wp( 'eval', `$s = get_option('aitp_settings'); foreach
 const setLimit = ( n ) => wp( 'eval', `$m = get_option('trp_machine_translation_settings'); $m['machine_translation_limit'] = ${ n }; update_option('trp_machine_translation_settings', $m); echo 'ok';` );
 
 async function visit( lang, page ) {
+	// The WP-CLI calls block this process: let it notice first that the server closed an idle
+	// connection meanwhile, or the request goes out on it and fails ("other side closed").
+	await new Promise( ( r ) => setTimeout( r, 50 ) );
 	const t = Date.now();
 	const r = await fetch( `${ WP }/${ SLUG[ lang ] }/${ page }/`, { headers: { 'user-agent': 'aitp-e2e' } } );
 	await r.text();
@@ -1127,7 +1130,7 @@ const S = {
 		// would first run whatever else earlier scenarios left due.
 		const waiting = () => json( wp( 'eval', 'echo wp_json_encode(AITP_Cache_Purge::status());' ) ).waiting;
 		opt( 'aitp_e2e_purge_probe', 1 );
-		const ck = ev( '$u = get_user_by("login", "admin"); $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in"))));' ).c;
+		const ck = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in"))));' ).c;
 		let left = waiting();
 		for ( let i = 0; i < 3 && left > 0; i++ ) {
 			const r = await fetchRetry( 'http://localhost:8088/?aitp_e2e_crontick=1', { headers: { cookie: ck, 'user-agent': 'aitp-e2e' } } );
@@ -1375,14 +1378,15 @@ const S = {
 		// 0.6.4 (F07): with the real LiteSpeed Cache 7.9.3 (dev/e2e: `./wp.sh plugin install litespeed-cache --version=7.9.3`),
 		// no request carries more than 30 purge tags; long lists clear its whole cache once; a form is carried out once.
 		const ev = ( php ) => json( wp( 'eval', php ) );
-		const have = wp( 'plugin', 'is-installed', 'litespeed-cache' ) === '' ? true : false;
+		let have = false;
+		try { wp( 'plugin', 'is-installed', 'litespeed-cache' ); have = true; } catch ( e ) {} // Exit code 1 when it is not there.
 		if ( ! have ) {
 			record( 'litespeed: real LiteSpeed Cache 7.9.3', {}, { installed: false } );
 			return;
 		}
 		wp( 'plugin', 'activate', 'litespeed-cache' );
 		wp( 'eval', 'update_option("aitp_e2e_purge_probe", 1); update_option("aitp_e2e_fake_litespeed", 0); update_option("aitp_e2e_purge_fault", 0); AITP_Cache_Purge::clear(); delete_option("aitp_audit_actions"); delete_option("litespeed.purge.queue"); echo 1;' );
-		const ck = ev( '$u = get_user_by("login", "admin"); $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth")), "uid" => $u->ID));' );
+		const ck = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth")), "uid" => $u->ID));' );
 		const curl = ( url, ...extra ) => {
 			const out = execFileSync( 'curl', [ '-s', '-D', '-', '-o', '/dev/null', '-H', `Cookie: ${ ck.c }`, ...extra, url ], { encoding: 'utf8', maxBuffer: 1 << 24 } );
 			const status = Number( ( out.match( /^HTTP\/\S+ (\d+)/m ) || [] )[ 1 ] );
@@ -1686,6 +1690,356 @@ const S = {
 		} );
 
 		wp( 'eval', 'global $wpdb; foreach (array("audit","repair","batches","protect") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_audit_state","aitp_audit_settings","aitp_map_state","aitp_queue_settings","aitp_queue_state") as $o) delete_option($o); echo 1;' ); // Other groups translate every language.
+	},
+
+	// Multilingual sitemap sync. Needs Yoast SEO (installed here when missing: wordpress-seo 26.5,
+	// the last line for WordPress 6.8) and the test double of TranslatePress SEO Pack
+	// (mu-plugins/aitp-e2e-seopack.php). The take-over checks need the stand-alone plugin:
+	// AMSS_DIR=/path/to/alan-multilingual-sitemap-sync (without it those two steps are recorded as failed).
+	async sitemap() {
+		const q = ( ...a ) => wp( 'aitp', 'queue', ...a );
+		const a = ( ...x ) => json( wp( 'aitp', 'audit', ...x ) );
+		const sm = ( ...x ) => json( wp( 'aitp', 'sitemap', ...x ) );
+		const b64 = ( v ) => Buffer.from( JSON.stringify( v ) ).toString( 'base64' );
+		const ev = ( php, v ) => json( wp( 'eval', `$in = json_decode(base64_decode('${ b64( v === undefined ? null : v ) }'), true); ${ php }` ) );
+		const tryWp = ( ...x ) => { try { return { ok: true, out: wp( ...x ) }; } catch ( e ) { return { ok: false, err: String( e.stderr || e.stdout || '' ).slice( -300 ) }; } };
+		const SITE = 'http://localhost:8088';
+		const get = async ( path ) => { const r = await fetchRetry( SITE + '/' + path, { headers: { 'user-agent': 'aitp-e2e' } } ); return { status: r.status, body: await r.text() }; };
+		const urls = ( xml ) => Object.fromEntries( [ ...xml.matchAll( /<url>([\s\S]*?)<\/url>/g ) ].map( ( m ) => [ ( m[ 1 ].match( /<loc>([^<]+)<\/loc>/ ) || [] )[ 1 ], ( m[ 1 ].match( /<lastmod>([^<]+)<\/lastmod>/ ) || [] )[ 1 ] ] ) );
+		const changed = ( x, y ) => { const A = urls( x ), B = urls( y ); return Object.keys( A ).filter( ( k ) => A[ k ] !== B[ k ] ); };
+		const tables = () => ev( 'global $wpdb; echo wp_json_encode(array("tables" => $wpdb->get_col("SHOW TABLES LIKE \'%amss%\'"), "schema" => (string) get_option("amss_schema", ""), "hooked" => has_filter("trp_xml_sitemap_output_for_url"), "fn" => function_exists("amss_record_verified_changes"), "fn_file" => function_exists("amss_record_verified_changes") ? basename((new ReflectionFunction("amss_record_verified_changes"))->getFileName()) : "", "state" => AITP_Sitemap::state()));' );
+		const wipe = () => wp( 'eval', 'global $wpdb; foreach (array("maps","routes","events","events_bak1") as $t) $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}amss_$t"); foreach (array("amss_schema","aitp_sitemap","aitp_sitemap_sources","aitp_sitemap_scan") as $o) delete_option($o); $wpdb->query("DELETE FROM {$wpdb->prefix}aitp_tasks WHERE job = \'sitemap\'"); delete_transient("aitp_sm_err"); delete_transient("aitp_sm_sweep"); echo 1;' );
+		const cookie = () => ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
+		const tab = async () => { const r = await fetchRetry( SITE + '/wp-admin/options-general.php?page=aitp&tab=sitemap', { headers: { cookie: cookie() } } ); return { status: r.status, html: await r.text() }; };
+		const clean = ( html ) => ! /(Fatal error|Warning|Notice|Deprecated)<\/b>:/.test( html );
+
+		const dc = ( ...x ) => execFileSync( 'docker', [ 'compose', ...x ], { cwd: DIR, encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'pipe' ] } );
+		const P = '/var/www/html/wp-content/plugins/alan-multilingual-sitemap-sync';
+
+		// 0. Without Yoast SEO: nothing is created, nothing is hooked, the tab explains.
+		tryWp( 'plugin', 'deactivate', 'wordpress-seo' );
+		tryWp( 'plugin', 'deactivate', 'alan-multilingual-sitemap-sync' );
+		dc( 'exec', '-T', 'wordpress', 'rm', '-rf', P ); // A copy left behind by a run that stopped half-way.
+		wp( 'eval', 'update_option("aitp_e2e_seopack", 1); echo 1;' );
+		wipe();
+		const st0 = sm( 'status' );
+		const t0 = tables();
+		const tab0 = await tab();
+		record( 'sitemap: without Yoast SEO nothing is created or hooked', { state: st0.state, missing: st0.missing, ...t0, tab: tab0.status }, {
+			state_missing: st0.state === 'missing' && st0.missing.includes( 'yoast' ),
+			no_tables_no_option: t0.tables.length === 0 && t0.schema === '',
+			no_hook_no_function: t0.hooked === false && t0.fn === false,
+			tab_explains: tab0.status === 200 && tab0.html.includes( 'aitp-sm-off' ) && ! tab0.html.includes( 'value="on"' ) && clean( tab0.html ),
+		} );
+
+		// 1. Yoast SEO on, sitemap sync switched off: the reference output.
+		if ( ! /wordpress-seo/.test( wp( 'plugin', 'list', '--field=name' ) ) ) {
+			wp( 'plugin', 'install', 'wordpress-seo', '--version=26.5' );
+		}
+		wp( 'eval', 'AITP_Sitemap::save_settings(array("off" => true)); echo 1;' );
+		wp( 'plugin', 'activate', 'wordpress-seo' );
+		wp( 'rewrite', 'flush' );
+		// A record only counts when it is newer than the page's own date: give the pages an old one
+		// (Yoast SEO reads the date from its own table once it has indexed a page).
+		await get( 'page-sitemap.xml' );
+		wp( 'eval', 'global $wpdb; $wpdb->query("UPDATE {$wpdb->posts} SET post_date = \'2026-11-01 00:00:00\', post_date_gmt = \'2026-11-01 00:00:00\', post_modified = \'2026-11-01 00:00:00\', post_modified_gmt = \'2026-11-01 00:00:00\' WHERE post_status = \'publish\'"); $y = $wpdb->prefix . "yoast_indexable"; if ($wpdb->get_var("SHOW TABLES LIKE \'$y\'")) $wpdb->query("UPDATE $y SET object_last_modified = \'2026-11-01 00:00:00\', object_published_at = \'2026-11-01 00:00:00\' WHERE object_last_modified IS NOT NULL"); wp_cache_flush(); echo 1;' );
+		const refPage = ( await get( 'page-sitemap.xml' ) ).body;
+		const refIndex = ( await get( 'sitemap_index.xml' ) ).body;
+		const tOff = tables();
+		const nTranslated = Object.keys( urls( refPage ) ).filter( ( u ) => /\/(fr|es|ja|ar|de|pt)\//.test( u ) ).length;
+
+		// 2. Switched on on a site that never had the stand-alone plugin: tables are created, observe mode.
+		wp( 'eval', 'AITP_Sitemap::save_settings(array("off" => false)); echo 1;' );
+		const st1 = sm( 'status' );
+		const read = sm( 'read' );
+		const st2 = sm( 'status' );
+		const obsPage = ( await get( 'page-sitemap.xml' ) ).body;
+		const obsIndex = ( await get( 'sitemap_index.xml' ) ).body;
+		const t1 = tables();
+		const tab1 = await tab();
+		record( 'sitemap: fresh site starts in observe mode and leaves the sitemap byte-identical', { off: tOff.state, off_tables: tOff.tables.length, state: st1.state, mode: st1.mode, read: { status: read.status, ok: read.ok, failed: read.failed }, shards: st2.shards, routes: st2.routes, translated_in_xml: nTranslated, fn_file: t1.fn_file }, {
+			switched_off_creates_nothing: tOff.state === 'off' && tOff.tables.length === 0 && tOff.hooked === false,
+			tables_created_observe: st1.state === 'ready' && st1.mode === 'observe' && t1.tables.length === 3 && t1.schema === '2',
+			all_files_read: read.status === 'done' && read.failed === 0 && st2.shards === read.ok && read.ok >= 2,
+			translated_addresses_noted: st2.routes.length === 6 && st2.routes.every( ( r ) => Number( r.n ) > 0 ) && st2.routes.reduce( ( n, r ) => n + Number( r.n ), 0 ) >= nTranslated && nTranslated > 0,
+			page_sitemap_identical: obsPage === refPage && refPage.includes( '<url>' ),
+			index_identical: obsIndex === refIndex,
+			old_function_served_by_this_plugin: t1.fn === true && t1.fn_file === 'aitp-sitemap-compat.php',
+			tab_observe: tab1.status === 200 && tab1.html.includes( 'aitp-sm-watch' ) && tab1.html.includes( 'value="on"' ) && clean( tab1.html ),
+		} );
+
+		// 3. CSV import: preview, record, sync, undo.
+		const pg = ev( 'echo wp_json_encode(array_map(function ($s) { $p = get_page_by_path($s); return AITP_Queue::translated_url(get_permalink($p), "fr_FR"); }, $in));', { home: 'okay-home', article: 'okay-article', product: 'okay-product' } );
+		const h = ( c ) => c.repeat( 64 );
+		const csv = [ 'url,language,effective_at,before_sha256,after_sha256,evidence,verified', `${ pg.home },fr_FR,2026-12-01,${ h( 'a' ) },${ h( 'b' ) },e2e-csv,YES`, `${ pg.product },fr-FR,2026-12-02T08:30:00Z,${ h( 'c' ) },${ h( 'd' ) },e2e-csv,YES` ].join( '\n' ) + '\n';
+		ev( 'wp_mkdir_p(WP_CONTENT_DIR . "/e2e-state"); file_put_contents(WP_CONTENT_DIR . "/e2e-state/sm.csv", $in); file_put_contents(WP_CONTENT_DIR . "/e2e-state/sm-bad.csv", str_replace("okay-product", "no-such-page", $in)); echo 1;', csv );
+		const F = '/var/www/html/wp-content/e2e-state/';
+		const bad = tryWp( 'aitp', 'sitemap', 'import', F + 'sm-bad.csv', '--apply' );
+		const prev = sm( 'import', F + 'sm.csv' );
+		const afterPrev = sm( 'status' );
+		const done = sm( 'import', F + 'sm.csv', '--apply' );
+		const again = sm( 'import', F + 'sm.csv', '--apply' );
+		const obs2 = ( await get( 'page-sitemap.xml' ) ).body;
+		wp( 'aitp', 'sitemap', 'mode', 'sync', '--yes' );
+		const syncPage = ( await get( 'page-sitemap.xml' ) ).body;
+		const syncIndex = ( await get( 'sitemap_index.xml' ) ).body;
+		const diff = changed( refPage, syncPage );
+		const U = urls( syncPage );
+		const tab2 = await tab();
+		wp( 'aitp', 'sitemap', 'undo', done.batch, '--yes' );
+		const undoPage = ( await get( 'page-sitemap.xml' ) ).body;
+		const undoIndex = ( await get( 'sitemap_index.xml' ) ).body;
+		const undoTwice = tryWp( 'aitp', 'sitemap', 'undo', done.batch, '--yes' );
+		wp( 'aitp', 'sitemap', 'mode', 'observe' );
+		const backIndex = ( await get( 'sitemap_index.xml' ) ).body;
+		record( 'sitemap: import, sync and undo change exactly the recorded addresses', { bad: bad.err, prev, done, again: { saved: again.saved, repeat: again.repeat }, diff, dates: [ U[ pg.home ], U[ pg.product ] ] }, {
+			bad_file_refused_whole: bad.ok === false && /2|3/.test( bad.err ),
+			preview_writes_nothing: prev.preview === true && prev.add === 2 && prev.day_only === 1 && afterPrev.verified === 0,
+			recorded: done.saved === 2 && /^[0-9a-f-]{36}$/.test( done.batch ),
+			same_file_again_adds_nothing: again.saved === 0 && again.repeat === 2,
+			observe_still_identical: obs2 === refPage,
+			sync_changes_only_those_two: diff.length === 2 && diff.includes( pg.home ) && diff.includes( pg.product ),
+			dates_as_recorded: U[ pg.home ] === '2026-12-01' && U[ pg.product ] === '2026-12-02T08:30:00Z',
+			index_dated: syncIndex !== refIndex && changed( refIndex.replace( /sitemap>/g, 'url>' ), syncIndex.replace( /sitemap>/g, 'url>' ) ).every( ( u ) => /page-sitemap/.test( u ) ),
+			tab_sync: tab2.html.includes( 'aitp-sm-ok' ) && tab2.html.includes( 'value="off"' ) && clean( tab2.html ),
+			undo_restores_the_file: undoPage === refPage,
+			// While syncing, the index says when the file last changed, and taking records back changed it again.
+			index_tells_the_file_changed_again: changed( refIndex.replace( /sitemap>/g, 'url>' ), undoIndex.replace( /sitemap>/g, 'url>' ) ).every( ( u ) => /page-sitemap/.test( u ) ),
+			observe_restores_the_index: backIndex === refIndex,
+			second_undo_refused: undoTwice.ok === false,
+		} );
+
+		// 3b. The same through the forms of the tab, as a browser sends them (cookie and nonce of one session).
+		const session = () => ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; $li = wp_generate_auth_cookie($u->ID, $e, "logged_in"); $_COOKIE[LOGGED_IN_COOKIE] = $li; wp_set_current_user($u->ID); echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode($li) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth")), "form" => wp_create_nonce("aitp_sitemap"), "down" => wp_create_nonce("aitp_sitemap_download"), "ajax" => wp_create_nonce("aitp_sitemap_read")));' );
+		const send = async ( fields, file ) => {
+			const s = session();
+			const all = { action: 'aitp_sitemap', _wpnonce: s.form, ...fields };
+			const headers = { cookie: s.c };
+			let body;
+			if ( file ) {
+				body = new FormData();
+				for ( const [ k, v ] of Object.entries( all ) ) body.append( k, v );
+				body.append( 'csv', new Blob( [ file ], { type: 'text/csv' } ), 'records.csv' );
+			} else {
+				body = new URLSearchParams( all ).toString();
+				headers[ 'content-type' ] = 'application/x-www-form-urlencoded';
+			}
+			return ( await fetchRetry( SITE + '/wp-admin/admin-post.php', { method: 'POST', redirect: 'manual', headers, body } ) ).status;
+		};
+		const live = () => sm( 'status' );
+		const bogus = await fetchRetry( SITE + '/wp-admin/admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie: session().c, 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=aitp_sitemap&do=on&confirm=1&_wpnonce=0000000000' } );
+		const fManual = await send( { do: 'manual', url: pg.article, language: 'fr_FR', effective_at: '2026-12-10T10:00:00Z', evidence: 'e2e-form', verified: 'YES', before_text: 'Ancien texte de la page', after_text: 'Nouveau texte de la page' } );
+		const tabPlan = await tab();
+		const beforeCommit = live().verified;
+		const fCommit = await send( { do: 'commit' } );
+		const tabSaved = await tab();
+		const fOnBare = await send( { do: 'on' } );
+		const modeBare = live().mode;
+		const fOn = await send( { do: 'on', confirm: '1' } );
+		const formPage = ( await get( 'page-sitemap.xml' ) ).body;
+		const hist = ev( 'echo wp_json_encode(array("h" => AITP_Sitemap::store()->history(1)));' ).h;
+		const fUndoBare = await send( { do: 'undo', batch: hist[ 0 ].batch } );
+		const stillThere = live().verified;
+		const fUndo = await send( { do: 'undo', batch: hist[ 0 ].batch, confirm: '1' } );
+		const fOff = await send( { do: 'off' } );
+		const formBack = ( await get( 'page-sitemap.xml' ) ).body;
+		const fCsv = await send( { do: 'preview' }, csv );
+		const tabCsv = await tab();
+		const fCancel = await send( { do: 'cancel' } );
+		const tabNone = await tab();
+		const fBadCsv = await send( { do: 'preview' }, 'url,language\n' + pg.home + ',fr_FR\n' );
+		const tabBad = await tab();
+		const fBadManual = await send( { do: 'manual', url: SITE + '/fr/no-such-page/', language: 'fr_FR', effective_at: '2026-12-10', evidence: 'e2e-bad', verified: 'YES', before_text: 'a', after_text: 'b' } );
+		const tabKept = await tab();
+		const tabForgot = await tab();
+		const sd = session();
+		const down = await fetchRetry( SITE + '/wp-admin/admin-post.php?action=aitp_sitemap_download&what=catalog&_wpnonce=' + sd.down, { headers: { cookie: sd.c } } );
+		const downText = await down.text();
+		const sa = session();
+		const ajax = await fetchRetry( SITE + '/wp-admin/admin-ajax.php', { method: 'POST', headers: { cookie: sa.c, 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=aitp_sitemap_read&_wpnonce=' + sa.ajax } ).then( ( r ) => r.json() );
+		const anon = await fetchRetry( SITE + '/wp-admin/admin-post.php', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'action=aitp_sitemap&do=on&confirm=1' } );
+		record( 'sitemap: the forms of the tab record, sync and undo the same way', { bogus: bogus.status, anon: anon.status, statuses: [ fManual, fCommit, fOnBare, fOn, fUndoBare, fUndo, fOff, fCsv, fCancel, fBadCsv ], beforeCommit, modeBare, stillThere, diff: changed( refPage, formPage ), history: hist[ 0 ], download: [ down.status, downText.split( '\n' )[ 0 ] ], ajax: ajax.data }, {
+			wrong_nonce_and_visitors_refused: bogus.status === 403 && anon.status !== 302 && live().mode === 'observe',
+			every_form_redirects_back: [ fManual, fCommit, fOnBare, fOn, fUndoBare, fUndo, fOff, fCsv, fCancel, fBadCsv ].every( ( x ) => x === 302 ),
+			preview_first: beforeCommit === 0 && tabPlan.html.includes( 'id="aitp-sm-plan"' ) && clean( tabPlan.html ),
+			commit_records_once: hist.length === 1 && Number( hist[ 0 ].n ) === 1 && tabSaved.html.includes( 'notice-success' ) && ! tabSaved.html.includes( 'id="aitp-sm-plan"' ),
+			sync_needs_the_tick: modeBare === 'observe',
+			sync_dates_only_that_page: changed( refPage, formPage ).length === 1 && changed( refPage, formPage )[ 0 ] === pg.article && urls( formPage )[ pg.article ] === '2026-12-10T10:00:00Z',
+			undo_needs_the_tick: stillThere === 1,
+			undo_and_off_restore_bytes: formBack === refPage && live().verified === 0 && live().mode === 'observe',
+			csv_upload_previews_and_cancels: tabCsv.html.includes( 'id="aitp-sm-plan"' ) && ! tabNone.html.includes( 'id="aitp-sm-plan"' ) && live().verified === 0,
+			bad_csv_explained: tabBad.html.includes( 'notice-error' ) && ! tabBad.html.includes( 'id="aitp-sm-plan"' ) && clean( tabBad.html ),
+			refused_entry_keeps_what_was_typed: fBadManual === 302 && tabKept.html.includes( 'notice-error' ) && tabKept.html.includes( 'id="aitp-sm-manual" open' ) && tabKept.html.includes( 'value="' + SITE + '/fr/no-such-page/"' ) && tabKept.html.includes( 'value="e2e-bad"' ) && ! tabForgot.html.includes( 'id="aitp-sm-manual" open' ) && live().verified === 0,
+			catalog_downloads: down.status === 200 && /^\uFEFF?url,language/.test( downText ) && downText.includes( pg.article ),
+			read_step_answers: ajax.success === true && ajax.data.stop === true,
+		} );
+
+		// 4. A repair by hand: after its pages were visited again, the page whose own text was repaired is recorded.
+		await reset();
+		wp( 'eval', 'global $wpdb; foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_lock","aitp_repair_batches","aitp_audit_settings") as $o) delete_option($o); echo 1;' );
+		q( 'sync' );
+		q( 'start' );
+		json( q( 'run', '--ignore-rate', '--minutes=8' ) );
+		// English left as the translation, in three rows of the article's own content (French).
+		const planted = ev( `global $wpdb; $p = get_page_by_path("okay-article"); $d = $wpdb->prefix . "trp_dictionary_en_us_fr_fr"; $m = $wpdb->prefix . "trp_original_meta";
+			$ids = $wpdb->get_col($wpdb->prepare("SELECT d.id FROM $d d JOIN $m m ON m.original_id = d.original_id AND m.meta_key = 'post_parent_id' AND m.meta_value = %s WHERE d.status = 1 AND CHAR_LENGTH(d.original) > 60 AND d.original NOT LIKE '%%<%%' GROUP BY d.id HAVING (SELECT COUNT(*) FROM $m x WHERE x.original_id = MIN(d.original_id) AND x.meta_key = 'post_parent_id') = 1 ORDER BY d.id LIMIT 3", (string) $p->ID));
+			foreach ($ids as $id) $wpdb->query($wpdb->prepare("UPDATE $d SET translated = original WHERE id = %d", $id));
+			echo wp_json_encode(array("ids" => array_map("intval", $ids)));` );
+		// The page map knows the article too (a site where the pages were mapped before the repair, as the
+		// instructions say): the article still counts as the page whose own content was repaired.
+		const articleSrc = ev( 'echo wp_json_encode(array("u" => get_permalink(get_page_by_path("okay-article"))));' ).u;
+		wp( 'aitp', 'map', 'start', `--urls=${ articleSrc }`, '--languages=fr_FR' );
+		const mapped = json( wp( 'aitp', 'map', 'run', '--ignore-rate', '--minutes=2' ) );
+		const inMap = ev( 'global $wpdb; echo wp_json_encode(array("n" => (int) $wpdb->get_var("SELECT COUNT(DISTINCT row_id) FROM {$wpdb->prefix}aitp_pagestr WHERE lang = \'fr_FR\' AND row_id IN (" . implode(",", array_map("intval", $in)) . ")")));', planted.ids ).n;
+		a( 'scan', '--minutes=3' );
+		const rep = a( 'repair', '--lang=fr_FR', '--severity=error', '--yes' );
+		const early = ev( 'echo wp_json_encode(array("n" => AITP_Sitemap_Feed::sweep(), "tag" => isset(AITP_Batches::get((int) $in)["sitemap"])));', rep.batch );
+		json( q( 'run', '--ignore-rate', '--minutes=5' ) );
+		const swept = ev( 'echo wp_json_encode(array("n" => AITP_Sitemap_Feed::sweep(), "sm" => AITP_Batches::get((int) $in)["sitemap"]));', rep.batch );
+		const ev4 = ev( 'global $wpdb; echo wp_json_encode(array("rows" => $wpdb->get_results($wpdb->prepare("SELECT url, lang, evidence, day_only, revoked, batch FROM {$wpdb->prefix}amss_events WHERE evidence = %s", "aitp-batch-" . $in), ARRAY_A)));', rep.batch ).rows;
+		const obs4 = ( await get( 'page-sitemap.xml' ) ).body;
+		wp( 'aitp', 'sitemap', 'mode', 'sync', '--yes' );
+		const sync4 = ( await get( 'page-sitemap.xml' ) ).body;
+		const diff4 = changed( refPage, sync4 );
+		const twice = sm( 'feed', String( rep.batch ) );
+		const hooked = ev( 'AITP_Audit::tag_batch((int) $in, array("sitemap" => null)); $i = AITP_Batches::get((int) $in); unset($i["sitemap"]); AITP_Batches::save((int) $in, $i); do_action("aitp_repair_checked", (int) $in, "ok"); echo wp_json_encode(AITP_Batches::get((int) $in)["sitemap"]);', rep.batch );
+		const cell = ( await fetchRetry( SITE + '/wp-admin/options-general.php?page=aitp&tab=audit', { headers: { cookie: cookie() } } ).then( ( r ) => r.text() ) );
+		record( 'sitemap: a repaired page is recorded by itself once its new translation is checked', { planted: planted.ids, mapped: inMap, repair: { batch: rep.batch, reset: rep.reset, pages: rep.pages }, early, swept, events: ev4, diff4, twice: { state: twice.state, saved: twice.saved, repeat: twice.repeat } }, {
+			three_rows_planted_and_reset: planted.ids.length === 3 && rep.reset === 3,
+			page_map_knows_them_too: inMap === 3,
+			not_before_pages_are_visited: early.n === 0 && early.tag === false,
+			recorded_after_visit: swept.n === 1 && swept.sm.state === 'recorded' && swept.sm.saved === 1 && swept.sm.failed === 0,
+			one_record_for_the_article: ev4.length === 1 && ev4[ 0 ].url === pg.article && ev4[ 0 ].lang === 'fr-fr' && ev4[ 0 ].day_only === '0' && ev4[ 0 ].revoked === '0',
+			observe_unchanged: obs4 === refPage,
+			sync_dates_only_the_article: diff4.length === 1 && diff4[ 0 ] === pg.article,
+			checking_again_adds_nothing: twice.state === 'recorded' && twice.saved === 0 && twice.repeat === 1,
+			auto_repair_hook_wired: hooked && hooked.state === 'recorded' && hooked.repeat === 1,
+			audit_tab_shows_it: cell.includes( 'id="aitp-repairs"' ) && /<th>[^<]*<\/th><th><\/th><\/tr>/.test( cell ) && clean( cell ),
+		} );
+
+		// 5. Rolling the repair back takes its record back; the sitemap is as before.
+		const rb = a( 'rollback', String( rep.batch ) );
+		const after5 = ev( 'global $wpdb; echo wp_json_encode(array("sm" => AITP_Batches::get((int) $in)["sitemap"], "live" => (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM {$wpdb->prefix}amss_events WHERE evidence = %s AND revoked = 0", "aitp-batch-" . $in))));', rep.batch );
+		const back5 = ( await get( 'page-sitemap.xml' ) ).body;
+		record( 'sitemap: rolling a repair back takes its records back', { rollback: { restored: rb.restored }, sitemap: after5.sm.state, undone: after5.sm.undone, live: after5.live }, {
+			rolled_back: rb.restored === 3,
+			records_taken_back: after5.sm.state === 'undone' && after5.sm.undone === 1 && after5.live === 0,
+			sitemap_as_before: back5 === refPage,
+		} );
+
+		// 6. A page that is not in the sitemap: listed with the reason, nothing recorded.
+		const miss = ev( `global $wpdb; $wpdb->query("DELETE FROM {$wpdb->prefix}amss_routes WHERE url LIKE '%/fr/okay-article/'"); $wpdb->query("UPDATE {$wpdb->prefix}amss_maps SET catalog = '' WHERE map_id <> 'control'");
+			$i = AITP_Batches::get((int) $in); unset($i["sitemap"], $i["rolled_back"]); AITP_Batches::save((int) $in, $i);
+			$d = $wpdb->prefix . "trp_dictionary_en_us_fr_fr"; $wpdb->query("UPDATE $d d JOIN {$wpdb->prefix}aitp_repair r ON r.row_id = d.id AND r.batch = " . (int) $in . " SET d.translated = CONCAT('Texte corrigé et vérifié à la main pour le test numéro ', d.id, ' du plan de site')");
+			$r = AITP_Sitemap_Feed::feed((int) $in); echo wp_json_encode(array("r" => $r, "pending" => array_values(AITP_Sitemap_Feed::pending())));`, rep.batch );
+		const tab6 = await tab();
+		sm( 'read' );
+		const retry = ev( 'echo wp_json_encode(AITP_Sitemap_Feed::retry());' );
+		record( 'sitemap: a page that is not in the sitemap is listed with the reason and can be retried', { feed: { state: miss.r.state, failed: miss.r.failed }, pending: miss.pending.map( ( p ) => [ p.url, p.reason ] ), retry }, {
+			nothing_recorded: miss.r.state === 'failed' && miss.r.saved === 0 && miss.r.failed === 1,
+			listed_with_reason: miss.pending.length === 1 && miss.pending[ 0 ].url === pg.article && miss.pending[ 0 ].reason === 'no_route',
+			tab_lists_it: tab6.html.includes( 'id="aitp-sm-pending"' ) && clean( tab6.html ),
+			retry_after_reading_again: retry.saved === 1 && retry.left === 0,
+		} );
+		wp( 'aitp', 'sitemap', 'mode', 'observe' );
+
+		// 7. The stand-alone plugin: never both at once; its data is taken over as it is.
+		const AMSS = process.env.AMSS_DIR || ''; // The stand-alone plugin is not in this repository.
+		let have = false;
+		try { have = readFileSync( AMSS + '/alan-multilingual-sitemap-sync.php', 'utf8' ).includes( 'Plugin Name' ); } catch ( e ) {}
+		if ( ! have ) {
+			record( 'sitemap: take-over from the stand-alone plugin (SKIPPED: set AMSS_DIR)', { dir: AMSS }, { stand_alone_plugin_available: false } );
+		} else {
+			dc( 'exec', '-T', 'wordpress', 'rm', '-rf', P );
+			dc( 'cp', AMSS, 'wordpress:' + P ); // A copy inside the test container; the source folder is only read.
+			dc( 'exec', '-T', 'wordpress', 'chown', '-R', 'www-data:www-data', P );
+			dc( 'exec', '-T', 'wordpress', 'chmod', '-R', 'u+rwX,go+rX', P );
+			// 7a. The stand-alone plugin alone creates the tables and records. This plugin's sync is switched off in
+			// the same step that removes its data: it would create the tables again on the next request.
+			wp( 'eval', 'global $wpdb; foreach (array("maps","routes","events","events_bak1") as $t) $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}amss_$t"); foreach (array("amss_schema","aitp_sitemap_sources","aitp_sitemap_scan") as $o) delete_option($o); update_option("aitp_sitemap", array("off" => true), false); echo 1;' );
+			wp( 'plugin', 'activate', 'alan-multilingual-sitemap-sync' );
+			await get( 'page-sitemap.xml' );
+			await get( 'post-sitemap.xml' );
+			const recS = ev( '$r = amss_record_verified_changes($in); echo wp_json_encode(is_wp_error($r) ? array("error" => $r->get_error_message()) : $r);', [ { url: pg.home, language: 'fr_FR', effective_at: '2026-12-05', evidence: 'amss-e2e', verified: 'YES', before_text: 'Ancien texte de la page', after_text: 'Nouveau texte de la page' } ] );
+			wp( 'eval', '(new Alan\\MLSync\\Store())->mode(true); echo 1;' );
+			const sPage = ( await get( 'page-sitemap.xml' ) ).body;
+			const sIndex = ( await get( 'sitemap_index.xml' ) ).body;
+			// 7b. Both active: this plugin stays out.
+			wp( 'eval', 'AITP_Sitemap::save_settings(array("off" => false)); echo 1;' );
+			const both = ev( 'global $wp_filter; $cb = array(); foreach (array("wpseo_sitemap_urlset", "trp_xml_sitemap_output_for_url", "wpseo_sitemap_index_links") as $h) { foreach (isset($wp_filter[$h]) ? $wp_filter[$h]->callbacks : array() as $pr) foreach ($pr as $c) { $f = $c["function"]; $cb[] = is_array($f) && is_object($f[0]) ? get_class($f[0]) : "other"; } } echo wp_json_encode(array("state" => AITP_Sitemap::state(), "classes" => array_values(array_unique($cb)), "fn_file" => basename((new ReflectionFunction("amss_record_verified_changes"))->getFileName()), "r" => is_wp_error($r = aitp_sitemap_record(array())) ? $r->get_error_code() : "ok"));' );
+			const bPage = ( await get( 'page-sitemap.xml' ) ).body;
+			const tabB = await tab();
+			const refused = { status: await send( { do: 'off' } ) };
+			const tabRefused = await tab();
+			const stillSync = ev( 'echo wp_json_encode(array("sync" => (new Alan\\MLSync\\Store())->active()));' ).sync;
+			record( 'sitemap: with the stand-alone plugin active this plugin stays out', { recorded: recS, both, post: refused.status, still_sync: stillSync }, {
+				stand_alone_recorded: recS.saved === 1,
+				state_standalone: both.state === 'standalone' && both.r === 'aitp_sitemap_inactive',
+				only_its_hooks: both.classes.includes( 'Alan\\MLSync\\Bridge' ) && ! both.classes.includes( 'AITP_Sitemap_Bridge' ),
+				function_is_its_own: both.fn_file === 'alan-multilingual-sitemap-sync.php',
+				sitemap_same_as_alone: bPage === sPage && changed( refPage, sPage ).length === 1,
+				tab_read_only: tabB.status === 200 && tabB.html.includes( 'notice-warning' ) && ! tabB.html.includes( 'value="off"' ) && ! tabB.html.includes( 'value="undo"' ) && clean( tabB.html ),
+				form_refused_with_a_reason: refused.status === 302 && stillSync === true && tabRefused.html.includes( 'notice-error' ),
+			} );
+			// 7c. Stand-alone plugin off: this plugin takes over, in the same mode, same bytes.
+			wp( 'plugin', 'deactivate', 'alan-multilingual-sitemap-sync' );
+			const st7 = sm( 'status' );
+			const tPage = ( await get( 'page-sitemap.xml' ) ).body;
+			const tIndex = ( await get( 'sitemap_index.xml' ) ).body;
+			const t7 = tables();
+			const set7 = ev( 'echo wp_json_encode(AITP_Sitemap::settings());' );
+			const tabT = await tab();
+			const act = tryWp( 'plugin', 'activate', 'alan-multilingual-sitemap-sync' ); // Its files are still there: turning it on again must not fail.
+			const t7b = tables();
+			wp( 'plugin', 'deactivate', 'alan-multilingual-sitemap-sync' );
+			dc( 'exec', '-T', 'wordpress', 'rm', '-rf', P );
+			const t7c = tables();
+			const oldUrl = await fetchRetry( SITE + '/wp-admin/tools.php?page=alan-ml-sync', { redirect: 'manual', headers: { cookie: cookie() } } );
+			record( 'sitemap: the stand-alone plugin\'s data is taken over as it is', { status: { state: st7.state, mode: st7.mode, verified: st7.verified }, origin: set7.origin, fn_while_files_there: t7.fn, reactivate: act.ok, fn_after_delete: t7c.fn_file, old_url: [ oldUrl.status, oldUrl.headers.get( 'location' ) ] }, {
+				ready_in_the_same_mode: st7.state === 'ready' && st7.mode === 'sync' && st7.verified === 1,
+				same_bytes_as_before: tPage === sPage && tIndex === sIndex,
+				take_over_noted: set7.origin === 'standalone' && set7.taken > 0 && tabT.html.includes( 'notice-success' ) && clean( tabT.html ),
+				old_function_left_alone_while_files_exist: t7.fn === false,
+				stand_alone_can_be_turned_on_again: act.ok === true && t7b.state === 'standalone',
+				old_function_served_after_delete: t7c.fn === true && t7c.fn_file === 'aitp-sitemap-compat.php',
+				old_address_leads_to_the_tab: oldUrl.status === 302 && /page=aitp&tab=sitemap/.test( oldUrl.headers.get( 'location' ) || '' ),
+			} );
+		}
+
+		// 8. Tables of the stand-alone plugin 1.0: nothing happens until "Back up and upgrade".
+		const up = ev( `global $wpdb; AITP_Sitemap::set_mode(false); $e = $wpdb->prefix . "amss_events"; $n = (int) $wpdb->get_var("SELECT COUNT(*) FROM $e");
+			$wpdb->query("ALTER TABLE $e DROP COLUMN day_only"); update_option("amss_schema", "1", false); AITP_Sitemap::save_settings(array());
+			$s1 = AITP_Sitemap::state(); $r1 = aitp_sitemap_record(array()); $e1 = AITP_Sitemap::ensure(); $col1 = count($wpdb->get_results("SHOW COLUMNS FROM $e LIKE 'day\\\\_only'"));
+			$u = AITP_Sitemap::upgrade();
+			echo wp_json_encode(array("n" => $n, "before" => $s1, "refused" => is_wp_error($r1), "ensure" => $e1, "col_before" => $col1, "up" => $u === true, "after" => AITP_Sitemap::state(), "schema" => get_option("amss_schema"),
+				"col_after" => count($wpdb->get_results("SHOW COLUMNS FROM $e LIKE 'day\\\\_only'")), "copy" => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$e}_bak1"), "kept" => (int) $wpdb->get_var("SELECT COUNT(*) FROM $e")));` );
+		const tab8 = await tab();
+		record( 'sitemap: older tables are upgraded only on request, after a copy', up, {
+			waits: up.before === 'upgrade' && up.refused === true && up.ensure === 'upgrade' && up.col_before === 0,
+			upgraded_with_copy: up.up === true && up.after === 'ready' && up.schema === '2' && up.col_after === 1 && up.copy === up.n && up.kept === up.n && up.n > 0,
+			tab_ok: tab8.status === 200 && clean( tab8.html ),
+		} );
+
+		// 9. Cost of the bridge on a large file: 1,000 addresses × 6 languages in one sitemap file.
+		const perf = ev( `$settings = get_option("trp_settings"); $n = 1000; $one = ""; $langs = array("fr" => "fr-FR", "es" => "es-MX", "ja" => "ja", "ar" => "ar", "de" => "de-DE", "pt" => "pt-BR");
+			$frag = function ($i) use ($langs) { $alt = '<xhtml:link rel="alternate" hreflang="en-US" href="http://localhost:8088/p' . $i . '/"/>'; foreach ($langs as $s => $h) $alt .= '<xhtml:link rel="alternate" hreflang="' . $h . '" href="http://localhost:8088/' . $s . '/p' . $i . '/"/>';
+				$x = '<url><loc>http://localhost:8088/p' . $i . '/</loc><lastmod>2026-11-01T00:00:00+00:00</lastmod>' . $alt . '</url>'; foreach ($langs as $s => $h) $x .= '<url><loc>http://localhost:8088/' . $s . '/p' . $i . '/</loc><lastmod>2026-11-01T00:00:00+00:00</lastmod>' . $alt . '</url>'; return $x; };
+			$events = array(); $m0 = memory_get_peak_usage(); $t0 = microtime(true); $routes = array();
+			for ($i = 0; $i < $n; $i++) { list($xml, $r) = AITP_Sitemap_Logic::fragment($frag($i), $settings, $events, time()); $routes += $r; }
+			$t1 = microtime(true); AITP_Sitemap::store()->observe("http://localhost:8088/perf-sitemap.xml", $routes); $t2 = microtime(true);
+			AITP_Sitemap::store()->observe("http://localhost:8088/perf-sitemap.xml", $routes); $t3 = microtime(true);
+			global $wpdb; $id = hash("sha256", "http://localhost:8088/perf-sitemap.xml"); $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->prefix}amss_routes WHERE map_id = %s", $id)); $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->prefix}amss_maps WHERE map_id = %s", $id));
+			echo wp_json_encode(array("routes" => count($routes), "parse_ms" => round(($t1 - $t0) * 1000), "first_store_ms" => round(($t2 - $t1) * 1000), "repeat_store_ms" => round(($t3 - $t2) * 1000), "mem_mb" => round((memory_get_peak_usage() - $m0) / 1048576, 1)));` );
+		record( 'sitemap: cost on a file of 1,000 addresses × 6 languages', perf, {
+			all_noted: perf.routes === 6000,
+			every_request_within_150_ms: perf.parse_ms + perf.repeat_store_ms <= 150,
+			memory_within_16_mb: perf.mem_mb <= 16,
+		} );
+
+		// Leave the site as the other scenarios expect it: no Yoast SEO, no sitemap data.
+		tryWp( 'plugin', 'deactivate', 'wordpress-seo' ); // First: with Yoast SEO on, the next request would create the tables again.
+		wipe();
+		wp( 'eval', 'global $wpdb; delete_option("aitp_e2e_seopack"); foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_settings") as $o) delete_option($o); echo 1;' );
 	},
 };
 

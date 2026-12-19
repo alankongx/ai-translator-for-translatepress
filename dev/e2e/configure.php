@@ -38,6 +38,11 @@ $q->check_original_meta_table();
 $gt->check_gettext_original_table();
 $gt->check_gettext_original_meta_table();
 $q->check_machine_translation_lock_table();
+if ( get_option( 'permalink_structure' ) === '' ) {
+	// A fresh WordPress has plain permalinks; the pages and sitemaps are asked for by path.
+	global $wp_rewrite;
+	$wp_rewrite->set_permalink_structure( '/%postname%/' );
+}
 flush_rewrite_rules();
 
 $s = array_merge(
