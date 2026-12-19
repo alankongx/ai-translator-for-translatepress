@@ -44,6 +44,9 @@ final class AITP_Sitemap {
 		add_action( 'plugins_loaded', array( __CLASS__, 'hook' ), 31 );
 		add_action( 'admin_init', array( __CLASS__, 'ensure' ) );
 		add_action( 'aitp_daily', array( __CLASS__, 'ensure' ) );
+		if ( defined( 'WP_CLI' ) && WP_CLI ) {
+			add_action( 'plugins_loaded', array( __CLASS__, 'ensure' ), 32 );
+		}
 	}
 
 	/** @return array Settings with defaults. */
