@@ -70,6 +70,9 @@ foreach ( array(
 	'wp/class-aitp-journal.php',
 	'wp/class-aitp-updater.php',
 	'wp/class-aitp-queue.php',
+	'wp/class-aitp-sitemap-store.php',
+	'wp/class-aitp-sitemap-bridge.php',
+	'wp/class-aitp-sitemap.php',
 	'wp/class-aitp-plugin.php',
 ) as $aitp_file ) {
 	require_once AITP_DIR . 'includes/' . $aitp_file;

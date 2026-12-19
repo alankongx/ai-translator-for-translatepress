@@ -234,3 +234,19 @@ test( 'sitemap: index date is the later of Yoast and the last change by records'
 	eq( null, $L::index_date( '2025-09-01 10:00:00', $t, $t - 1 ), 'never a time in the future' );
 	eq( null, $L::index_date( '2025-09-01 10:00:00', 0, $t ) );
 } );
+
+test( 'sitemap: who handles the sitemap', function () {
+	$d    = function ( array $f ) {
+		return AITP_Sitemap_Logic::decide( $f + array( 'off' => false, 'standalone' => false, 'missing' => array(), 'schema' => '', 'install_error' => '' ) );
+	};
+	eq( 'install', $d( array() ), 'everything there, no tables yet' );
+	eq( 'ready', $d( array( 'schema' => '2' ) ) );
+	eq( 'upgrade', $d( array( 'schema' => '1' ) ), 'tables of the stand-alone plugin 1.0.x' );
+	eq( 'newer', $d( array( 'schema' => '3' ) ), 'tables of a version this code does not know' );
+	eq( 'failed', $d( array( 'install_error' => 'need_innodb' ) ) );
+	eq( 'ready', $d( array( 'schema' => '2', 'install_error' => 'need_innodb' ) ), 'tables came from elsewhere meanwhile' );
+	eq( 'missing', $d( array( 'schema' => '2', 'missing' => array( 'yoast' ) ) ) );
+	eq( 'standalone', $d( array( 'schema' => '2', 'standalone' => true ) ), 'the stand-alone plugin is active: never both' );
+	eq( 'standalone', $d( array( 'standalone' => true, 'missing' => array( 'yoast' ) ) ) );
+	eq( 'off', $d( array( 'schema' => '2', 'off' => true, 'standalone' => true ) ) );
+} );

@@ -340,6 +340,17 @@ final class AITP_Schema {
 		foreach ( array( 'aitp_settings', 'aitp_db_version', 'aitp_breaker', 'aitp_caps', 'aitp_notice', 'aitp_queue_settings', 'aitp_queue_state', 'aitp_queue_lock', 'aitp_audit_state', 'aitp_audit_lock', 'aitp_audit_settings', 'aitp_repair_batches', 'aitp_autofix_settings', 'aitp_autofix_state', 'aitp_autofix_lock', 'aitp_map_state', 'aitp_map_lock', 'aitp_journal_state', 'aitp_purge_list', 'aitp_audit_actions', 'aitp_write_lock', 'aitp_usage', 'aitp_queue_sync', 'aitp_queue_sync_lock' ) as $o ) {
 			delete_option( $o );
 		}
+		// Sitemap sync: its tables are the stand-alone plugin's and stay (as that plugin keeps
+		// them), unless the owner asked to remove them and that plugin is not running.
+		$sm = get_option( 'aitp_sitemap' );
+		if ( is_array( $sm ) && ! empty( $sm['purge'] ) && ! class_exists( 'Alan\\MLSync\\Store', false ) ) {
+			foreach ( array( 'maps', 'routes', 'events', 'events_bak1' ) as $t ) {
+				$wpdb->query( 'DROP TABLE IF EXISTS ' . $wpdb->prefix . 'amss_' . $t ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery, WordPress.DB.DirectDatabaseQuery.SchemaChange
+			}
+			delete_option( 'amss_schema' );
+		}
+		delete_option( 'aitp_sitemap' );
+		delete_option( 'aitp_sitemap_sources' );
 		// Short-lived notices and markers (flash messages, test results, used visit tokens).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_aitp\\_%' OR option_name LIKE '\\_transient\\_timeout\\_aitp\\_%'" );

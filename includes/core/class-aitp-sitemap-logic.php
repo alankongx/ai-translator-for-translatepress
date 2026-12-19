@@ -569,4 +569,39 @@ final class AITP_Sitemap_Logic {
 		}
 		return 'add';
 	}
+
+	/* -------------------------------------------------------------------------------------
+	 * Who handles the sitemap.
+	 * ----------------------------------------------------------------------------------- */
+
+	/**
+	 * The one state of the sitemap sync in a request (see AITP_Sitemap).
+	 *
+	 * @param array $f Facts: off (bool), standalone (bool: the stand-alone plugin is active),
+	 *                 missing (string[]: what the site lacks), schema (value of the option
+	 *                 amss_schema, '' = no tables), install_error (string).
+	 * @return string off | standalone | missing | newer | upgrade | failed | install | ready
+	 */
+	public static function decide( array $f ) {
+		if ( ! empty( $f['off'] ) ) {
+			return 'off';
+		}
+		if ( ! empty( $f['standalone'] ) ) {
+			return 'standalone'; // It hooks into the sitemap: two at once would both change it.
+		}
+		if ( ! empty( $f['missing'] ) ) {
+			return 'missing';
+		}
+		$schema = isset( $f['schema'] ) ? (string) $f['schema'] : '';
+		if ( $schema === '2' ) {
+			return 'ready';
+		}
+		if ( $schema === '1' ) {
+			return 'upgrade';
+		}
+		if ( $schema !== '' ) {
+			return 'newer'; // Written by a version this code does not know: left alone.
+		}
+		return ! empty( $f['install_error'] ) ? 'failed' : 'install';
+	}
 }
