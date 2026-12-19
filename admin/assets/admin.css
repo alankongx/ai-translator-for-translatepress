@@ -10,3 +10,38 @@
 .aitp-wrap .aitp-audit th:nth-child(5), .aitp-wrap .aitp-audit td:nth-child(5) { width: 170px; word-break: normal; }
 .aitp-wrap .aitp-audit th:nth-child(6), .aitp-wrap .aitp-audit td:nth-child(6) { width: 110px; word-break: normal; }
 .aitp-wrap .aitp-scroll { max-width: 100%; overflow-x: auto; }
+
+/* Sitemap sync tab. */
+.aitp-wrap .aitp-sm-card { background: #fff; border: 1px solid #c3c4c7; border-left-width: 4px; padding: 4px 16px 12px; margin: 16px 0; max-width: 860px; box-sizing: border-box; }
+.aitp-wrap .aitp-sm-card.aitp-sm-ok { border-left-color: #00a32a; }
+.aitp-wrap .aitp-sm-card.aitp-sm-watch { border-left-color: #2271b1; }
+.aitp-wrap .aitp-sm-card.aitp-sm-off { border-left-color: #8c8f94; }
+.aitp-wrap .aitp-sm-card.aitp-sm-warn, .aitp-wrap .aitp-sm-card.aitp-sm-plan { border-left-color: #dba617; }
+.aitp-wrap .aitp-sm-status { font-size: 18px; font-weight: 600; margin: 12px 0 6px; }
+.aitp-wrap .aitp-sm-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #8c8f94; margin-right: 4px; }
+.aitp-wrap .aitp-sm-ok .aitp-sm-dot { background: #00a32a; }
+.aitp-wrap .aitp-sm-watch .aitp-sm-dot { background: #2271b1; }
+.aitp-wrap .aitp-sm-warn .aitp-sm-dot { background: #dba617; }
+.aitp-wrap .aitp-sm-step { max-width: 1100px; margin: 24px 0; }
+.aitp-wrap .aitp-sm-step h2 { margin-bottom: 6px; }
+.aitp-wrap .aitp-sm-done { color: #007017; font-weight: 600; }
+.aitp-wrap .aitp-sm-need { list-style: disc; margin-left: 20px; }
+.aitp-wrap .aitp-sm-fold { max-width: 860px; margin: 12px 0; border: 1px solid #c3c4c7; background: #fff; padding: 0 12px; }
+.aitp-wrap .aitp-sm-fold > summary { cursor: pointer; padding: 10px 0; font-weight: 600; }
+.aitp-wrap .aitp-sm-fold > summary:focus-visible { outline: 2px solid #2271b1; outline-offset: 2px; }
+.aitp-wrap .aitp-sm-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.aitp-wrap .aitp-sm .aitp-kv th { width: 220px; }
+.aitp-wrap .aitp-sm td { word-break: break-word; }
+@media screen and (max-width: 782px) {
+	.aitp-wrap .aitp-sm .aitp-kv th, .aitp-wrap .aitp-sm .aitp-kv td { display: block; width: auto; }
+	.aitp-wrap .aitp-sm .aitp-kv th { padding-bottom: 0; }
+	.aitp-wrap .aitp-sm .aitp-scroll table { min-width: 560px; }
+	/* The batches: one block per batch, so that "Take back" is on screen without scrolling sideways. */
+	.aitp-wrap .aitp-sm .aitp-scroll table.aitp-sm-hist { min-width: 0; }
+	.aitp-wrap .aitp-sm .aitp-sm-hist thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+	.aitp-wrap .aitp-sm .aitp-sm-hist tr { display: block; padding: 6px 0; }
+	.aitp-wrap .aitp-sm .aitp-sm-hist td { display: block; padding: 3px 10px; }
+	.aitp-wrap .aitp-sm .aitp-sm-hist td[data-label]::before { content: attr(data-label) ": "; color: #646970; }
+	.aitp-wrap .aitp-sm .aitp-sm-hist td:empty { display: none; }
+	.aitp-wrap .aitp-sm input.regular-text, .aitp-wrap .aitp-sm select { max-width: 100%; }
+}

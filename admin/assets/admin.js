@@ -88,6 +88,9 @@
 					out.textContent = j.data.text;
 					if ( j.data.stop ) {
 						stop();
+						if ( j.data.reload ) {
+							window.location.reload();
+						}
 						return;
 					}
 					var fast = [ 'pages', 'time', 'running' ].indexOf( j.data.result ) !== -1;
@@ -114,4 +117,10 @@
 	loop( 'aitp-audit-live', 'aitp-audit-live-status', 'aitp_audit_step', window.aitpAudit );
 	loop( 'aitp-autofix-live', 'aitp-autofix-live-status', 'aitp_autofix_step', window.aitpAutofix );
 	loop( 'aitp-map-live', 'aitp-map-live-status', 'aitp_map_step', window.aitpMap );
+	loop( 'aitp-sm-live', 'aitp-sm-live-status', 'aitp_sitemap_read', window.aitpSitemap );
+	// Reading the sitemap files goes on by itself once started.
+	var auto = document.querySelector( '#aitp-sm-live[data-auto]' );
+	if ( auto ) {
+		auto.click();
+	}
 } )();

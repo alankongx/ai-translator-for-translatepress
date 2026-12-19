@@ -18,7 +18,7 @@ msgstr ""
 #: ai-translator-for-translatepress.php
 #: includes/wp/class-aitp-admin.php:236
 msgid "AI Translator for TranslatePress"
-msgstr "AI Translator for TranslatePress"
+msgstr "AI 多语言助手"
 
 #. Plugin URI of the plugin
 #: ai-translator-for-translatepress.php
@@ -27,8 +27,8 @@ msgstr "https://github.com/alankongx/ai-translator-for-translatepress"
 
 #. Description of the plugin
 #: ai-translator-for-translatepress.php
-msgid "Translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API. Translations are mapped by ID and validated before TranslatePress saves them; failed strings stay untranslated and are retried later instead of being saved wrong."
-msgstr "TranslatePress 的翻译引擎，支持 Google Gemini 和任意 OpenAI 兼容接口。译文按编号对应，并在 TranslatePress 保存前逐条校验；校验不过的文字保持未翻译、稍后重试，绝不存错。"
+msgid "Translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API. Translations are mapped by ID and validated before TranslatePress saves them; failed strings stay untranslated and are retried later instead of being saved wrong. It also keeps the dates of translated addresses in the Yoast SEO sitemap in step with translation fixes that were checked."
+msgstr "TranslatePress 的翻译引擎，支持 Google Gemini 和任意 OpenAI 兼容接口。译文按编号对应，并在 TranslatePress 保存前逐条校验；校验不过的文字保持未翻译、稍后重试，绝不存错。并按已验收的改译同步多语言站点地图的修改时间。"
 
 #. Author of the plugin
 #: ai-translator-for-translatepress.php
@@ -43,7 +43,7 @@ msgstr "https://github.com/alankongx"
 #: includes/wp/class-aitp-admin.php:56
 #: includes/wp/class-aitp-admin.php:188
 msgid "AI Translator"
-msgstr "AI 翻译"
+msgstr "AI 多语言助手"
 
 #: includes/wp/class-aitp-admin.php:78
 #: includes/wp/class-aitp-admin.php:227
@@ -52,15 +52,15 @@ msgstr "设置"
 
 #: includes/wp/class-aitp-admin.php:125
 msgid "AI Translator for TranslatePress needs the TranslatePress plugin to be installed and active."
-msgstr "AI Translator for TranslatePress 需要先安装并启用 TranslatePress 插件。"
+msgstr "AI 多语言助手需要先安装并启用 TranslatePress 插件。"
 
 #: includes/wp/class-aitp-admin.php:129
 msgid "The plugin \"HHG for TranslatePress\" is also active. Only one translation engine is used at a time (TranslatePress → Automatic Translation → engine). Deactivate HHG after switching to AI Translator to avoid confusion."
-msgstr "「HHG for TranslatePress」插件也处于启用状态。TranslatePress 同一时间只用一个翻译引擎（TranslatePress → 自动翻译 → 引擎）。切换到 AI 翻译后请停用 HHG，以免混淆。"
+msgstr "「HHG for TranslatePress」插件也处于启用状态。TranslatePress 同一时间只用一个翻译引擎（TranslatePress → 自动翻译 → 引擎）。把引擎切换到「AI 翻译」后请停用 HHG，以免混淆。"
 
 #: includes/wp/class-aitp-admin.php:132
 msgid "AI Translator: the saved API key can no longer be read (the site's secret keys in wp-config.php changed). Please enter the API key again."
-msgstr "AI 翻译：已保存的 API 密钥无法读取（wp-config.php 里的站点密钥变了）。请重新填写 API 密钥。"
+msgstr "AI 多语言助手：已保存的 API 密钥无法读取（wp-config.php 里的站点密钥变了）。请重新填写 API 密钥。"
 
 #: includes/wp/class-aitp-admin.php:132
 msgid "Open settings"
@@ -68,7 +68,7 @@ msgstr "打开设置"
 
 #: includes/wp/class-aitp-admin.php:137
 msgid "AI Translator has paused automatic translation."
-msgstr "AI 翻译已暂停自动翻译。"
+msgstr "AI 多语言助手已暂停自动翻译。"
 
 #: includes/wp/class-aitp-admin.php:137
 #: includes/wp/class-aitp-admin.php:530
@@ -125,11 +125,11 @@ msgstr "尚未配置。"
 
 #: includes/wp/class-aitp-admin.php:196
 msgid "Open AI Translator settings"
-msgstr "打开 AI 翻译设置"
+msgstr "打开 AI 多语言助手的设置"
 
 #: includes/wp/class-aitp-admin.php:197
 msgid "The daily character limit above also applies to AI Translator (sent characters, retries included)."
-msgstr "上方的每日字符上限同样适用于 AI 翻译（按发送的字符计，含重试）。"
+msgstr "上方的每日字符上限同样适用于 AI 多语言助手（按发送的字符计，含重试）。"
 
 #: includes/wp/class-aitp-admin-queue.php:76
 #: includes/wp/class-aitp-admin.php:208
@@ -156,7 +156,7 @@ msgstr "待复核列表"
 
 #: includes/wp/class-aitp-admin.php:265
 msgid "To use this engine, open TranslatePress → Settings → Automatic Translation, turn automatic translation on and choose \"AI Translator\" as the engine."
-msgstr "要使用这个引擎，请打开 TranslatePress → 设置 → 自动翻译，开启自动翻译并把引擎选为「AI Translator」。"
+msgstr "要使用这个引擎，请打开 TranslatePress → 设置 → 自动翻译，开启自动翻译并把引擎选为「AI 翻译（Gemini / OpenAI 兼容）」。"
 
 #: includes/wp/class-aitp-admin.php:276
 msgid "Connection"
@@ -824,7 +824,7 @@ msgstr "以下术语表行无法识别，已忽略：%s"
 
 #: includes/wp/class-aitp-tp-engine.php:96
 msgid "AI Translator is not configured yet: add the API key and model under Settings → AI Translator."
-msgstr "AI 翻译尚未配置：请在 设置 → AI 翻译 中填写 API 密钥和模型。"
+msgstr "AI 多语言助手尚未配置：请在 设置 → AI 多语言助手 中填写 API 密钥和模型。"
 
 #: includes/wp/class-aitp-updater.php:91
 msgid "Translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API, with ID-based mapping and validation before saving."
@@ -1524,7 +1524,7 @@ msgid "on the accepted list"
 msgstr "在已验收清单里"
 
 msgid "nothing reset: TranslatePress is not using the AI Translator engine, so another engine would translate these rows again"
-msgstr "一行都没改：TranslatePress 现在用的不是 AI Translator 引擎，改回后会被别的引擎重新翻译"
+msgstr "一行都没改：TranslatePress 现在用的不是「AI 翻译」引擎，改回后会被别的引擎重新翻译"
 
 msgid "Findings on the accepted list (never repaired)"
 msgstr "已验收清单里的问题（永不修复）"
@@ -1560,13 +1560,13 @@ msgid "%s rows removed from the accepted list."
 msgstr "已从已验收清单移除 %s 行。"
 
 msgid "TranslatePress is not using the AI Translator engine (TranslatePress → Automatic Translation); the queue does not visit pages for another engine"
-msgstr "TranslatePress 现在用的不是 AI Translator 引擎（TranslatePress → 自动翻译），补翻队列不会替别的引擎访问页面"
+msgstr "TranslatePress 现在用的不是「AI 翻译」引擎（TranslatePress → 自动翻译），补翻队列不会替别的引擎访问页面"
 
 msgid "automatic translation is switched off in TranslatePress"
 msgstr "TranslatePress 的自动翻译已关闭"
 
 msgid "TranslatePress is still translating with the HHG engine (%s). AI Translator is installed but not in use: choose \"AI Translator\" under TranslatePress → Automatic Translation, then deactivate HHG."
-msgstr "TranslatePress 仍在用 HHG 引擎（%s）翻译。AI Translator 已安装但没有在用：请在 TranslatePress → 自动翻译里选「AI Translator」，再停用 HHG。"
+msgstr "TranslatePress 仍在用 HHG 引擎（%s）翻译。AI 多语言助手已安装但没有在用：请在 TranslatePress → 自动翻译里把引擎选为「AI 翻译（Gemini / OpenAI 兼容）」，再停用 HHG。"
 
 msgid "stopped by a person"
 msgstr "人工停止"
@@ -1575,7 +1575,7 @@ msgid "the switch is off"
 msgstr "开关已关闭"
 
 msgid "TranslatePress is not using the AI Translator engine"
-msgstr "TranslatePress 现在用的不是 AI Translator 引擎"
+msgstr "TranslatePress 现在用的不是「AI 翻译」引擎"
 
 msgid "automatic translation is off in TranslatePress"
 msgstr "TranslatePress 的自动翻译已关闭"
@@ -2121,7 +2121,7 @@ msgid "left unchanged: the original already seems to be in this language"
 msgstr "保持原样：原文似乎本来就是这种语言"
 
 msgid "AI Translator needs TranslatePress %1$s or newer (installed: %2$s). The engine is not offered until TranslatePress is updated."
-msgstr "AI Translator 需要 TranslatePress %1$s 或更新版本（当前：%2$s）。更新 TranslatePress 之前，翻译引擎列表里不会出现本插件。"
+msgstr "AI 多语言助手需要 TranslatePress %1$s 或更新版本（当前：%2$s）。更新 TranslatePress 之前，翻译引擎列表里不会出现本插件。"
 
 msgid "The provider's content review refused the text."
 msgstr "接口方的内容审核拒绝了这段文字。"
@@ -2349,7 +2349,7 @@ msgid "Left out (not an address of this site): %s"
 msgstr "已略过（不是本站地址）：%s"
 
 msgid "TranslatePress is not using the AI Translator engine yet. Select it under TranslatePress → Automatic Translation first; the queue never drives another engine."
-msgstr "TranslatePress 还没有用 AI Translator 引擎。请先到「TranslatePress → 自动翻译」里选它；补翻队列不会替其它引擎跑。"
+msgstr "TranslatePress 还没有用「AI 翻译」引擎。请先到「TranslatePress → 自动翻译」里选它；补翻队列不会替其它引擎跑。"
 
 msgid "Not started: the site cannot open its own translated pages. %s"
 msgstr "没有开始：站点打不开自己的译文页面。%s"
@@ -2358,7 +2358,7 @@ msgid "Enter an address of this site (in the default language)."
 msgstr "请填写本站的页面地址（默认语言版）。"
 
 msgid "Select the AI Translator engine in TranslatePress and enter the API key first."
-msgstr "请先在 TranslatePress 里选 AI Translator 引擎，并填好 API Key。"
+msgstr "请先在 TranslatePress 里选「AI 翻译」引擎，并填好 API Key。"
 
 msgid "%s page/language combinations are visited now, before the rest of the queue, until they show no untranslated text. Keep this page open to follow, or let it run in the background."
 msgstr "现在先访问这 %s 个「页面 × 语言」，排在队列其它页面前面，直到页面上没有未翻译的文字。可以开着本页看进度，也可以让它在后台跑。"
@@ -2506,3 +2506,528 @@ msgstr "上次操作：%2$s %1$s——没有启动：%3$s。"
 
 msgid "Last action: %1$s at %2$s – started; the batches go on in the background (see \"Batch auto repair\" for their state)."
 msgstr "上次操作：%2$s %1$s——已启动，各批在后台继续（进度看「分批自动修复」）。"
+
+msgid "The CSV file could not be read."
+msgstr "CSV 文件读不出来。"
+
+msgid "The file is empty. Choose a CSV file with the header of the template."
+msgstr "文件是空的。请选一个带模板表头的 CSV 文件。"
+
+msgid "The header of the CSV does not match the template."
+msgstr "CSV 的表头和模板不一致。"
+
+msgid "Line %d: wrong number of columns."
+msgstr "第 %d 行：列数不对。"
+
+msgid "At most 1,000 rows per import. Split the file."
+msgstr "一次最多导入 1,000 行，请把文件拆开。"
+
+msgid "A batch needs 1 to 1,000 records."
+msgstr "一批要有 1 到 1,000 条记录。"
+
+msgid "Line %d: this is not a record."
+msgstr "第 %d 行：这不是一条记录。"
+
+msgid "Line %1$d: the column \"%2$s\" is missing."
+msgstr "第 %1$d 行：缺少「%2$s」这一列。"
+
+msgid "Line %d: the address or the language is not valid."
+msgstr "第 %d 行：网址或语言写得不对。"
+
+msgid "Line %d: a review reference and the confirmation YES are needed."
+msgstr "第 %d 行：要填验收凭据，并且确认栏写 YES。"
+
+msgid "Line %d: a text fingerprint is not valid."
+msgstr "第 %d 行：正文指纹的格式不对。"
+
+msgid "Line %d: the text before and after is the same once punctuation and spaces are left out. There is nothing to record."
+msgstr "第 %d 行：去掉标点和空格后，改之前和改之后的正文是一样的，没有可登记的变化。"
+
+msgid "Line %d: give a UTC day (YYYY-MM-DD) or a full time with a time zone, not later than now."
+msgstr "第 %d 行：时间请写 UTC 日期（YYYY-MM-DD），或带时区的完整时间，而且不能晚于现在。"
+
+msgid "Line %d: this address is in the batch twice. Keep its latest accepted change."
+msgstr "第 %d 行：这个网址在这一批里出现了两次，只留最近一次验收的那条。"
+
+msgid "Line %d: this address in this language is not among the translated addresses found in the sitemaps. Read the sitemaps again, or check the address and the language."
+msgstr "第 %d 行：在已识别的地图里找不到这个语言的这个网址。请先把子地图再读一遍，或检查网址和语言有没有写错。"
+
+msgid "Line %d: another text is already recorded for this address on the same UTC day, and at least one of the two is known to the day only, so their order cannot be told. Check which came last."
+msgstr "第 %d 行：这个网址在同一个 UTC 日已经登记过另一版正文，而且两条里至少有一条只精确到天，分不出先后。请核对哪一版是最后的。"
+
+msgid "Line %d: a record with the same time but another text already exists."
+msgstr "第 %d 行：已经有一条时间相同、但正文不同的记录。"
+
+msgid "This is not a batch id."
+msgstr "这不是一个批次编号。"
+
+msgid "Nothing to take back: the batch does not exist, or was taken back already."
+msgstr "没有可撤销的：这个批次不存在，或者已经撤销过了。"
+
+msgid "The data changed after the preview. Preview again."
+msgstr "预览之后数据变了，请重新预览。"
+
+msgid "The sitemap tables need the InnoDB storage engine and the right to create tables."
+msgstr "站点地图的数据表需要数据库支持 InnoDB，并且有建表权限。"
+
+msgid "The sitemap table could not be upgraded. Check the database permissions."
+msgstr "站点地图的数据表升级没成功，请检查数据库权限。"
+
+msgid "The settings row of the sitemap tables is missing."
+msgstr "站点地图数据表里的设置行不见了。"
+
+msgid "The sitemap tables could not be read. Check the database."
+msgstr "站点地图的数据表读不出来，请检查数据库。"
+
+msgid "Sitemap sync is not running on this site."
+msgstr "站点地图同步在这个网站上没有运行。"
+
+msgid "%1$s UTC (%2$s site time)"
+msgstr "%1$s UTC（网站时间 %2$s）"
+
+msgid "automatic · repair #%s"
+msgstr "自动 · 修复批次 #%s"
+
+msgid "entered by hand"
+msgstr "手工登记"
+
+msgid "CSV import"
+msgstr "CSV 导入"
+
+msgid "command line"
+msgstr "命令行"
+
+msgid "other code (function call)"
+msgstr "别的程序（接口调用）"
+
+msgid "recorded earlier or elsewhere"
+msgstr "更早或别处登记的"
+
+msgid "Search engines read the date of each address in the XML sitemap. When a translation is corrected, the page itself has not been edited, so that date stays old. Sitemap sync sets the date of a translated address to the moment its corrected translation was checked – only for addresses with such a record, and only when you switch it on. The addresses themselves (translated slugs) stay TranslatePress' job."
+msgstr "搜索引擎会看站点地图里每个网址的修改时间。译文改好了，但页面本身没编辑过，所以这个时间还是旧的。站点地图同步会把译文网址的时间改成「改好的译文通过验收」的那一刻——只改有验收记录的网址，而且要你开启后才改。网址本身（各语言的地址别名）仍然归 TranslatePress 管。"
+
+msgid "Switched off"
+msgstr "已关闭"
+
+msgid "Sitemap sync does nothing on this site: the sitemap is not looked at and not changed. The records are kept. Translation is not affected."
+msgstr "站点地图同步在这个网站上什么都不做：不读地图，也不改地图。已有的记录都留着。翻译功能不受影响。"
+
+msgid "It is switched off in wp-config.php (AITP_SITEMAP_OFF). Remove that line to use it."
+msgstr "它是在 wp-config.php 里关掉的（AITP_SITEMAP_OFF）。要用的话，把那一行删掉。"
+
+msgid "Switch on again (observe mode)"
+msgstr "重新开启（观察模式）"
+
+msgid "Not in use: something it needs is missing"
+msgstr "未启用：缺少它需要的东西"
+
+msgid "Nothing to do if you do not need it. Translation is not affected. Once everything below is there, this screen works by itself."
+msgstr "用不到的话什么都不用做，翻译功能不受影响。下面几样都齐了，这一页会自动可用。"
+
+msgid "Yoast SEO, active (it writes the XML sitemap)"
+msgstr "Yoast SEO，已启用（站点地图是它生成的）"
+
+msgid "TranslatePress, active"
+msgstr "TranslatePress，已启用"
+
+msgid "The PHP extension \"dom\" (ask the host)"
+msgstr "PHP 的 dom 扩展（找主机商开）"
+
+msgid "64-bit PHP (ask the host)"
+msgstr "64 位 PHP（找主机商）"
+
+msgid "Missing"
+msgstr "缺少"
+
+msgid "Also needed: the TranslatePress add-on \"SEO Pack\" (it adds the translated addresses to the sitemap). Without it the sitemap has no translated addresses and there is nothing to date."
+msgstr "还需要 TranslatePress 的附加组件「SEO Pack」（各语言的网址是它加进站点地图的）。没有它，地图里就没有译文网址，也就没有时间可改。"
+
+msgid "Waiting: data from an older version of the stand-alone plugin"
+msgstr "等待处理：这是独立插件老版本留下的数据"
+
+msgid "The records on this site were written by \"Alan Multilingual Sitemap Sync\" 1.0. One column has to be added to one table before they can be used here. The table is copied first (amss_events_bak1); nothing is removed. Until then sitemap sync does nothing."
+msgstr "这个网站上的记录是独立插件「多语言站点地图同步」1.0 写的。要先给其中一张表加一列才能在这里用。加之前会先把这张表复制一份（amss_events_bak1），不删任何东西。没升级之前，站点地图同步什么都不做。"
+
+msgid "Back up and upgrade"
+msgstr "备份并升级"
+
+msgid "Not in use: the sitemap records were written by a newer version"
+msgstr "未启用：站点地图的记录是更新的版本写的"
+
+msgid "This version does not know their format and leaves them alone. Update this plugin, or keep using the stand-alone sitemap plugin."
+msgstr "当前版本不认识这种格式，所以不动它。请更新本插件，或者继续用独立的站点地图插件。"
+
+msgid "Not in use: its tables could not be created"
+msgstr "未启用：数据表没建成"
+
+msgid "Translation is not affected."
+msgstr "翻译功能不受影响。"
+
+msgid "Try again"
+msgstr "重试"
+
+msgid "The stand-alone plugin \"Alan Multilingual Sitemap Sync\" is active and handles the sitemap. This screen is read-only."
+msgstr "现在由独立的「多语言站点地图同步」插件在管站点地图，本页只读。"
+
+msgid "Both use the same records. To manage them here, deactivate the stand-alone plugin (nothing is lost: this plugin takes its data over as it is, in the same mode), then open this screen again."
+msgstr "两边用的是同一份记录。想在这里管理，请先停用独立插件（数据不会丢：本插件会原样接手，状态也和原来一样），再回来打开这一页。"
+
+msgid "Open the plugins screen"
+msgstr "打开插件页"
+
+msgid "Dates are synced (by the stand-alone plugin)"
+msgstr "同步已开启（由独立插件管理）"
+
+msgid "Observing (by the stand-alone plugin)"
+msgstr "观察中（由独立插件管理）"
+
+msgid "Sitemap files read"
+msgstr "已识别的子地图"
+
+msgid "Translated addresses found"
+msgstr "识别出的译文网址"
+
+msgid "Addresses with a record"
+msgstr "有验收记录的网址"
+
+msgid "Works with"
+msgstr "配合的插件"
+
+msgid "the sitemap lists translated addresses"
+msgstr "站点地图里有译文网址"
+
+msgid "no translated address seen in the sitemap yet"
+msgstr "还没在站点地图里看到译文网址"
+
+msgid "Taken over from the stand-alone sitemap plugin: its records and settings are used as they are."
+msgstr "已接手独立站点地图插件的数据：记录和设置都原样保留。"
+
+msgid "Dates are synced, as before."
+msgstr "状态和之前一样：同步已开启。"
+
+msgid "Observe mode, as before."
+msgstr "状态和之前一样：观察模式。"
+
+msgid "You can delete the stand-alone plugin now; do not activate both."
+msgstr "现在可以把独立插件删掉了；两个不要同时启用。"
+
+msgid "Dates are synced"
+msgstr "同步已开启"
+
+msgid "Translated addresses with a record show the date of that record in the sitemap. Everything else is as Yoast SEO and TranslatePress write it."
+msgstr "有验收记录的译文网址，在站点地图里显示的是记录上的时间。其余内容都和 Yoast SEO、TranslatePress 输出的一样。"
+
+msgid "Observing · the sitemap is left as it is"
+msgstr "观察中 · 地图原样输出"
+
+msgid "The translated addresses of the sitemap are noted and records are collected, but no date is changed."
+msgstr "会记下站点地图里的译文网址、收集验收记录，但不改任何时间。"
+
+msgid "Back to observe mode"
+msgstr "恢复观察模式"
+
+msgid "The sitemap goes back to what Yoast SEO writes at once; the records are kept."
+msgstr "站点地图立刻恢复成 Yoast SEO 输出的样子；记录都留着。"
+
+msgid "Check before recording"
+msgstr "登记前请核对"
+
+msgid "%1$s rows checked: %2$s new records (%3$s of them later than the date now in the sitemap), %4$s already recorded, %5$s older than the record there is."
+msgstr "共检查 %1$s 行：新增 %2$s 条（其中 %3$s 条比地图里现在的时间新），%4$s 条已经登记过，%5$s 条比现有记录旧。"
+
+msgid "Translated address"
+msgstr "译文网址"
+
+msgid "Date of the record"
+msgstr "验收时间"
+
+msgid "Reference"
+msgstr "验收凭据"
+
+msgid "The first %s are shown."
+msgstr "只显示前 %s 条。"
+
+msgid "Record them"
+msgstr "确认登记"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "The preview is kept for 15 minutes. Recording changes no translation; in observe mode it changes nothing in the sitemap either."
+msgstr "预览保留 15 分钟。登记不会改任何译文；观察模式下也不会改站点地图。"
+
+msgid "Step 1 – Read the sitemap"
+msgstr "第 1 步　识别地图"
+
+msgid "Done: %1$s sitemap files read, %2$s translated addresses found."
+msgstr "已完成：识别了 %1$s 张子地图、%2$s 个译文网址。"
+
+msgid "A record can only be made for an address this screen has seen in the sitemap. Files are noted whenever someone opens them; this button opens the sitemap index and every file in it from the server, once. Nothing is changed by reading. Read again after adding languages or many pages."
+msgstr "只有在地图里识别到的网址才能登记。平时有人打开某张子地图时会顺便记下；这个按钮是让服务器自己把地图索引和里面每张子地图都打开一遍。读一遍不会改任何东西。加了语言或新增很多页面后，请再读一遍。"
+
+msgid "Pause reading"
+msgstr "暂停"
+
+msgid "Keep reading"
+msgstr "继续读"
+
+msgid "Read all sitemap files again"
+msgstr "再读一遍全部子地图"
+
+msgid "Read all sitemap files"
+msgstr "读一遍全部子地图"
+
+msgid "The sitemap was read, but it lists no translated address. That is the job of the TranslatePress add-on \"SEO Pack\": check that it is active and that its option to add languages to the XML sitemap is on. Until then there is nothing to date."
+msgstr "地图读完了，但里面没有任何译文网址。把各语言网址加进地图是 TranslatePress 附加组件「SEO Pack」的事：请检查它有没有启用、「把各语言加进 XML 站点地图」的选项有没有打开。在那之前没有时间可改。"
+
+msgid "Step 2 – Record checked changes"
+msgstr "第 2 步　登记验收记录"
+
+msgid "Read the sitemap first (step 1)."
+msgstr "请先识别地图（第 1 步）。"
+
+msgid "%s addresses have a record."
+msgstr "已有 %s 个网址有验收记录。"
+
+msgid "By itself, after a repair"
+msgstr "修复后自动登记"
+
+msgid "Record the pages whose translation was repaired and passed the checks"
+msgstr "译文修好并复查通过的页面，自动登记"
+
+msgid "After a repair on the \"Audit & repair\" tab, when the new translations have been checked: a page gets a record when text inside its own content was repaired, the new translation passed the checks, and the text is not the same as before. Text shown on many pages (menus, headers, footers) and interface strings are left out, so a small fix does not date the whole site. Rolling a repair back takes its records back."
+msgstr "在「体检与修复」页修完、新译文复查过之后：某个页面自己正文里的文字被修过、新译文通过了检查、而且正文确实和之前不一样，这个页面就会被登记。很多页面都有的文字（菜单、页眉、页脚）和界面文字不算，免得改一小处就把全站的时间都改了。回滚一次修复，会把它登记的记录一并撤销。"
+
+msgid "Record one address by hand"
+msgstr "手工登记一个网址"
+
+msgid "Exactly as it is in the sitemap."
+msgstr "要和站点地图里的写法完全一样。"
+
+msgid "When the new text was checked"
+msgstr "新译文是什么时候验收的"
+
+msgid "A UTC day (2026-12-19), or a full time with its zone (2026-12-19T08:30:00Z). Not in the future."
+msgstr "写 UTC 日期（2026-12-19），或带时区的完整时间（2026-12-19T08:30:00Z）。不能是将来的时间。"
+
+msgid "Text before"
+msgstr "改之前的正文"
+
+msgid "Text now"
+msgstr "现在的正文"
+
+msgid "The visible text of the page (or of the part that changed) in that language. Only a fingerprint of each is kept, to tell that the text really changed."
+msgstr "这个语言页面上看得见的正文（或者只贴改动的那一段）。两段文字都只留一个指纹，用来确认正文真的变了，原文不保存。"
+
+msgid "Where the check is written down: a ticket, a file name, a date. Letters, digits, spaces and _ . / : # -"
+msgstr "验收记在哪里：工单号、文件名、日期都行。可以用字母、数字、空格和 _ . / : # -"
+
+msgid "Confirmation"
+msgstr "确认"
+
+msgid "I looked at the page as a visitor sees it, and the new text is there"
+msgstr "我已经按访客看到的样子看过这个页面，新译文确实在上面"
+
+msgid "Preview"
+msgstr "预览"
+
+msgid "Import a CSV file"
+msgstr "批量导入 CSV"
+
+msgid "One row per translated address, with the columns: %s. Start from the list of addresses under \"More\" below. At most 1,000 rows and 2 MB; the file is checked as a whole and nothing is recorded before you confirm."
+msgstr "每个译文网址一行，列名是：%s。可以先到下面「更多」里下载网址清单再填。最多 1,000 行、2 MB；整份文件先检查一遍，你确认之前什么都不会登记。"
+
+msgid "CSV file"
+msgstr "CSV 文件"
+
+msgid "Step 3 – Sync the dates"
+msgstr "第 3 步　开启日期同步"
+
+msgid "On. New records show in the sitemap at once."
+msgstr "已开启。新登记的记录会马上体现在地图里。"
+
+msgid "When on, the sitemap shows the date of the record for each translated address that has one, and the sitemap index dates the files that changed. Addresses without a record, the original language and everything else stay as they are. You can go back to observe mode at any time: the sitemap is then as before at once."
+msgstr "开启后，有验收记录的译文网址在地图里会显示记录上的时间，地图索引里对应的子地图时间也会跟着变。没有记录的网址、原文网址和其它内容都保持原样。随时可以恢复观察模式，地图会立刻还原。"
+
+msgid "I checked the records below; the dates in the sitemap may change"
+msgstr "我已核对下面的记录，允许改站点地图里的时间"
+
+msgid "Switch date sync on"
+msgstr "开启日期同步"
+
+msgid "Not recorded"
+msgstr "没登记上的"
+
+msgid "%s repaired pages could not be recorded by themselves. Nothing is wrong with their translation; only the sitemap date of these addresses stays as it is."
+msgstr "有 %s 个修好的页面没能自动登记。它们的译文没有问题，只是这些网址在地图里的时间没有变。"
+
+msgid "Repair"
+msgstr "修复批次"
+
+msgid "Why, and what to do"
+msgstr "原因和处理办法"
+
+msgid "Clear this list"
+msgstr "清空这个列表"
+
+msgid "Latest batches of records"
+msgstr "最近的登记批次"
+
+msgid "No record yet. They appear here after a repair, an import, or an entry by hand."
+msgstr "还没有记录。修复之后、导入之后或手工登记之后，会出现在这里。"
+
+msgid "Recorded"
+msgstr "登记时间"
+
+msgid "From"
+msgstr "来源"
+
+msgid "Addresses"
+msgstr "网址数"
+
+msgid "taken back"
+msgstr "已撤销"
+
+msgid "in use"
+msgstr "生效中"
+
+msgid "take back"
+msgstr "确认撤销"
+
+msgid "Take back"
+msgstr "撤销"
+
+msgid "Taking a batch back removes its dates from the sitemap; the translations are not touched. A record can be made again later."
+msgstr "撤销一个批次，只是把它的时间从地图里拿掉，译文不动。之后还可以重新登记。"
+
+msgid "More"
+msgstr "更多"
+
+msgid "Download the list of translated addresses (CSV to fill in)"
+msgstr "下载已识别的译文网址清单（待填写的 CSV）"
+
+msgid "Download the records in use (CSV)"
+msgstr "导出生效中的验收记录（CSV）"
+
+msgid "When this plugin is deleted, also delete the sitemap records and their tables"
+msgstr "删除本插件时，一并删除站点地图的记录和数据表"
+
+msgid "Off by default: the records are an audit trail, and the stand-alone sitemap plugin can use the same tables."
+msgstr "默认不删：这些记录是留底用的，独立的站点地图插件也能接着用同一批表。"
+
+msgid "Switch sitemap sync off"
+msgstr "关闭站点地图同步"
+
+msgid "The sitemap is then neither read nor changed. The records are kept."
+msgstr "关闭后不读地图也不改地图，记录都留着。"
+
+msgid "Command line: wp aitp sitemap status | read | import <file> [--apply] | undo <batch> | mode <observe|sync>. For other code on the server: aitp_sitemap_record( $rows, $dry_run )."
+msgstr "命令行：wp aitp sitemap status | read | import <文件> [--apply] | undo <批次> | mode <observe|sync>。服务器上别的程序可以调用：aitp_sitemap_record( $rows, $dry_run )。"
+
+msgid "see why"
+msgstr "看原因"
+
+msgid "records taken back"
+msgstr "记录已撤销"
+
+msgid "%s pages recorded"
+msgstr "已登记 %s 页"
+
+msgid "%s not recorded"
+msgstr "%s 页没登记上"
+
+msgid "No page whose own text was repaired and changed: nothing to date."
+msgstr "这一批里没有哪个页面自己的正文被修过并且变了，所以没有时间要改。"
+
+msgid "nothing to record"
+msgstr "没有要登记的"
+
+msgid "Checks the new translations of this repair now and records the pages that came out well. Changes no translation."
+msgstr "现在复查这次修复的新译文，把修好的页面登记到站点地图。不会改任何译文。"
+
+msgid "Check and record"
+msgstr "复查并登记"
+
+msgid "Sitemap sync is switched on again."
+msgstr "站点地图同步已重新开启。"
+
+msgid "Sitemap sync is switched off. The sitemap is as Yoast SEO and TranslatePress write it."
+msgstr "站点地图同步已关闭。站点地图和 Yoast SEO、TranslatePress 输出的一样。"
+
+msgid "The sitemap tables were created. Sitemap sync observes now."
+msgstr "数据表建好了，站点地图同步现在处于观察模式。"
+
+msgid "The table was copied and upgraded. The records are used as they are."
+msgstr "已备份并升级这张表，原有记录原样使用。"
+
+msgid "Tick the confirmation first."
+msgstr "请先勾选确认。"
+
+msgid "Date sync is on. Translated addresses with a record now show its date in the sitemap."
+msgstr "日期同步已开启。有验收记录的译文网址，在地图里已经显示记录上的时间。"
+
+msgid "Back to observe mode. The sitemap is as Yoast SEO and TranslatePress write it; the records are kept."
+msgstr "已恢复观察模式。站点地图和 Yoast SEO、TranslatePress 输出的一样；记录都留着。"
+
+msgid "Choose a CSV file of at most 2 MB."
+msgstr "请选一个不超过 2 MB 的 CSV 文件。"
+
+msgid "The preview is no longer there (it is kept for 15 minutes). Preview again."
+msgstr "预览已经过期（只保留 15 分钟），请重新预览。"
+
+msgid "%s records saved."
+msgstr "已登记 %s 条记录。"
+
+msgid "They show in the sitemap now."
+msgstr "它们已经体现在站点地图里。"
+
+msgid "Observe mode: the sitemap is unchanged until date sync is switched on."
+msgstr "现在是观察模式：开启日期同步之前，站点地图不会变。"
+
+msgid "%s records taken back. The translations are not touched."
+msgstr "已撤销 %s 条记录。译文没有动。"
+
+msgid "Tried again: %1$s pages recorded, %2$s still not recorded."
+msgstr "已重试：登记上 %1$s 页，还有 %2$s 页没登记上。"
+
+msgid "List cleared."
+msgstr "列表已清空。"
+
+msgid "Repair #%1$s checked: %2$s pages recorded for the sitemap, %3$s not recorded."
+msgstr "修复批次 #%1$s 已复查：%2$s 页登记到站点地图，%3$s 页没登记上。"
+
+msgid "Repair #%s checked: no page whose own text was repaired and changed, so nothing to record for the sitemap."
+msgstr "修复批次 #%s 已复查：没有哪个页面自己的正文被修过并且变了，所以没有要登记到站点地图的。"
+
+msgid "Repair #%1$s checked: %2$s pages could not be recorded. The reasons are on the \"Sitemap sync\" tab."
+msgstr "修复批次 #%1$s 已复查：有 %2$s 页没登记上。原因在「站点地图同步」页签里。"
+
+msgid "not among the translated addresses found in the sitemaps: read the sitemaps again, or the page is not in the sitemap at all"
+msgstr "这个网址不在已识别的地图里：先把子地图再读一遍；也可能这一页本来就不进地图"
+
+msgid "another text is already recorded for this address on the same UTC day, known to the day only; record this one by hand if it came last"
+msgstr "同一个 UTC 日已经有一条只精确到天的记录，分不出先后；如果这次的才是最后一版，请手工登记"
+
+msgid "a record with the same time but another text already exists"
+msgstr "已经有一条时间相同、但正文不同的记录"
+
+msgid "the record could not be saved; try again"
+msgstr "记录没存上，请重试"
+
+msgid "Sitemap"
+msgstr "站点地图"
+
+msgid "The sitemap index lists no files. Check that XML sitemaps are enabled in Yoast SEO."
+msgstr "地图索引里一张子地图都没有。请检查 Yoast SEO 里的「XML 站点地图」有没有打开。"
+
+msgid "The server could not open its own sitemap index (HTTP %s). The site may block requests from itself; open the sitemap index in a browser instead, then each file in it."
+msgstr "服务器打不开自己的地图索引（HTTP %s）。可能是网站拦了自己发给自己的请求；可以改成在浏览器里打开地图索引，再逐个打开里面的子地图。"
+
+msgid "%1$s of %2$s sitemap files read (%3$s could not be read)"
+msgstr "已读 %1$s / %2$s 张子地图（%3$s 张没读出来）"
+
+msgid "Sitemap sync"
+msgstr "站点地图同步"
+
+msgid "The sitemap records could not be saved. Check the database."
+msgstr "站点地图的记录没存上，请检查数据库。"

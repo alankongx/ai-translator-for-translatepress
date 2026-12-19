@@ -250,3 +250,85 @@ test( 'sitemap: who handles the sitemap', function () {
 	eq( 'standalone', $d( array( 'standalone' => true, 'missing' => array( 'yoast' ) ) ) );
 	eq( 'off', $d( array( 'schema' => '2', 'off' => true, 'standalone' => true ) ) );
 } );
+
+test( 'sitemap: the files of the index, own host only', function () {
+	$xml = '<?xml version="1.0"?><sitemapindex><sitemap><loc>https://example.com/page-sitemap.xml</loc><lastmod>2026-01-01</lastmod></sitemap>'
+		. '<sitemap><loc> https://example.com/post-sitemap2.xml </loc></sitemap>'
+		. '<sitemap><loc>https://example.com/page-sitemap.xml</loc></sitemap>'
+		. '<sitemap><loc>https://evil.example/page-sitemap.xml</loc></sitemap>'
+		. '<sitemap><loc>https://example.com:8443/page-sitemap.xml</loc></sitemap>'
+		. '<sitemap><loc>https://example.com/x.xml?u=https://evil.example/</loc></sitemap>'
+		. '<sitemap><loc>https://user@example.com/a-sitemap.xml</loc></sitemap>'
+		. '<sitemap><loc>ftp://example.com/a-sitemap.xml</loc></sitemap>'
+		. '<sitemap><loc>https://example.com/wp-admin/</loc></sitemap></sitemapindex>';
+	eq( array( 'https://example.com/page-sitemap.xml', 'https://example.com/post-sitemap2.xml' ), AITP_Sitemap_Logic::index_files( $xml, 'https://example.com/sitemap_index.xml' ) );
+	eq( array(), AITP_Sitemap_Logic::index_files( '<html>login</html>', 'https://example.com/sitemap_index.xml' ) );
+	eq( array( 'http://localhost:8088/page-sitemap.xml' ), AITP_Sitemap_Logic::index_files( '<sitemap><loc>http://localhost:8088/page-sitemap.xml</loc></sitemap><sitemap><loc>http://localhost/page-sitemap.xml</loc></sitemap>', 'http://localhost:8088/sitemap_index.xml' ) );
+} );
+
+test( 'sitemap feed: which rows of a repair count', function () {
+	ok( AITP_Sitemap_Feed_Logic::counts( 'dictionary', 'ok' ) );
+	foreach ( array( 'wrong', 'english', 'refused', 'left', 'duplicate', 'manual', 'gone' ) as $cat ) {
+		ok( ! AITP_Sitemap_Feed_Logic::counts( 'dictionary', $cat ), $cat );
+	}
+	ok( ! AITP_Sitemap_Feed_Logic::counts( 'gettext', 'ok' ), 'interface strings show on every page' );
+	eq(
+		array( 'https://e.com/fr/a/' ),
+		AITP_Sitemap_Feed_Logic::own_pages(
+			array(
+				'k1' => array( 'url' => 'https://e.com/fr/a/', 'lang' => 'fr_FR', 'from' => 'meta' ),
+				'k2' => array( 'url' => 'https://e.com/fr/b/', 'lang' => 'fr_FR', 'from' => 'map' ),
+				'k3' => array( 'url' => '', 'lang' => 'fr_FR', 'from' => 'meta' ),
+			)
+		),
+		'only the pages TranslatePress links the row to'
+	);
+	eq( 'aitp-batch-12', AITP_Sitemap_Feed_Logic::evidence( 12 ) );
+	eq( 12, AITP_Sitemap_Feed_Logic::batch_of( 'aitp-batch-12' ) );
+	eq( 0, AITP_Sitemap_Feed_Logic::batch_of( 'review-2026-12' ) );
+} );
+
+test( 'sitemap feed: one record per page and language', function () {
+	$t   = 1797700000;
+	$out = AITP_Sitemap_Feed_Logic::records(
+		array(
+			array( 'lang' => 'fr_FR', 'row_id' => 9, 'old' => 'Vieux texte B', 'new' => 'Nouveau texte B', 'pages' => array( 'https://e.com/fr/a/' ) ),
+			array( 'lang' => 'fr_FR', 'row_id' => 3, 'old' => 'Vieux texte A', 'new' => 'Nouveau texte A', 'pages' => array( 'https://e.com/fr/a/', 'https://e.com/fr/b/' ) ),
+			array( 'lang' => 'de_DE', 'row_id' => 3, 'old' => 'Alt', 'new' => 'Neu', 'pages' => array( 'https://e.com/de/a/' ) ),
+			array( 'lang' => 'fr_FR', 'row_id' => 5, 'old' => 'Bonjour , le monde', 'new' => 'Bonjour, le monde !', 'pages' => array( 'https://e.com/fr/c/' ) ),
+			array( 'lang' => 'fr_FR', 'row_id' => 6, 'old' => '…', 'new' => 'Texte', 'pages' => array( 'https://e.com/fr/d/' ) ),
+			array( 'lang' => 'fr_FR', 'row_id' => 7, 'old' => 'x', 'new' => 'y', 'pages' => array() ),
+		),
+		'aitp-batch-4',
+		$t
+	);
+	eq( 3, count( $out['rows'] ) );
+	eq( array( 'https://e.com/de/a/', 'https://e.com/fr/a/', 'https://e.com/fr/b/' ), array_column( $out['rows'], 'url' ) );
+	$a = $out['rows'][1];
+	eq( 'fr_FR', $a['language'] );
+	eq( gmdate( 'Y-m-d\TH:i:s\Z', $t ), $a['effective_at'] );
+	eq( 'aitp-batch-4', $a['evidence'] );
+	eq( 'YES', $a['verified'] );
+	eq( AITP_Sitemap_Logic::fingerprint( "Vieux texte A\nVieux texte B" ), $a['before_sha256'], 'rows joined in the order of their ids' );
+	eq( AITP_Sitemap_Logic::fingerprint( "Nouveau texte A\nNouveau texte B" ), $a['after_sha256'] );
+	eq( 2, $out['meta'][1]['rows'] );
+	eq( array( 'same_text', 'empty_text' ), array_column( $out['skipped'], 'reason' ), 'punctuation alone is no change; no text before is no record' );
+	// The rows are accepted by the records as they are.
+	$checked = AITP_Sitemap_Logic::rows( $out['rows'], $t + 10 );
+	eq( 3, count( $checked ) );
+	eq( 0, reset( $checked )['day_only'] );
+} );
+
+test( 'sitemap feed: pages of a hand-started repair all visited again', function () {
+	$urls = array( array( 'url' => 'https://e.com/fr/a/', 'lang' => 'fr_FR' ), array( 'url' => 'https://e.com/de/a/', 'lang' => 'de_DE' ) );
+	$q    = array(
+		array( 'url' => 'https://e.com/fr/a/', 'lang' => 'fr_FR', 'status' => 'done', 'last_visit_at' => 200 ),
+		array( 'url' => 'https://e.com/de/a/', 'lang' => 'de_DE', 'status' => 'failed', 'last_visit_at' => 150 ),
+	);
+	ok( AITP_Sitemap_Feed_Logic::visited( $urls, $q, 100 ) );
+	ok( ! AITP_Sitemap_Feed_Logic::visited( $urls, $q, 180 ), 'one visit is from before the batch' );
+	$q[1]['status'] = 'pending';
+	ok( ! AITP_Sitemap_Feed_Logic::visited( $urls, $q, 100 ), 'one page still waits' );
+	ok( ! AITP_Sitemap_Feed_Logic::visited( $urls, array( $q[0] ), 100 ), 'one page is not in the queue' );
+	ok( ! AITP_Sitemap_Feed_Logic::visited( array(), $q, 100 ), 'a batch without known pages is not checked by itself' );
+} );

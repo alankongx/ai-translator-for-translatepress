@@ -1803,6 +1803,13 @@ final class AITP_Audit {
 			}
 		}
 		( new AITP_WP_Log() )->log( 'notice', 'rollback', array( 'batch' => $batch ) + $out );
+		/**
+		 * A repair batch was rolled back.
+		 *
+		 * @param int  $batch Batch id.
+		 * @param bool $whole The whole batch (false: only the rows that did not come out well).
+		 */
+		do_action( 'aitp_repair_rolled_back', (int) $batch, ! $only );
 		return $out;
 	}
 
@@ -2187,6 +2194,53 @@ final class AITP_Audit {
 			$out['rows'] = $rows;
 		}
 		return $out;
+	}
+
+	/**
+	 * What a repair batch changed on which pages, for the sitemap records (AITP_Sitemap_Feed):
+	 * the page-text rows whose new translation passes the checks, with the translation
+	 * before and now, and the pages TranslatePress links each row to. Reads only.
+	 *
+	 * @param int $batch Batch id.
+	 * @return array{check:array,changes:array<int,array{lang:string,row_id:int,old:string,new:string,pages:string[]}>}
+	 */
+	public static function batch_changes( $batch ) {
+		$check = self::batch_check( $batch, true, true, false );
+		$cats  = $check['rows'];
+		unset( $check['rows'] );
+		$old = array();
+		foreach ( self::backup_rows( $batch ) as $b ) {
+			$k = $b['kind'] . '|' . $b['lang'] . '|' . (int) $b['row_id'];
+			if ( ! isset( $old[ $k ] ) ) {
+				$old[ $k ] = (string) $b['translated']; // The first backup of a row: what it was before the batch.
+			}
+		}
+		$by = array();
+		foreach ( $cats as $k => $cat ) {
+			list( $kind, $lang, $id ) = explode( '|', $k );
+			if ( AITP_Sitemap_Feed_Logic::counts( $kind, $cat ) ) {
+				$by[ $lang ][] = (int) $id;
+			}
+		}
+		$out = array();
+		foreach ( $by as $lang => $ids ) {
+			$t = self::table_for( 'dictionary', $lang );
+			if ( ! $t ) {
+				continue;
+			}
+			foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+				$cur   = self::rows( $t, $chunk );
+				$pages = self::row_pages( $t, $cur );
+				foreach ( $cur as $id => $r ) {
+					$own = AITP_Sitemap_Feed_Logic::own_pages( isset( $pages[ (int) $id ] ) ? $pages[ (int) $id ] : array() );
+					$k   = 'dictionary|' . $lang . '|' . (int) $id;
+					if ( $own && isset( $old[ $k ] ) ) {
+						$out[] = array( 'lang' => $lang, 'row_id' => (int) $id, 'old' => $old[ $k ], 'new' => (string) $r['translated'], 'pages' => $own );
+					}
+				}
+			}
+		}
+		return array( 'check' => $check, 'changes' => $out );
 	}
 
 	/**

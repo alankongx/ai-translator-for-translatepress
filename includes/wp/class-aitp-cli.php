@@ -541,6 +541,139 @@ final class AITP_CLI {
 	}
 
 	/**
+	 * Multilingual sitemap sync.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : status | read | import | undo | mode | feed
+	 *
+	 * [<value>]
+	 * : For "import": a CSV file on this server. For "undo": a batch id. For "mode": observe | sync. For "feed": a repair batch number.
+	 *
+	 * [--apply]
+	 * : For "import": record after checking the whole file (default: only check).
+	 *
+	 * [--yes]
+	 * : For "undo" and "mode sync": do not ask.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp aitp sitemap status
+	 *     wp aitp sitemap read
+	 *     wp aitp sitemap import /tmp/records.csv
+	 *     wp aitp sitemap import /tmp/records.csv --apply
+	 *     wp aitp sitemap undo 0b8f6c1e-3b0a-4c59-9d43-6c2b2a8f0e11 --yes
+	 *     wp aitp sitemap mode observe
+	 *
+	 * @param array $args  Positional.
+	 * @param array $assoc Named.
+	 */
+	public function sitemap( $args, $assoc ) {
+		self::sitemap_run( isset( $args[0] ) ? (string) $args[0] : 'status', isset( $args[1] ) ? (string) $args[1] : '', (array) $assoc );
+	}
+
+	/**
+	 * @param string $action Action.
+	 * @param string $value  File, batch or mode.
+	 * @param array  $assoc  Named arguments.
+	 */
+	public static function sitemap_run( $action, $value, array $assoc ) {
+		$state = AITP_Sitemap::ensure();
+		if ( $action === 'status' ) {
+			$out = array( 'state' => $state, 'missing' => $state === 'missing' ? AITP_Sitemap::missing() : array() );
+			if ( $state === 'ready' ) {
+				$store = AITP_Sitemap::store();
+				$out  += array(
+					'mode'     => $store->active() ? 'sync' : 'observe',
+					'shards'   => count( $store->maps() ),
+					'routes'   => $store->stats(),
+					'verified' => count( $store->dates() ),
+					'auto'     => AITP_Sitemap::settings()['auto'],
+					'pending'  => AITP_Sitemap_Feed::pending_count(),
+				);
+			}
+			WP_CLI::log( wp_json_encode( $out ) );
+			return;
+		}
+		if ( $state !== 'ready' ) {
+			WP_CLI::error( 'Sitemap sync is not running here: ' . $state . ( $state === 'missing' ? ' (' . implode( ', ', AITP_Sitemap::missing() ) . ')' : '' ) );
+		}
+		switch ( $action ) {
+			case 'read':
+				$s = AITP_Sitemap_Scan::run();
+				unset( $s['list'] );
+				WP_CLI::log( wp_json_encode( $s + array( 'shards' => count( AITP_Sitemap::store()->maps() ) ) ) );
+				break;
+			case 'import':
+				$path = realpath( $value );
+				if ( ! $path || ! is_file( $path ) || ! is_readable( $path ) || filesize( $path ) > AITP_Admin_Sitemap::MAX_CSV ) {
+					WP_CLI::error( 'Give a readable CSV file on this server, at most 2 MB.' );
+				}
+				$fp = fopen( $path, 'rb' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
+				try {
+					$rows = AITP_Sitemap_Logic::csv( $fp );
+				} catch ( AITP_Sitemap_Error $e ) {
+					WP_CLI::error( AITP_Sitemap::explain( $e->reason, $e->row_line, $e->detail ) );
+				} finally {
+					if ( is_resource( $fp ) ) {
+						fclose( $fp ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
+					}
+				}
+				$plan = AITP_Sitemap::record( $rows, 'cli', true );
+				if ( is_wp_error( $plan ) ) {
+					WP_CLI::error( $plan->get_error_message() );
+				}
+				$stats = array(
+					'mode'      => AITP_Sitemap::store()->active() ? 'sync' : 'observe',
+					'rows'      => count( $rows ),
+					'add'       => count( $plan['add'] ),
+					'day_only'  => array_sum( array_column( $plan['add'], 'day_only' ) ),
+					'effective' => $plan['effective'],
+					'repeat'    => $plan['repeat'],
+					'older'     => $plan['older'],
+				);
+				if ( isset( $assoc['apply'] ) ) {
+					$done = AITP_Sitemap::record( $rows, 'cli', false, $plan['token'] );
+					if ( is_wp_error( $done ) ) {
+						WP_CLI::error( $done->get_error_message() );
+					}
+					$stats += $done;
+				} else {
+					$stats['preview'] = true;
+				}
+				WP_CLI::log( wp_json_encode( $stats ) );
+				break;
+			case 'undo':
+				WP_CLI::confirm( 'Take the records of this batch back?', $assoc );
+				$n = AITP_Sitemap::undo( $value );
+				if ( is_wp_error( $n ) ) {
+					WP_CLI::error( $n->get_error_message() );
+				}
+				WP_CLI::success( $n . ' records taken back.' );
+				break;
+			case 'mode':
+				if ( ! in_array( $value, array( 'observe', 'sync' ), true ) ) {
+					WP_CLI::error( 'Give "observe" or "sync".' );
+				}
+				if ( $value === 'sync' ) {
+					WP_CLI::confirm( 'Let the dates in the sitemap follow the records?', $assoc );
+				}
+				$r = AITP_Sitemap::set_mode( $value === 'sync' );
+				if ( is_wp_error( $r ) ) {
+					WP_CLI::error( $r->get_error_message() );
+				}
+				WP_CLI::success( 'Mode: ' . $value );
+				break;
+			case 'feed':
+				WP_CLI::log( wp_json_encode( AITP_Sitemap_Feed::feed( (int) $value ) ) );
+				break;
+			default:
+				WP_CLI::error( 'Unknown action.' );
+		}
+	}
+
+	/**
 	 * @param mixed $v Settings.
 	 * @return mixed
 	 */
@@ -549,5 +682,53 @@ final class AITP_CLI {
 			$v['per_minute'] = 6000;
 		}
 		return $v;
+	}
+}
+
+/**
+ * "wp amss …": the commands of the stand-alone plugin "Alan Multilingual Sitemap Sync", for
+ * scripts written for it. Registered only while that plugin's files are not on the site.
+ */
+final class AITP_CLI_Amss {
+
+	/**
+	 * Check a CSV of records and optionally record them.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <file>
+	 * : Readable CSV file on this server.
+	 *
+	 * [--apply]
+	 * : Record after checking the whole file.
+	 *
+	 * @param array $args  Positional.
+	 * @param array $assoc Named.
+	 */
+	public function import( $args, $assoc ) {
+		AITP_CLI::sitemap_run( 'import', isset( $args[0] ) ? (string) $args[0] : '', (array) $assoc );
+	}
+
+	/** Show counts. */
+	public function status() {
+		AITP_CLI::sitemap_run( 'status', '', array() );
+	}
+
+	/**
+	 * Take one batch of records back.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <batch>
+	 * : Batch id.
+	 *
+	 * [--yes]
+	 * : Do not ask.
+	 *
+	 * @param array $args  Positional.
+	 * @param array $assoc Named.
+	 */
+	public function undo( $args, $assoc ) {
+		AITP_CLI::sitemap_run( 'undo', isset( $args[0] ) ? (string) $args[0] : '', (array) $assoc );
 	}
 }

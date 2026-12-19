@@ -570,6 +570,33 @@ final class AITP_Sitemap_Logic {
 		return 'add';
 	}
 
+	/**
+	 * The sitemap files a sitemap index lists, on the index's own host only.
+	 *
+	 * @param string $xml   Body of the index.
+	 * @param string $index Address of the index.
+	 * @return string[] Addresses, in the order listed, each once.
+	 */
+	public static function index_files( $xml, $index ) {
+		$home = parse_url( (string) $index ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- no WordPress here.
+		if ( ! is_string( $xml ) || empty( $home['host'] ) || ! preg_match_all( '~<sitemap>.*?<loc>\s*([^<\s]+)\s*</loc>~s', $xml, $m ) ) {
+			return array();
+		}
+		$port = isset( $home['port'] ) ? (int) $home['port'] : 0;
+		$out  = array();
+		foreach ( $m[1] as $loc ) {
+			$loc = html_entity_decode( $loc, ENT_QUOTES | ENT_XML1, 'UTF-8' );
+			$p   = parse_url( $loc ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url
+			if ( ! is_array( $p ) || empty( $p['host'] ) || empty( $p['scheme'] ) || ! in_array( strtolower( $p['scheme'] ), array( 'http', 'https' ), true )
+				|| strtolower( $p['host'] ) !== strtolower( $home['host'] ) || ( isset( $p['port'] ) ? (int) $p['port'] : 0 ) !== $port
+				|| isset( $p['user'] ) || isset( $p['query'] ) || ! isset( $p['path'] ) || ! preg_match( '~\.xml$~D', $p['path'] ) ) {
+				continue;
+			}
+			$out[ $loc ] = true;
+		}
+		return array_keys( $out );
+	}
+
 	/* -------------------------------------------------------------------------------------
 	 * Who handles the sitemap.
 	 * ----------------------------------------------------------------------------------- */

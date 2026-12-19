@@ -44,6 +44,7 @@ final class AITP_Admin {
 		AITP_Admin_Queue::boot();
 		AITP_Admin_Audit::boot();
 		AITP_Admin_Pages::boot();
+		AITP_Admin_Sitemap::boot();
 		add_filter( 'plugin_action_links_' . plugin_basename( AITP_FILE ), array( $this, 'action_links' ) );
 	}
 
@@ -118,6 +119,12 @@ final class AITP_Admin {
 				array(
 					'ajax'  => admin_url( 'admin-ajax.php' ),
 					'nonce' => wp_create_nonce( 'aitp_map_step' ),
+					'error' => __( 'Request failed; trying again shortly.', 'ai-translator-for-translatepress' ),
+				)
+			) . ';window.aitpSitemap = ' . wp_json_encode(
+				array(
+					'ajax'  => admin_url( 'admin-ajax.php' ),
+					'nonce' => wp_create_nonce( 'aitp_sitemap_read' ),
 					'error' => __( 'Request failed; trying again shortly.', 'ai-translator-for-translatepress' ),
 				)
 			) . ';',
@@ -254,6 +261,7 @@ final class AITP_Admin {
 			'queue'    => __( 'Backfill queue', 'ai-translator-for-translatepress' ),
 			'review'   => __( 'Review list', 'ai-translator-for-translatepress' ),
 			'audit'    => __( 'Audit & repair', 'ai-translator-for-translatepress' ),
+			'sitemap'  => __( 'Sitemap sync', 'ai-translator-for-translatepress' ),
 			'pages'    => __( 'Page map & test journal', 'ai-translator-for-translatepress' ),
 		);
 		if ( ! isset( $tabs[ $tab ] ) ) {
@@ -273,6 +281,8 @@ final class AITP_Admin {
 			$this->render_review();
 		} elseif ( $tab === 'audit' ) {
 			AITP_Admin_Audit::render();
+		} elseif ( $tab === 'sitemap' ) {
+			AITP_Admin_Sitemap::render();
 		} elseif ( $tab === 'pages' ) {
 			AITP_Admin_Pages::render();
 		} else {

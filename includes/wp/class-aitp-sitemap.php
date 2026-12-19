@@ -159,6 +159,9 @@ final class AITP_Sitemap {
 		// (activating it later must not fail on a duplicate function).
 		if ( ! function_exists( 'amss_record_verified_changes' ) && ! self::standalone_installed( is_admin() ) ) {
 			require_once AITP_DIR . 'includes/wp/aitp-sitemap-compat.php';
+			if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( 'WP_CLI' ) && class_exists( 'AITP_CLI_Amss' ) ) {
+				WP_CLI::add_command( 'amss', 'AITP_CLI_Amss' );
+			}
 		}
 	}
 

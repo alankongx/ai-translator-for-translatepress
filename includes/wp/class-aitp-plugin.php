@@ -77,6 +77,7 @@ final class AITP_Plugin {
 		AITP_Cache_Purge::boot();
 		AITP_Journal::boot();
 		AITP_Sitemap::boot();
+		AITP_Sitemap_Feed::boot();
 		// TranslatePress keeps only the settings of engines that are active when its form is saved:
 		// keep what another engine stored (HHG's key and model) while it is switched off.
 		add_filter( 'trp_machine_translation_sanitize_settings', array( __CLASS__, 'keep_other_engine_settings' ), PHP_INT_MAX, 2 );

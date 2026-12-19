@@ -664,6 +664,13 @@ final class AITP_Autofix {
 		$s['rows_ok']    += (int) $c['ok'];
 		self::save( $s );
 		( new AITP_WP_Log() )->log( $j['result'] === 'ok' ? 'info' : 'warning', 'autofix_batch', $entry );
+		/**
+		 * The auto repair finished a batch and checked its new translations.
+		 *
+		 * @param int    $batch  Batch id.
+		 * @param string $result Verdict (ok, or why the run stops).
+		 */
+		do_action( 'aitp_repair_checked', (int) $batch['id'], (string) $j['result'] );
 		if ( $j['result'] !== 'ok' ) {
 			self::stop( $j['result'] );
 			return 'stopped';

@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       AI Translator for TranslatePress
  * Plugin URI:        https://github.com/alankongx/ai-translator-for-translatepress
- * Description:       Translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API. Translations are mapped by ID and validated before TranslatePress saves them; failed strings stay untranslated and are retried later instead of being saved wrong.
+ * Description:       Translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API. Translations are mapped by ID and validated before TranslatePress saves them; failed strings stay untranslated and are retried later instead of being saved wrong. It also keeps the dates of translated addresses in the Yoast SEO sitemap in step with translation fixes that were checked.
  * Version:           0.6.6
  * Requires at least: 6.0
  * Requires PHP:      7.4
@@ -49,6 +49,7 @@ foreach ( array(
 	'core/class-aitp-autofix-logic.php',
 	'core/class-aitp-pair-checker.php',
 	'core/class-aitp-sitemap-logic.php',
+	'core/class-aitp-sitemap-feed-logic.php',
 	'providers/class-aitp-provider.php',
 	'providers/class-aitp-provider-gemini.php',
 	'providers/class-aitp-provider-openai.php',
@@ -63,6 +64,7 @@ foreach ( array(
 	'wp/class-aitp-admin-queue.php',
 	'wp/class-aitp-admin-audit.php',
 	'wp/class-aitp-admin-pages.php',
+	'wp/class-aitp-admin-sitemap.php',
 	'wp/class-aitp-cache-purge.php',
 	'wp/class-aitp-audit.php',
 	'wp/class-aitp-autofix.php',
@@ -73,6 +75,8 @@ foreach ( array(
 	'wp/class-aitp-sitemap-store.php',
 	'wp/class-aitp-sitemap-bridge.php',
 	'wp/class-aitp-sitemap.php',
+	'wp/class-aitp-sitemap-feed.php',
+	'wp/class-aitp-sitemap-scan.php',
 	'wp/class-aitp-plugin.php',
 ) as $aitp_file ) {
 	require_once AITP_DIR . 'includes/' . $aitp_file;

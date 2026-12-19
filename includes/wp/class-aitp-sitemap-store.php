@@ -489,6 +489,21 @@ final class AITP_Sitemap_Store {
 		return array( 'n' => (int) $row[0]['n'], 'undone' => (int) $row[0]['undone'] );
 	}
 
+	/**
+	 * Batches that still count and hold records with this evidence only.
+	 *
+	 * @param string $evidence Evidence id.
+	 * @return string[] Batch ids.
+	 */
+	public function batches_for( $evidence ) {
+		$out = array();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		foreach ( $this->read( $this->db->prepare( "SELECT batch FROM $this->events WHERE revoked=0 GROUP BY batch HAVING SUM(evidence<>%s)=0", (string) $evidence ) ) as $row ) {
+			$out[] = (string) $row['batch'];
+		}
+		return $out;
+	}
+
 	/** Drop the tables and the option (only on request: see AITP_Sitemap::purge()). */
 	public function drop() {
 		foreach ( array( $this->maps, $this->routes, $this->events, $this->events . '_bak1' ) as $t ) {

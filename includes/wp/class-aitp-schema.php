@@ -351,6 +351,7 @@ final class AITP_Schema {
 		}
 		delete_option( 'aitp_sitemap' );
 		delete_option( 'aitp_sitemap_sources' );
+		delete_option( 'aitp_sitemap_scan' );
 		// Short-lived notices and markers (flash messages, test results, used visit tokens).
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		$wpdb->query( "DELETE FROM {$wpdb->options} WHERE option_name LIKE '\\_transient\\_aitp\\_%' OR option_name LIKE '\\_transient\\_timeout\\_aitp\\_%'" );
