@@ -1,0 +1,236 @@
+<?php
+/**
+ * Multilingual sitemap sync: pure rules. The first block is the unit suite of the
+ * stand-alone plugin (1.1.0), check for check, so both behave the same on the same tables.
+ */
+function sm_rejected( $fn, $reason = '' ) {
+	try {
+		$fn();
+	} catch ( AITP_Sitemap_Error $e ) {
+		return $reason === '' || $e->reason === $reason;
+	}
+	return false;
+}
+
+/** The fixture of the stand-alone suite: an Italian original and one Chinese translation. */
+function sm_fixture() {
+	$origin  = 'https://origin.test/it/articolo/';
+	$loc     = 'https://b.test/zh/文/?a=1&b=3';
+	$loc_xml = htmlspecialchars( $loc, ENT_XML1 );
+	$links   = '<xhtml:link rel="alternate" hreflang="it" href="' . $origin . '"/><xhtml:link href="' . $loc_xml . '" hreflang="zh-CN" rel="alternate"/>';
+	$xml     = '<url><loc>' . $origin . '</loc>' . $links . '</url><url><loc>' . $loc_xml . '</loc>' . $links . '<image:image><image:loc>https://i.test/a</image:loc></image:image></url>';
+	$t       = AITP_Sitemap_Logic::epoch( '2025-09-10T23:00:00Z' );
+	return array(
+		'origin'   => $origin,
+		'loc'      => $loc,
+		'xml'      => $xml,
+		'settings' => array( 'default-language' => 'it_IT', 'publish-languages' => array( 'it_IT', 'zh_CN' ) ),
+		'id'       => AITP_Sitemap_Logic::id( AITP_Sitemap_Logic::url( $loc ), 'zh-cn', $origin ),
+		't'        => $t,
+	);
+}
+
+function sm_csv_rows( $f ) {
+	$file = fopen( 'php://memory', 'w+' );
+	fwrite( $file, "\xEF\xBB\xBF" . implode( ',', AITP_Sitemap_Logic::COLUMNS ) . "\r\n" );
+	fputcsv( $file, array( $f['loc'], 'zh_CN', AITP_Sitemap_Logic::iso( $f['t'] ), hash( 'sha256', 'a' ), hash( 'sha256', 'b' ), 'sample-1', 'YES' ), ',', '"', '' );
+	rewind( $file );
+	$rows = AITP_Sitemap_Logic::csv( $file );
+	fclose( $file );
+	return $rows;
+}
+
+test( 'sitemap: addresses are normalised (host, percent-encoding, UTF-8)', function () {
+	$L = 'AITP_Sitemap_Logic';
+	eq( $L::url( 'https://site.example/a/雪/~' ), $L::url( 'HTTPS://SITE.Example:443/a/%e9%9b%aa/%7E' ) );
+	ok( $L::url( 'https://x.test/a%2fb' ) !== $L::url( 'https://x.test/a/b' ), 'reserved slash not decoded' );
+	ok( $L::url( 'https://x.test/a' ) !== $L::url( 'https://x.test/a/' ), 'trailing slash retained' );
+	foreach ( array( 'javascript:alert(1)', 'https://foo@site.test/', 'https://site.test/a#x', 'http://a.test/%zz' ) as $bad ) {
+		eq( '', $L::url( $bad ), $bad );
+	}
+} );
+
+test( 'sitemap: dates are strict about the calendar and the time zone', function () {
+	$L = 'AITP_Sitemap_Logic';
+	eq( $L::epoch( '2024-02-29T00:00:00Z' ), $L::epoch( '2024-02-29T01:00:00+01:00' ) );
+	eq( 0, $L::epoch( '2024-02-31T00:00:00Z' ) );
+	eq( '2024-02-29', $L::format_stamp( $L::epoch( '2024-02-29' ), true ), 'valid leap day' );
+} );
+
+test( 'sitemap: fingerprint ignores format and punctuation', function () {
+	eq( AITP_Sitemap_Logic::fingerprint( 'Good&nbsp;lens.' ), AITP_Sitemap_Logic::fingerprint( 'Good <b>lens</b>!' ) );
+	eq( '', AITP_Sitemap_Logic::fingerprint( ' ... ' ) );
+} );
+
+test( 'sitemap: a date is inserted when missing, every other byte stays', function () {
+	$f = sm_fixture();
+	list( $changed, $routes ) = AITP_Sitemap_Logic::fragment( $f['xml'], $f['settings'], array( $f['id'] => $f['t'] ), $f['t'] );
+	ok( $changed !== $f['xml'] );
+	eq( $f['xml'], str_replace( '<lastmod>' . AITP_Sitemap_Logic::iso( $f['t'] ) . '</lastmod>', '', $changed ) );
+	eq( 1, count( $routes ) );
+	eq( 'zh-cn', $routes[ $f['id'] ]['lang'] );
+	eq( $f['origin'], $routes[ $f['id'] ]['source'] );
+} );
+
+test( 'sitemap: a record from the future is ignored', function () {
+	$f = sm_fixture();
+	eq( $f['xml'], AITP_Sitemap_Logic::fragment( $f['xml'], $f['settings'], array( $f['id'] => $f['t'] ), $f['t'] - 1 )[0] );
+	eq( $f['xml'], AITP_Sitemap_Logic::fragment( $f['xml'], $f['settings'], array( $f['id'] => '2025-09-11' ), $f['t'] )[0], 'future day' );
+} );
+
+test( 'sitemap: unclear languages leave the XML alone', function () {
+	$f      = sm_fixture();
+	$events = array( $f['id'] => $f['t'] );
+	$short  = str_replace( 'zh-CN', 'zh', $f['xml'] );
+	eq( $short, AITP_Sitemap_Logic::fragment( $short, array( 'default-language' => 'it_IT', 'publish-languages' => array( 'it_IT', 'zh_CN', 'zh_TW' ) ), $events, $f['t'] )[0], 'ambiguous regional locale' );
+	eq( $f['xml'], AITP_Sitemap_Logic::fragment( $f['xml'], array( 'default-language' => 'zh_CN', 'publish-languages' => array( 'it_IT', 'zh_CN' ) ), $events, $f['t'] )[0], 'mismatched default' );
+	eq( $f['xml'], AITP_Sitemap_Logic::fragment( $f['xml'], array(), $events, $f['t'] )[0], 'missing settings' );
+} );
+
+test( 'sitemap: malformed or ambiguous XML is returned untouched, no routes', function () {
+	$f      = sm_fixture();
+	$xml    = $f['xml'];
+	$events = array( $f['id'] => $f['t'] );
+	$bad    = array(
+		substr( $xml, 0, -3 ),
+		'<!DOCTYPE a>' . $xml,
+		'<!-- bad -->' . $xml,
+		$xml . $xml,
+		str_replace( '<image:image>', '<lastmod>2025-02-29</lastmod><image:image>', $xml ),
+		str_replace( '<image:image>', '<loc>https://evil.test/</loc><image:image>', $xml ),
+	);
+	foreach ( $bad as $i => $b ) {
+		eq( array( $b, array() ), AITP_Sitemap_Logic::fragment( $b, $f['settings'], $events, $f['t'] ), 'case ' . ( $i + 1 ) );
+	}
+} );
+
+test( 'sitemap: signature moves with the output, not with the clock', function () {
+	$f      = sm_fixture();
+	$events = array( $f['id'] => $f['t'] );
+	$routes = AITP_Sitemap_Logic::fragment( $f['xml'], $f['settings'], $events, $f['t'] )[1];
+	eq( '', AITP_Sitemap_Logic::signature( $routes, array(), $f['t'] ) );
+	eq( AITP_Sitemap_Logic::signature( $routes, $events, $f['t'] ), AITP_Sitemap_Logic::signature( $routes, $events, $f['t'] + 100 ) );
+	eq( '', AITP_Sitemap_Logic::signature( array( $f['id'] => array( 'base' => $f['t'] ) ), $events, $f['t'] ), 'no effective change' );
+	ok( AITP_Sitemap_Logic::signature( $routes, array( $f['id'] => '2025-09-10' ), $f['t'] ) !== AITP_Sitemap_Logic::signature( $routes, array( $f['id'] => AITP_Sitemap_Logic::epoch( '2025-09-10' ) ), $f['t'] ), 'precision is part of the signature' );
+} );
+
+test( 'sitemap: CSV with a UTF-8 BOM, size guard, wrong header', function () {
+	$f    = sm_fixture();
+	$rows = sm_csv_rows( $f );
+	eq( 1, count( AITP_Sitemap_Logic::rows( $rows, $f['t'] ) ) );
+	ok( sm_rejected( function () use ( $rows, $f ) {
+		AITP_Sitemap_Logic::rows( array_fill( 0, 1001, $rows[0] ), $f['t'] );
+	}, 'batch_size' ) );
+	$file = fopen( 'php://memory', 'w+' );
+	fwrite( $file, 'not-a-header' );
+	rewind( $file );
+	ok( sm_rejected( function () use ( $file ) {
+		AITP_Sitemap_Logic::csv( $file );
+	}, 'csv_header' ) );
+	fclose( $file );
+} );
+
+test( 'sitemap: a UTC day is accepted, anything looser is refused', function () {
+	$f    = sm_fixture();
+	$rows = sm_csv_rows( $f );
+	$rows[0]['effective_at'] = '2025-09-10';
+	$parsed                  = AITP_Sitemap_Logic::rows( $rows, $f['t'] );
+	eq( 1, reset( $parsed )['day_only'] );
+	foreach ( array( '2025-09-11', '2025-02-29', '2025-09-31', '2025-9-1', '09/10/2025', '2025-09-10Z', '2025-09-10T00:00:00', '2025-09-10T23:00:01Z', '0000-00-00', '' ) as $bad ) {
+		$test                    = $rows;
+		$test[0]['effective_at'] = $bad;
+		ok( sm_rejected( function () use ( $test, $f ) {
+			AITP_Sitemap_Logic::rows( $test, $f['t'] );
+		}, 'row_time' ), 'reject ' . $bad );
+	}
+} );
+
+test( 'sitemap: a day is written without a time, and never over a sitemap date of that day', function () {
+	$f   = sm_fixture();
+	$day = '2025-09-10';
+	$out = AITP_Sitemap_Logic::fragment( $f['xml'], $f['settings'], array( $f['id'] => $day ), $f['t'] )[0];
+	ok( $out !== $f['xml'] );
+	eq( $f['xml'], str_replace( '<lastmod>' . $day . '</lastmod>', '', $out ) );
+	foreach ( array( '2025-09-10', '2025-09-10T00:00:00Z', '2025-09-10T21:00:01Z', '2025-09-11T00:00:00Z', '2025-09-09T20:00:00-05:00' ) as $upstream ) {
+		$with = str_replace( '<image:image>', '<lastmod>' . $upstream . '</lastmod><image:image>', $f['xml'] );
+		eq( $with, AITP_Sitemap_Logic::fragment( $with, $f['settings'], array( $f['id'] => $day ), $f['t'] )[0], 'upstream ' . $upstream );
+	}
+} );
+
+/* ---- Added with the merge. ---- */
+
+test( 'sitemap: an existing older date is replaced in place', function () {
+	$f    = sm_fixture();
+	$with = str_replace( '<image:image>', '<lastmod>2025-01-02T03:04:05+00:00</lastmod><image:image>', $f['xml'] );
+	// lastmod must follow <loc> directly to be replaced; here it does not, so nothing changes.
+	eq( $with, AITP_Sitemap_Logic::fragment( $with, $f['settings'], array( $f['id'] => $f['t'] ), $f['t'] )[0] );
+	$loc_xml = htmlspecialchars( $f['loc'], ENT_XML1 );
+	$direct  = str_replace( '<loc>' . $loc_xml . '</loc>', '<loc>' . $loc_xml . '</loc><lastmod>2025-01-02T03:04:05+00:00</lastmod>', $f['xml'] );
+	$out     = AITP_Sitemap_Logic::fragment( $direct, $f['settings'], array( $f['id'] => $f['t'] ), $f['t'] )[0];
+	eq( str_replace( '2025-01-02T03:04:05+00:00', AITP_Sitemap_Logic::iso( $f['t'] ), $direct ), $out );
+	eq( strlen( $direct ) - strlen( '2025-01-02T03:04:05+00:00' ) + 20, strlen( $out ) );
+} );
+
+test( 'sitemap: rows are refused with the line and the reason', function () {
+	$f    = sm_fixture();
+	$good = sm_csv_rows( $f )[0];
+	$bad  = array(
+		'row_url'      => array( 'url' => 'ftp://x.test/' ),
+		'row_evidence' => array( 'verified' => 'yes' ),
+		'row_hash'     => array( 'before_sha256' => hash( 'sha256', '' ) ),
+		'row_same'     => array( 'after_sha256' => $good['before_sha256'] ),
+		'row_field'    => array( 'evidence' => null ),
+	);
+	foreach ( $bad as $reason => $change ) {
+		try {
+			AITP_Sitemap_Logic::rows( array( $good, array_merge( $good, array( 'url' => 'https://b.test/zh/other/' ), $change ) ), $f['t'] );
+			ok( false, $reason . ' accepted' );
+		} catch ( AITP_Sitemap_Error $e ) {
+			eq( $reason, $e->reason );
+			eq( 3, $e->row_line, $reason );
+		}
+	}
+	ok( sm_rejected( function () use ( $good, $f ) {
+		AITP_Sitemap_Logic::rows( array( $good, $good ), $f['t'] );
+	}, 'row_duplicate' ) );
+} );
+
+test( 'sitemap: text given as before / after becomes fingerprints only', function () {
+	$row = AITP_Sitemap_Logic::from_text( array( 'url' => 'https://b.test/zh/', 'language' => 'zh_CN', 'effective_at' => '2025-09-10', 'evidence' => 'r-1', 'verified' => 'YES', 'before_text' => 'Old <b>text</b>', 'after_text' => 'New text', 'extra' => 'x' ) );
+	eq( AITP_Sitemap_Logic::COLUMNS, array_values( array_intersect( AITP_Sitemap_Logic::COLUMNS, array_keys( $row ) ) ) );
+	eq( 7, count( $row ) );
+	eq( AITP_Sitemap_Logic::fingerprint( 'Old text' ), $row['before_sha256'] );
+} );
+
+test( 'sitemap: what may follow the current record of an address', function () {
+	$day  = 86400 * 20000;
+	$row  = function ( $stamp, $day_only, $hash ) {
+		return array( 'line' => 2, 'stamp' => $stamp, 'day_only' => $day_only, 'after_sha256' => $hash );
+	};
+	$last = function ( $stamp, $day_only, $hash ) {
+		return array( 'stamp' => (string) $stamp, 'day_only' => (string) $day_only, 'body_hash' => $hash );
+	};
+	$L    = 'AITP_Sitemap_Logic';
+	eq( 'add', $L::follow( null, $row( $day, 0, 'a' ) ) );
+	eq( 'repeat', $L::follow( $last( $day, 0, 'a' ), $row( $day + 5, 0, 'a' ) ), 'same text again' );
+	eq( 'add', $L::follow( $last( $day, 1, 'a' ), $row( $day + 3600, 0, 'a' ) ), 'same day, same text: the exact time refines the day' );
+	eq( 'older', $L::follow( $last( $day + 86400 * 3, 0, 'a' ), $row( $day, 0, 'b' ) ) );
+	eq( 'add', $L::follow( $last( $day, 0, 'a' ), $row( $day + 60, 0, 'b' ) ), 'two exact times on one day' );
+	ok( sm_rejected( function () use ( $L, $last, $row, $day ) {
+		$L::follow( $last( $day, 1, 'a' ), $row( $day + 60, 0, 'b' ) );
+	}, 'same_day' ), 'different text on a day known only as a day' );
+	ok( sm_rejected( function () use ( $L, $last, $row, $day ) {
+		$L::follow( $last( $day + 60, 0, 'a' ), $row( $day + 60, 0, 'b' ) );
+	}, 'same_time' ) );
+} );
+
+test( 'sitemap: index date is the later of Yoast and the last change by records', function () {
+	$L = 'AITP_Sitemap_Logic';
+	$t = $L::epoch( '2025-09-10T23:00:00Z' );
+	eq( '2025-09-10T23:00:00Z', $L::index_date( '2025-09-01 10:00:00', $t, $t + 10 ) );
+	eq( null, $L::index_date( '2025-09-11 10:00:00', $t, $t + 86400 * 2 ), 'Yoast is newer' );
+	eq( '2025-09-10T23:00:00Z', $L::index_date( '', $t, $t ), 'no date from Yoast' );
+	eq( null, $L::index_date( 'garbage', $t, $t + 10 ) );
+	eq( null, $L::index_date( '2025-09-01 10:00:00', $t, $t - 1 ), 'never a time in the future' );
+	eq( null, $L::index_date( '2025-09-01 10:00:00', 0, $t ) );
+} );
