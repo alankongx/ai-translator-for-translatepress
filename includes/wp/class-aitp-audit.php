@@ -1552,6 +1552,40 @@ final class AITP_Audit {
 	}
 
 	/**
+	 * The pages whose own content holds each row: the posts TranslatePress links the text to.
+	 * Unlike row_pages() this leaves the page map out (it also knows the pages that merely show
+	 * the text: menus, footers), and a text in more posts than are kept counts for none.
+	 *
+	 * @param string $lang Language.
+	 * @param array  $rows Row id => row (original_id).
+	 * @return array<int,array<int,array>> row id => pages (url, lang, from = 'meta')
+	 */
+	private static function content_pages( $lang, array $rows ) {
+		$by_original = array();
+		foreach ( $rows as $id => $r ) {
+			$by_original[ (int) $r['original_id'] ][] = (int) $id;
+		}
+		$out  = array();
+		$wide = array();
+		foreach ( self::meta_posts( array_keys( $by_original ), $wide ) as $oid => $posts ) {
+			if ( isset( $wide[ $oid ] ) ) {
+				continue;
+			}
+			foreach ( $posts as $post_id ) {
+				$p = self::post_page( $lang, $post_id );
+				if ( ! $p ) {
+					continue;
+				}
+				$p['from'] = 'meta';
+				foreach ( $by_original[ $oid ] as $row_id ) {
+					$out[ (int) $row_id ][] = $p;
+				}
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * Posts TranslatePress links some strings to.
 	 *
 	 * @param int[] $original_ids TranslatePress original ids.
@@ -2199,7 +2233,7 @@ final class AITP_Audit {
 	/**
 	 * What a repair batch changed on which pages, for the sitemap records (AITP_Sitemap_Feed):
 	 * the page-text rows whose new translation passes the checks, with the translation
-	 * before and now, and the pages TranslatePress links each row to. Reads only.
+	 * before and now, and the pages TranslatePress links each row to (content_pages()). Reads only.
 	 *
 	 * @param int $batch Batch id.
 	 * @return array{check:array,changes:array<int,array{lang:string,row_id:int,old:string,new:string,pages:string[]}>}
@@ -2230,7 +2264,7 @@ final class AITP_Audit {
 			}
 			foreach ( array_chunk( $ids, 500 ) as $chunk ) {
 				$cur   = self::rows( $t, $chunk );
-				$pages = self::row_pages( $t, $cur );
+				$pages = self::content_pages( $lang, $cur );
 				foreach ( $cur as $id => $r ) {
 					$own = AITP_Sitemap_Feed_Logic::own_pages( isset( $pages[ (int) $id ] ) ? $pages[ (int) $id ] : array() );
 					$k   = 'dictionary|' . $lang . '|' . (int) $id;
