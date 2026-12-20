@@ -228,7 +228,7 @@ final class AITP_Admin_Home {
 		$titles = array(
 			1 => __( 'Connect an AI service', 'ai-translator-for-translatepress' ),
 			2 => __( 'Start using it', 'ai-translator-for-translatepress' ),
-			3 => __( 'Done', 'ai-translator-for-translatepress' ),
+			3 => __( 'Finish', 'ai-translator-for-translatepress' ),
 		);
 		echo '<ol class="aitp-steps">';
 		foreach ( $steps as $n => $state ) {
@@ -376,7 +376,7 @@ final class AITP_Admin_Home {
 				continue;
 			}
 			$r = $rec['results'][ $l ];
-			echo '<li>' . self::tag( ! empty( $r['ok'] ) ? 'ok' : 'red' ) . '<strong>' . esc_html( $names[ $l ] ) . '</strong>: ' . esc_html( ! empty( $r['ok'] ) ? (string) $r['text'] : AITP_Connection_Test::problem_text( (string) $r['problem'] ) ) . '</li>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- tag() escapes.
+			echo '<li>' . self::tag( ! empty( $r['ok'] ) ? 'ok' : 'red' ) . '<strong>' . esc_html( $names[ $l ] ) . '</strong>: <bdi>' . esc_html( ! empty( $r['ok'] ) ? (string) $r['text'] : AITP_Connection_Test::problem_text( (string) $r['problem'] ) ) . '</bdi></li>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- tag() escapes.
 		}
 		echo '</ul>';
 	}

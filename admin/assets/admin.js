@@ -188,7 +188,13 @@
 		b.textContent = label;
 		li.appendChild( tag );
 		li.appendChild( b );
-		li.appendChild( document.createTextNode( text ? ': ' + text : '' ) );
+		if ( text ) {
+			// A translation keeps its own direction (Arabic, Hebrew …) inside the Chinese/English line.
+			var t = document.createElement( 'bdi' );
+			t.textContent = text;
+			li.appendChild( document.createTextNode( ': ' ) );
+			li.appendChild( t );
+		}
 		return li;
 	}
 	function say( text ) {

@@ -3574,3 +3574,6 @@ msgstr "已换回 %1$s，但 TranslatePress 的这几项设置没有恢复成原
 
 msgid "the old settings (no automatic translation)"
 msgstr "原来的设置（不自动翻译）"
+
+msgid "Finish"
+msgstr "完成"

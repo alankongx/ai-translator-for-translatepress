@@ -1037,5 +1037,6 @@ return array (
     'Switched back to %s. To use AI Translator again, click "Start using it".' => '已换回 %s。要再用 AI 多语言助手，点「开始使用」。',
     'Switched back to %1$s, but these TranslatePress settings did not come back as they were: %2$s. Look at them in TranslatePress → Automatic Translation.' => '已换回 %1$s，但 TranslatePress 的这几项设置没有恢复成原样：%2$s。请到「TranslatePress → 自动翻译」里看一下。',
     'the old settings (no automatic translation)' => '原来的设置（不自动翻译）',
+    'Finish' => '完成',
   ),
 );
