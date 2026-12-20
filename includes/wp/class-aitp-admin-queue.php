@@ -533,6 +533,7 @@ final class AITP_Admin_Queue {
 			wp_send_json_error( null, 403 );
 		}
 		check_ajax_referer( 'aitp_queue_step' );
+		AITP_Admin::owner_language();
 		$r    = AITP_Queue::run( 25, 1, false );
 		$prog = AITP_Queue::progress();
 		$done = 0;

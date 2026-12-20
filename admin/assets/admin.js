@@ -265,3 +265,91 @@
 		} );
 	} );
 } )();
+
+// Home page: pre-launch check, one item per request; then (step 2) the switch.
+( function () {
+	'use strict';
+	var cfg = window.aitpHome;
+	if ( ! cfg ) {
+		return;
+	}
+	document.querySelectorAll( '.aitp-check-form' ).forEach( function ( form ) {
+		var button = form.querySelector( '.aitp-check-go' );
+		var out = form.parentNode.querySelector( '.aitp-check-out' );
+		var items = JSON.parse( form.getAttribute( 'data-items' ) || '[]' );
+		var then = form.getAttribute( 'data-then' );
+		var going = false;
+		form.addEventListener( 'submit', function ( e ) {
+			if ( going === 'submit' ) {
+				return; // The check passed: let the form post (the switch).
+			}
+			e.preventDefault();
+			if ( going ) {
+				return;
+			}
+			going = true;
+			var label = button.textContent;
+			button.disabled = true;
+			button.textContent = cfg.checking;
+			out.textContent = '';
+			var list = document.createElement( 'ul' );
+			list.className = 'aitp-checklist';
+			out.appendChild( list );
+			var red = false;
+			var i = 0;
+			function say( text ) {
+				var p = document.createElement( 'p' );
+				p.textContent = text;
+				out.appendChild( p );
+			}
+			function next() {
+				if ( i >= items.length ) {
+					if ( red ) {
+						say( cfg.checkRed );
+						button.disabled = false;
+						button.textContent = label;
+						going = false;
+					} else if ( then === 'start' ) {
+						say( cfg.switching );
+						going = 'submit';
+						form.submit();
+					} else {
+						say( cfg.checkDone );
+						window.location.href = cfg.home + '&check=1#aitp-check';
+					}
+					return;
+				}
+				var it = items[ i ];
+				var row = document.createElement( 'li' );
+				row.textContent = cfg.checkingOne.replace( '%s', it.name );
+				list.appendChild( row );
+				var d = new FormData();
+				d.append( 'action', 'aitp_home' );
+				d.append( '_ajax_nonce', cfg.nonce );
+				d.append( 'do', 'check' );
+				d.append( 'item', it.id );
+				if ( i === 0 ) {
+					d.append( 'first', '1' );
+				}
+				i++;
+				fetch( cfg.ajax, { method: 'POST', credentials: 'same-origin', body: d } ).then( function ( r ) {
+					return r.json();
+				} ).then( function ( r ) {
+					if ( r && r.success ) {
+						red = red || r.data.level === 'red';
+						var tmp = document.createElement( 'ul' );
+						tmp.innerHTML = r.data.html; // Built and escaped on the server.
+						list.replaceChild( tmp.firstChild, row );
+					} else {
+						row.textContent = it.name + ': ' + cfg.failed;
+					}
+					next();
+				}, function () {
+					row.textContent = it.name + ': ' + cfg.failed;
+					next();
+				} );
+			}
+			next();
+		} );
+	} );
+} )();

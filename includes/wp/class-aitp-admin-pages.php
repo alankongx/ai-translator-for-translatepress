@@ -363,6 +363,7 @@ final class AITP_Admin_Pages {
 			wp_send_json_error( null, 403 );
 		}
 		check_ajax_referer( 'aitp_map_step' );
+		AITP_Admin::owner_language();
 		$r = AITP_Pagemap::step( 25 );
 		$s = $r['state'];
 		/* translators: 1: pages done, 2: pages, 3: read, 4: failed */

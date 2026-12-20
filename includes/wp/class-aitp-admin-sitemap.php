@@ -694,6 +694,7 @@ final class AITP_Admin_Sitemap {
 			wp_send_json_error( null, 403 );
 		}
 		check_ajax_referer( 'aitp_sitemap_read' );
+		AITP_Admin::owner_language();
 		$s = AITP_Sitemap::owner() ? AITP_Sitemap_Scan::step( 8 ) : AITP_Sitemap_Scan::state();
 		wp_send_json_success(
 			array(

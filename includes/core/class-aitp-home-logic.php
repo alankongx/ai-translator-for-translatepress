@@ -271,6 +271,111 @@ final class AITP_Home_Logic {
 		return isset( $map[ $reason ] ) ? $map[ $reason ] : 'other';
 	}
 
+	/* -------------------------------------------------------------------------------------
+	 * Pre-launch check (D01) and right-to-left languages (E07).
+	 * ----------------------------------------------------------------------------------- */
+
+	/**
+	 * @param string $code TranslatePress / WordPress language code.
+	 * @return bool Written right to left.
+	 */
+	public static function is_rtl( $code ) {
+		$base = strtolower( (string) strtok( (string) $code, '_-' ) );
+		return in_array( $base, array( 'ar', 'he', 'fa', 'ur', 'ps', 'sd', 'ug', 'yi', 'ckb', 'dv', 'azb', 'haz' ), true );
+	}
+
+	/**
+	 * Direction a page's <html> tag declares.
+	 *
+	 * @param string $html Page or just its <html> tag.
+	 * @return string rtl | ltr | '' (no tag found) | none (tag without dir).
+	 */
+	public static function html_dir( $html ) {
+		if ( ! preg_match( '~<html\b[^>]*>~i', (string) $html, $m ) ) {
+			return '';
+		}
+		if ( preg_match( '~\sdir\s*=\s*(["\']?)(rtl|ltr|auto)\1~i', $m[0], $d ) ) {
+			return strtolower( $d[2] );
+		}
+		return 'none';
+	}
+
+	/**
+	 * Make the page's <html> tag say dir="rtl" (replaces another direction, adds it if missing).
+	 *
+	 * @param string $html Page.
+	 * @return string
+	 */
+	public static function force_rtl( $html ) {
+		return (string) preg_replace_callback(
+			'~<html\b[^>]*>~i',
+			function ( $m ) {
+				$tag = preg_replace( '~\sdir\s*=\s*(["\']?)[a-z]*\1~i', '', $m[0] );
+				return preg_replace( '~^<html\b~i', '<html dir="rtl"', $tag );
+			},
+			(string) $html,
+			1
+		);
+	}
+
+	/**
+	 * What the check says about one right-to-left language.
+	 *
+	 * @param string $now     html_dir() of the page as visitors see it now.
+	 * @param string $without html_dir() with the old translation plugin's page functions removed ('' when not tried).
+	 * @return string ok | ltr_now | ltr_after | unknown
+	 */
+	public static function rtl_verdict( $now, $without ) {
+		if ( $now === '' ) {
+			return 'unknown';
+		}
+		if ( $now !== 'rtl' ) {
+			return 'ltr_now';
+		}
+		if ( $without !== '' && $without !== 'rtl' ) {
+			return 'ltr_after';
+		}
+		return 'ok';
+	}
+
+	/**
+	 * Plain kind of a hook another translation plugin still uses on the site's pages.
+	 *
+	 * @param string $hook Hook name.
+	 * @return string page_code | translated_page | content | mail | other
+	 */
+	public static function hook_kind( $hook ) {
+		$hook = (string) $hook;
+		if ( in_array( $hook, array( 'wp_head', 'wp_footer', 'wp_enqueue_scripts', 'wp_print_styles', 'wp_print_scripts', 'wp_body_open', 'body_class', 'style_loader_tag', 'script_loader_tag' ), true ) ) {
+			return 'page_code';
+		}
+		if ( $hook === 'language_attributes' || strpos( $hook, 'trp_' ) === 0 || $hook === 'locale' ) {
+			return 'translated_page';
+		}
+		if ( in_array( $hook, array( 'wp_mail', 'pre_wp_mail', 'phpmailer_init', 'wp_mail_from', 'wp_mail_from_name' ), true ) ) {
+			return 'mail';
+		}
+		if ( in_array( $hook, array( 'the_content', 'the_title', 'the_excerpt', 'widget_text', 'nav_menu_item_title', 'gettext', 'ngettext', 'gettext_with_context' ), true ) ) {
+			return 'content';
+		}
+		return 'other';
+	}
+
+	/**
+	 * @param array $items id => {level: ok|warn|red}.
+	 * @return array{red:int,warn:int,ok:int}
+	 */
+	public static function check_counts( array $items ) {
+		$out = array( 'red' => 0, 'warn' => 0, 'ok' => 0 );
+		foreach ( $items as $it ) {
+			$l = isset( $it['level'] ) ? $it['level'] : 'ok';
+			if ( isset( $out[ $l ] ) ) {
+				$out[ $l ]++;
+			}
+		}
+		return $out;
+	}
+
 	/**
 	 * Words the home page must not show (technical terms and language codes). Used by the tests
 	 * on every home page text, English and Chinese.

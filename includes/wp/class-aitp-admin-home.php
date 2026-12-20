@@ -68,6 +68,7 @@ final class AITP_Admin_Home {
 		$limit                = AITP_TP_Quota::limit();
 		$f['quota_full']      = $limit > 0 && (int) get_option( 'trp_machine_translation_counter', 0 ) >= $limit;
 		$f['onboarding']      = (string) get_option( 'aitp_onboarding', '' );
+		$f['checked_at']      = (int) AITP_Selfcheck::result()['at'];
 		return $f;
 	}
 
@@ -464,7 +465,7 @@ final class AITP_Admin_Home {
 	}
 
 	/**
-	 * Step 2. Filled in by a later commit.
+	 * Step 2: pre-launch check, then the switch.
 	 *
 	 * @param array  $f     Facts.
 	 * @param string $state Step state.
@@ -472,10 +473,93 @@ final class AITP_Admin_Home {
 	private static function render_step_start( array $f, $state ) {
 		if ( $state === 'done' ) {
 			echo '<p class="aitp-ok">' . esc_html__( 'The site translates with AI Translator.', 'ai-translator-for-translatepress' ) . '</p>';
+			self::render_check_list( true );
 			return;
 		}
-		echo '<p>' . esc_html__( 'In TranslatePress → Automatic Translation, switch automatic translation on and choose "AI Translator".', 'ai-translator-for-translatepress' ) . '</p>';
-		echo '<p><a class="button button-primary" href="' . esc_url( self::tp_mt_url() ) . '">' . esc_html__( 'Open TranslatePress', 'ai-translator-for-translatepress' ) . '</a></p>';
+		echo '<p>' . esc_html__( 'After this, the site\'s automatic translation uses AI Translator. Your current TranslatePress settings are saved first, so you can switch back with one click.', 'ai-translator-for-translatepress' ) . '</p>';
+		echo '<p class="aitp-muted">' . esc_html__( 'A pre-launch check runs first. It only looks and changes nothing; it takes about a minute.', 'ai-translator-for-translatepress' ) . '</p>';
+		self::render_check_runner( 'start', __( 'Start using it', 'ai-translator-for-translatepress' ) );
+	}
+
+	/** @return array id => plain name of each check item. */
+	private static function check_names() {
+		return array(
+			'tp'         => __( 'TranslatePress version', 'ai-translator-for-translatepress' ),
+			'service'    => __( 'AI service', 'ai-translator-for-translatepress' ),
+			'env'        => __( 'Server', 'ai-translator-for-translatepress' ),
+			'loopback'   => __( 'Can the site open its own pages', 'ai-translator-for-translatepress' ),
+			'cron'       => __( 'Background tasks', 'ai-translator-for-translatepress' ),
+			'rtl'        => __( 'Right-to-left languages', 'ai-translator-for-translatepress' ),
+			'langpack'   => __( 'WordPress language files', 'ai-translator-for-translatepress' ),
+			'old_engine' => __( 'What the old translation plugin still does', 'ai-translator-for-translatepress' ),
+			'limits'     => __( 'Daily limit', 'ai-translator-for-translatepress' ),
+		);
+	}
+
+	/**
+	 * Button that runs the check item by item in the browser, then posts $do.
+	 *
+	 * @param string $do    start (check, then switch) | check (check only).
+	 * @param string $label Button text.
+	 */
+	private static function render_check_runner( $do, $label ) {
+		$names = self::check_names();
+		$items = array();
+		foreach ( AITP_Selfcheck::items() as $id ) {
+			$items[] = array( 'id' => $id, 'name' => isset( $names[ $id ] ) ? $names[ $id ] : $id );
+		}
+		// The list stays outside the form: its rows carry buttons (forms) of their own.
+		echo '<div class="aitp-check"><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" class="aitp-check-form" data-items="' . esc_attr( wp_json_encode( $items ) ) . '" data-then="' . esc_attr( $do ) . '"><input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '"><input type="hidden" name="do" value="' . esc_attr( $do ) . '">';
+		wp_nonce_field( self::ACTION );
+		echo '<p><button type="submit" class="button button-primary aitp-check-go">' . esc_html( $label ) . '</button></p></form><div class="aitp-check-out" aria-live="polite">';
+		self::render_check_list( false );
+		echo '</div></div>';
+	}
+
+	/**
+	 * The last check, one line per item.
+	 *
+	 * @param bool $notes_only Only what needs attention (and nothing when all is fine).
+	 */
+	public static function render_check_list( $notes_only ) {
+		$r = AITP_Selfcheck::result();
+		if ( ! $r['items'] ) {
+			return;
+		}
+		$names = self::check_names();
+		$rows  = '';
+		foreach ( $r['items'] as $id => $it ) {
+			if ( $notes_only && $it['level'] === 'ok' ) {
+				continue;
+			}
+			$rows .= self::check_row( $id, $it, isset( $names[ $id ] ) ? $names[ $id ] : $id );
+		}
+		if ( $rows === '' ) {
+			return;
+		}
+		if ( $notes_only ) {
+			echo '<p><strong>' . esc_html__( 'Things to know:', 'ai-translator-for-translatepress' ) . '</strong></p>';
+		}
+		echo '<ul class="aitp-checklist">' . $rows . '</ul>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- check_row() escapes.
+	}
+
+	/**
+	 * @param string $id   Item.
+	 * @param array  $it   Result.
+	 * @param string $name Plain name.
+	 * @return string HTML.
+	 */
+	public static function check_row( $id, array $it, $name ) {
+		$kind = $it['level'] === 'ok' ? 'ok' : ( $it['level'] === 'red' ? 'red' : 'warn' );
+		$html = '<li data-item="' . esc_attr( $id ) . '">' . self::tag( $kind ) . '<strong>' . esc_html( $name ) . '</strong>: ' . esc_html( (string) $it['text'] );
+		if ( ! empty( $it['fix'] ) ) {
+			ob_start();
+			self::action_button( (string) $it['fix'], (string) $it['fix_label'], 'button button-small' );
+			$html .= ' ' . ob_get_clean();
+		} elseif ( ! empty( $it['href'] ) && $it['level'] !== 'ok' ) {
+			$html .= ' <a href="' . esc_url( (string) $it['href'] ) . '">' . esc_html( (string) $it['fix_label'] ) . '</a>';
+		}
+		return $html . '</li>';
 	}
 
 	/** @param array $f Facts. */
@@ -497,6 +581,31 @@ final class AITP_Admin_Home {
 		}
 		$ok = $f['mt_on'] && $f['breaker'] === 'closed';
 		echo '<div class="aitp-card aitp-status ' . ( $ok ? 'is-ok' : 'is-warn' ) . '"><p class="aitp-big">' . esc_html( $ok ? __( 'Translation is working.', 'ai-translator-for-translatepress' ) : __( 'Translation needs a look (see above).', 'ai-translator-for-translatepress' ) ) . '</p></div>';
+		self::render_check_card( $f );
+	}
+
+	/**
+	 * Normal view: the pre-launch check on request (banner or link), else one line about the last one.
+	 *
+	 * @param array $f Facts.
+	 */
+	private static function render_check_card( array $f ) {
+		$open = isset( $_GET['check'] ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$r    = AITP_Selfcheck::result();
+		if ( $open ) {
+			echo '<div class="aitp-card" id="aitp-check"><h2>' . esc_html__( 'Pre-launch check', 'ai-translator-for-translatepress' ) . '</h2><p class="aitp-muted">' . esc_html__( 'It only looks and changes nothing; it takes about a minute.', 'ai-translator-for-translatepress' ) . '</p>';
+			self::render_check_runner( 'check', $r['at'] ? __( 'Run the check again', 'ai-translator-for-translatepress' ) : __( 'Check now', 'ai-translator-for-translatepress' ) );
+			echo '</div>';
+			return;
+		}
+		if ( ! $r['at'] ) {
+			return;
+		}
+		$c = AITP_Home_Logic::check_counts( $r['items'] );
+		if ( $c['red'] + $c['warn'] ) {
+			/* translators: 1: date, 2: number of items */
+			echo '<p>' . esc_html( sprintf( __( 'Pre-launch check of %1$s: %2$s things to know.', 'ai-translator-for-translatepress' ), wp_date( get_option( 'date_format' ), (int) $r['at'] ), number_format_i18n( $c['red'] + $c['warn'] ) ) ) . ' <a href="' . esc_url( self::url( array( 'check' => 1 ) ) . '#aitp-check' ) . '">' . esc_html__( 'Look', 'ai-translator-for-translatepress' ) . '</a></p>';
+		}
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -553,13 +662,27 @@ final class AITP_Admin_Home {
 			case 'onboarding_done':
 				delete_option( 'aitp_onboarding' );
 				break;
+			case 'rtl_on':
+			case 'rtl_off':
+				$s                 = AITP_Settings::get();
+				$s['rtl_fallback'] = $do === 'rtl_on' ? 1 : 0;
+				update_option( AITP_Settings::OPTION, $s );
+				AITP_Settings::flush();
+				if ( isset( AITP_Selfcheck::result()['items']['rtl'] ) ) {
+					AITP_Selfcheck::run( 'rtl' ); // The check list shows the new state, not the old warning.
+				}
+				self::set_flash( 'success', $do === 'rtl_on' ? __( 'The right-to-left fix is on: right-to-left languages are always shown right to left.', 'ai-translator-for-translatepress' ) : __( 'The right-to-left fix is off.', 'ai-translator-for-translatepress' ) );
+				break;
+			case 'check':
+				break; // Without JavaScript nothing is run; the page shows the button again.
 			case 'save':
 				// Without JavaScript: save, then the page asks to test (the test runs per language in the browser).
 				$errors = self::save_service( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in save_service() and AITP_Settings::sanitize().
 				self::set_flash( $errors ? 'error' : 'success', $errors ? implode( ' ', $errors ) : __( 'Saved.', 'ai-translator-for-translatepress' ) );
 				break;
 		}
-		wp_safe_redirect( self::url() );
+		$back = (string) wp_get_referer();
+		wp_safe_redirect( strpos( $back, 'check=1' ) !== false ? self::url( array( 'check' => 1 ) ) . '#aitp-check' : self::url() );
 		exit;
 	}
 
@@ -569,6 +692,7 @@ final class AITP_Admin_Home {
 			wp_send_json_error( array( 'message' => __( 'You are not allowed to do this.', 'ai-translator-for-translatepress' ) ), 403 );
 		}
 		check_ajax_referer( self::ACTION );
+		AITP_Admin::owner_language();
 		$do = isset( $_POST['do'] ) ? sanitize_key( wp_unslash( $_POST['do'] ) ) : '';
 		if ( $do === 'save' ) {
 			$errors = self::save_service( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in save_service() and AITP_Settings::sanitize().
@@ -597,6 +721,15 @@ final class AITP_Admin_Home {
 					'text' => $r['ok'] ? $r['text'] : AITP_Connection_Test::problem_text( $r['problem'] ),
 				)
 			);
+		}
+		if ( $do === 'check' ) {
+			$item = isset( $_POST['item'] ) ? sanitize_key( wp_unslash( $_POST['item'] ) ) : '';
+			if ( ! in_array( $item, AITP_Selfcheck::items(), true ) ) {
+				wp_send_json_error( array( 'message' => __( 'Unknown action.', 'ai-translator-for-translatepress' ) ) );
+			}
+			$r     = AITP_Selfcheck::run( $item, ! empty( $_POST['first'] ) );
+			$names = self::check_names();
+			wp_send_json_success( array( 'level' => $r['level'], 'html' => self::check_row( $item, $r, $names[ $item ] ) ) );
 		}
 		wp_send_json_error( array( 'message' => __( 'Unknown action.', 'ai-translator-for-translatepress' ) ) );
 	}

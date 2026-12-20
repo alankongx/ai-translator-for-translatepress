@@ -150,3 +150,30 @@ test( 'home test sentence: site language, neutral, no numbers', function () {
 	eq( 'network', AITP_Home_Logic::test_problem( 'timeout' ) );
 	eq( 'other', AITP_Home_Logic::test_problem( 'misaligned' ) );
 } );
+
+test( 'right-to-left: detection, <html dir>, the fix, the verdict', function () {
+	ok( AITP_Home_Logic::is_rtl( 'ar' ) && AITP_Home_Logic::is_rtl( 'he_IL' ) && AITP_Home_Logic::is_rtl( 'fa_IR' ) && AITP_Home_Logic::is_rtl( 'ur' ) );
+	ok( ! AITP_Home_Logic::is_rtl( 'fr_FR' ) && ! AITP_Home_Logic::is_rtl( 'arn' ), 'Mapudungun is not Arabic' );
+	eq( 'rtl', AITP_Home_Logic::html_dir( '<!doctype html><html lang="ar" dir="rtl"><head>' ) );
+	eq( 'rtl', AITP_Home_Logic::html_dir( "<html dir='rtl' lang='ar'>" ) );
+	eq( 'none', AITP_Home_Logic::html_dir( '<html lang="ar">' ) );
+	eq( 'ltr', AITP_Home_Logic::html_dir( '<HTML lang="ar" DIR="LTR">' ) );
+	eq( '', AITP_Home_Logic::html_dir( 'no tag' ) );
+	eq( '<html dir="rtl" lang="ar"><body dir="ltr">', AITP_Home_Logic::force_rtl( '<html lang="ar" dir="ltr"><body dir="ltr">' ), 'only the html tag' );
+	eq( '<html dir="rtl" lang="ar" class="x">', AITP_Home_Logic::force_rtl( '<html lang="ar" class="x">' ) );
+	eq( 'ok', AITP_Home_Logic::rtl_verdict( 'rtl', 'rtl' ) );
+	eq( 'ok', AITP_Home_Logic::rtl_verdict( 'rtl', '' ), 'no old plugin' );
+	eq( 'ltr_after', AITP_Home_Logic::rtl_verdict( 'rtl', 'none' ), 'OKAY: right to left only thanks to the old plugin' );
+	eq( 'ltr_now', AITP_Home_Logic::rtl_verdict( 'none', '' ) );
+	eq( 'unknown', AITP_Home_Logic::rtl_verdict( '', '' ) );
+} );
+
+test( 'old plugin hooks in plain kinds; check counts', function () {
+	eq( 'page_code', AITP_Home_Logic::hook_kind( 'wp_head' ) );
+	eq( 'translated_page', AITP_Home_Logic::hook_kind( 'trp_translated_html' ) );
+	eq( 'translated_page', AITP_Home_Logic::hook_kind( 'language_attributes' ) );
+	eq( 'mail', AITP_Home_Logic::hook_kind( 'pre_wp_mail' ) );
+	eq( 'content', AITP_Home_Logic::hook_kind( 'the_content' ) );
+	eq( 'other', AITP_Home_Logic::hook_kind( 'shutdown' ) );
+	eq( array( 'red' => 1, 'warn' => 2, 'ok' => 1 ), AITP_Home_Logic::check_counts( array( 'a' => array( 'level' => 'red' ), 'b' => array( 'level' => 'warn' ), 'c' => array( 'level' => 'warn' ), 'd' => array( 'level' => 'ok' ) ) ) );
+} );

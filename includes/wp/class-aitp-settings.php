@@ -45,6 +45,7 @@ final class AITP_Settings {
 			'concurrency'        => 3,
 			'http_timeout'       => 30,
 			'log_days'           => 14,
+			'rtl_fallback'       => 0, // 0.7.0: always show right-to-left languages right to left.
 		);
 	}
 
@@ -374,7 +375,7 @@ final class AITP_Settings {
 		}
 
 		if ( isset( $in['_checkboxes'] ) ) {
-			foreach ( array( 'code_guard', 'size_guard', 'claim_checks' ) as $k ) {
+			foreach ( array( 'code_guard', 'size_guard', 'claim_checks', 'rtl_fallback' ) as $k ) {
 				$out[ $k ] = empty( $in[ $k ] ) ? 0 : 1;
 			}
 		}

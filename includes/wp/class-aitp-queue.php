@@ -26,6 +26,8 @@ final class AITP_Queue {
 	const SCHEDULE     = 'aitp_minute';
 	const QUERY_ARG    = 'aitp_nc';
 	const MAP_ARG      = 'aitp_map';
+	const PROBE_ARG    = 'aitp_probe'; // 0.7.0 pre-launch check: 1 = look, 2 = look without the old plugin's page functions.
+	const OLD_ARG      = 'aitp_old';
 	const SYNC         = 'aitp_queue_sync';
 	const SYNC_LOCK    = 'aitp_queue_sync_lock';
 	const SYNC_CRON    = 'aitp_queue_sync_tick';
@@ -1192,15 +1194,21 @@ final class AITP_Queue {
 	 * @param string $url     Translated URL.
 	 * @param string $lang    Language.
 	 * @param int    $seconds Time budget of the visit.
-	 * @param bool   $map     Only map the page: record the page-text rows it shows, with machine
-	 *                        translation and string saving switched off for that request.
+	 * @param bool|array $map Only map the page: record the page-text rows it shows, with machine
+	 *                        translation and string saving switched off for that request. An
+	 *                        array ['mode' => 1|2, 'old' => engine id] is a read-only probe of the
+	 *                        pre-launch check (AITP_Selfcheck): the page's <html> tag comes back in
+	 *                        'html', the old engine plugin's page hooks in 'hooks'.
 	 * @return array{http:int,report:bool,calls:int,translated:int,failed:int,sent:int,stop:string,ms:int,rows:int[],strings:int,unknown:int,sig:string}
 	 *         sig: why the page refused the signature (format, expired, signature, replay), or ''.
 	 */
 	public static function visit( $url, $lang, $seconds, $map = false ) {
 		$nonce = bin2hex( random_bytes( 16 ) );
 		$url   = add_query_arg( self::QUERY_ARG, substr( $nonce, 0, 8 ), $url );
-		if ( $map ) {
+		$probe = is_array( $map ) ? $map : null;
+		if ( $probe ) {
+			$url = add_query_arg( array( self::PROBE_ARG => (int) $probe['mode'] === 2 ? 2 : 1, self::OLD_ARG => preg_replace( '~[^A-Za-z0-9_-]~', '', (string) $probe['old'] ) ), $url ); // Signed with the path.
+		} elseif ( $map ) {
 			$url = add_query_arg( self::MAP_ARG, '1', $url ); // Part of the signed path: cannot be added by anyone else.
 		}
 		$path  = (string) wp_parse_url( $url, PHP_URL_PATH );
@@ -1263,7 +1271,12 @@ final class AITP_Queue {
 			'locked'     => 0,
 			'sig'        => '',
 			'location'   => '',
+			'html'       => '',
+			'hooks'      => array(),
 		);
+		if ( $probe && ! is_wp_error( $resp ) && preg_match( '~<html\b[^>]*>~i', (string) wp_remote_retrieve_body( $resp ), $hm ) ) {
+			$out['html'] = substr( $hm[0], 0, 500 );
+		}
 		if ( $out['http'] >= 300 && $out['http'] < 400 ) {
 			$out['location'] = substr( (string) wp_remote_retrieve_header( $resp, 'location' ), 0, 300 );
 		}
@@ -1361,6 +1374,7 @@ final class AITP_Queue {
 
 		$this->warm   = $nonce;
 		$this->map    = (bool) preg_match( '~[?&]' . self::MAP_ARG . '=1(&|$)~', $uri );
+		$probe        = preg_match( '~[?&]' . self::PROBE_ARG . '=([12])(&|$)~', $uri, $pm ) ? (int) $pm[1] : 0;
 		$this->report = array(
 			'calls'      => 0,
 			'translated' => 0,
@@ -1371,7 +1385,22 @@ final class AITP_Queue {
 			'strings'    => 0,
 			'unknown'    => 0,
 			'locked'     => 0,
+			'hooks'      => array(),
 		);
+		if ( $probe ) {
+			// Pre-launch check: read only, as a map visit. Lists (mode 2: also removes) the page
+			// functions of the old engine's plugin once every plugin has added its own.
+			add_filter( 'trp_machine_translator_is_available', '__return_false', PHP_INT_MAX );
+			add_filter( 'trp_allow_string_saving', '__return_false', PHP_INT_MAX );
+			$old = preg_match( '~[?&]' . self::OLD_ARG . '=([A-Za-z0-9_-]{1,64})(&|$)~', $uri, $om ) ? $om[1] : '';
+			add_action(
+				'template_redirect',
+				function () use ( $probe, $old ) {
+					$this->report['hooks'] = AITP_Selfcheck::page_hooks( $old, $probe === 2 );
+				},
+				PHP_INT_MAX
+			);
+		}
 		if ( $this->map ) {
 			// Read only: whatever engine is selected (also another plugin's), nothing is machine
 			// translated and TranslatePress saves no strings during this request.

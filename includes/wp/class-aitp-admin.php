@@ -29,6 +29,27 @@ final class AITP_Admin {
 		return self::$instance;
 	}
 
+	/**
+	 * TranslatePress gives AJAX requests the language of the page they came from (for the admin:
+	 * the site's default language), also over a switch_to_locale(). This plugin's AJAX answers in the
+	 * owner's own admin language, as the page that asked.
+	 */
+	public static function owner_language() {
+		$user = get_user_locale();
+		if ( determine_locale() === $user ) {
+			return;
+		}
+		add_filter(
+			'determine_locale',
+			function () use ( $user ) {
+				return $user;
+			},
+			PHP_INT_MAX
+		);
+		unload_textdomain( 'ai-translator-for-translatepress', true );
+		load_plugin_textdomain( 'ai-translator-for-translatepress', false, dirname( plugin_basename( AITP_FILE ) ) . '/languages' );
+	}
+
 	/** Hooks. */
 	public function boot() {
 		add_action( 'admin_menu', array( $this, 'menu' ) );
@@ -131,6 +152,12 @@ final class AITP_Admin {
 					'failed'  => __( 'The request failed. Check your connection and try again.', 'ai-translator-for-translatepress' ),
 					'passed'  => __( 'Passed', 'ai-translator-for-translatepress' ),
 					'fix'     => __( 'Fix first', 'ai-translator-for-translatepress' ),
+					'checking'    => __( 'Checking…', 'ai-translator-for-translatepress' ),
+					/* translators: %s: name of a check item */
+					'checkingOne' => __( 'Checking: %s…', 'ai-translator-for-translatepress' ),
+					'checkRed'    => __( 'Something must be fixed first (marked above). Nothing was changed.', 'ai-translator-for-translatepress' ),
+					'checkDone'   => __( 'Check finished.', 'ai-translator-for-translatepress' ),
+					'switching'   => __( 'Check passed. Switching over…', 'ai-translator-for-translatepress' ),
 				)
 			) . ';',
 			'before'
@@ -415,6 +442,7 @@ final class AITP_Admin {
 			'code_guard'   => __( 'Model numbers and product codes must stay unchanged (e.g. X200, AB-1001)', 'ai-translator-for-translatepress' ),
 			'size_guard'   => __( 'Size labels must stay unchanged (S, M, L, XL)', 'ai-translator-for-translatepress' ),
 			'claim_checks' => __( 'Flag added claims (guaranteed, certified, in stock, polarized, reinforced, best …)', 'ai-translator-for-translatepress' ),
+			'rtl_fallback' => __( 'Always show right-to-left languages (Arabic, Hebrew, Persian, Urdu …) right to left, even without the WordPress language pack', 'ai-translator-for-translatepress' ),
 		) as $k => $l ) {
 			echo '<label style="display:block;margin-bottom:4px;"><input type="checkbox" name="' . esc_attr( $name ) . '[' . esc_attr( $k ) . ']" value="1"' . checked( ! empty( $s[ $k ] ), true, false ) . '> ' . esc_html( $l ) . '</label>';
 		}

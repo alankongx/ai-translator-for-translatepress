@@ -974,6 +974,7 @@ final class AITP_Admin_Audit {
 			wp_send_json_error( null, 403 );
 		}
 		check_ajax_referer( 'aitp_autofix_step' );
+		AITP_Admin::owner_language();
 		$r = AITP_Autofix::step( 25 );
 		$s = $r['state'];
 		/* translators: 1: batches, 2: rows */
@@ -1007,6 +1008,7 @@ final class AITP_Admin_Audit {
 			wp_send_json_error( null, 403 );
 		}
 		check_ajax_referer( 'aitp_audit_step' );
+		AITP_Admin::owner_language();
 		$r = AITP_Audit::step( 20 );
 		$s = $r['state'];
 		/* translators: 1: rows checked, 2: open findings */
