@@ -493,6 +493,63 @@ final class AITP_Home_Logic {
 	}
 
 	/**
+	 * The CDN in front of the site, from the response headers of one of its pages.
+	 *
+	 * @param array $headers Header name => value (or list of values), any case.
+	 * @return string Name, or '' when no CDN is recognised.
+	 */
+	public static function cdn_name( array $headers ) {
+		$h = array();
+		foreach ( $headers as $k => $v ) {
+			$h[ strtolower( (string) $k ) ] = strtolower( is_array( $v ) ? implode( ' ', array_map( 'strval', $v ) ) : (string) $v );
+		}
+		$has    = function ( $k ) use ( $h ) {
+			return isset( $h[ $k ] );
+		};
+		$server = isset( $h['server'] ) ? $h['server'] : '';
+		$via    = isset( $h['via'] ) ? $h['via'] : '';
+		if ( $has( 'cf-ray' ) || $has( 'cf-cache-status' ) || strpos( $server, 'cloudflare' ) !== false ) {
+			return 'Cloudflare';
+		}
+		if ( $has( 'x-amz-cf-id' ) || strpos( $via, 'cloudfront' ) !== false ) {
+			return 'Amazon CloudFront';
+		}
+		if ( $has( 'x-fastly-request-id' ) || ( isset( $h['x-served-by'] ) && strpos( $h['x-served-by'], 'cache-' ) === 0 ) ) {
+			return 'Fastly';
+		}
+		if ( $has( 'x-akamai-transformed' ) || $has( 'akamai-grn' ) || strpos( $server, 'akamai' ) !== false ) {
+			return 'Akamai';
+		}
+		if ( $has( 'x-sucuri-id' ) || $has( 'x-sucuri-cache' ) ) {
+			return 'Sucuri';
+		}
+		if ( strpos( $server, 'bunnycdn' ) !== false || $has( 'cdn-pullzone' ) ) {
+			return 'Bunny CDN';
+		}
+		if ( $has( 'x-qc-cache' ) || $has( 'x-qc-pop' ) ) {
+			return 'QUIC.cloud';
+		}
+		if ( $has( 'eo-cache-status' ) || $has( 'eo-log-uuid' ) ) {
+			return 'Tencent EdgeOne';
+		}
+		if ( $has( 'ali-swift-global-savetime' ) || $has( 'eagleid' ) ) {
+			return 'Alibaba Cloud CDN';
+		}
+		return '';
+	}
+
+	/**
+	 * A spreadsheet cell that is never run as a formula.
+	 *
+	 * @param mixed $v Value.
+	 * @return string
+	 */
+	public static function csv_cell( $v ) {
+		$v = (string) $v;
+		return $v !== '' && strpos( "=+-@\t\r", $v[0] ) !== false ? "'" . $v : $v;
+	}
+
+	/**
 	 * Keys that differ between what was written and what was read back (switching back, D02).
 	 *
 	 * @param array $want Written.

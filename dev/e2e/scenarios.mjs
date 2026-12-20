@@ -2084,7 +2084,7 @@ const S = {
 		ev( 'foreach (array("demo-old-engine.php", "engine.php") as $f) { wp_mkdir_p(WP_PLUGIN_DIR . "/demo-old-engine"); copy(WP_PLUGIN_DIR . "/ai-translator-for-translatepress/dev/e2e/demo-old-engine/" . $f, WP_PLUGIN_DIR . "/demo-old-engine/" . $f); } echo "{}";' );
 		wp( 'plugin', 'activate', 'demo-old-engine' );
 		setEngine( 'demo_old' );
-		ev( 'foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_home_test", "aitp_mt_paused") as $o) delete_option($o); $s = get_option("aitp_settings"); $s["rtl_fallback"] = 0; update_option("aitp_settings", $s); echo "{}";' );
+		ev( 'foreach (array("aitp_fixall", "aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_home_test", "aitp_mt_paused") as $o) delete_option($o); $s = get_option("aitp_settings"); $s["rtl_fallback"] = 0; update_option("aitp_settings", $s); echo "{}";' );
 
 		// 1. Step 1 is the one to do; nothing on the page is a technical word or a language code.
 		const p1 = await page();
@@ -2244,9 +2244,92 @@ const S = {
 		ev( 'global $wpdb; update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_queue"); foreach (array("aitp_queue_state", "aitp_queue_sync") as $o) delete_option($o); echo "{}";', keep );
 		}
 
+		// 11. Fixing old translations from the home page: check, fix them all (a trial of 50,
+		//     then batches of 200 until nothing is left), the list of what the AI could not
+		//     fix, and undo as one.
+		{
+			const seedc = ( ...x ) => json( wp( 'eval-file', '/e2e/audit-seed.php', ...x ) );
+			setEngine( 'aitp' );
+			ev( 'global $wpdb; foreach (array("queue", "audit", "repair", "batches", "protect") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings", "aitp_queue_state", "aitp_audit_state", "aitp_audit_settings", "aitp_autofix_state", "aitp_autofix_settings", "aitp_fixall", "aitp_onboarding") as $o) delete_option($o); echo "{}";' );
+			wp( 'aitp', 'queue', 'sync' );
+			wp( 'aitp', 'queue', 'start' );
+			wp( 'aitp', 'queue', 'run', '--ignore-rate', '--minutes=8' );
+			wp( 'aitp', 'queue', 'pause' );
+			seedc( 'seed' );
+			const chk0 = seedc( 'check' );
+			const f0 = await page();
+			const unchecked = /id="aitp-fix"/.test( f0.html ) && /name="do" value="scan"/.test( f0.html );
+			await post( formNonce( f0.html ), { do: 'scan' } );
+			const nonce = ajaxNonce( ( await page() ).html );
+			let live = true;
+			let steps = 0;
+			while ( live && steps < 60 ) {
+				const r = await ajax( nonce, { do: 'fix_step' } );
+				steps++;
+				live = !! ( r.success && /data-live="1"/.test( r.data.html ) );
+			}
+			const f1 = await page();
+			const v1 = visible( f1.html );
+			const wrong = ev( 'echo wp_json_encode(array("by" => (object) AITP_Fixall::wrong_by_lang()));' ).by;
+			const nWrong = Object.values( wrong ).reduce( ( x, y ) => x + y, 0 );
+			await post( formNonce( f1.html ), { do: 'fixall' } );
+			const st = 'echo wp_json_encode(array("fx" => AITP_Fixall::get(), "set" => AITP_Autofix::settings(), "status" => AITP_Autofix::state()["status"], "stage" => AITP_Fixall::stage(), "batches" => AITP_Fixall::get() ? count(AITP_Batches::since(AITP_Fixall::get()["since"], true)) : 0));';
+			const s0 = ev( st );
+			const r1 = await ajax( nonce, { do: 'fix_step' } ); // One step from the open page …
+			json( wp( 'aitp', 'autofix', 'run', '--ignore-rate', '--minutes=15' ) ); // … the rest as cron would.
+			const s1 = ev( st );
+			const chk1 = seedc( 'check' );
+			const f2 = await page();
+			const v2 = visible( f2.html );
+			const lr = await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', headers: { cookie, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _wpnonce: formNonce( f2.html ), do: 'fix_list' } ) } );
+			const csv = ( await lr.text() ).replace( /^\uFEFF/, '' );
+			await post( formNonce( f2.html ), { do: 'fix_undo' } );
+			const s2 = ev( st );
+			const chk2 = seedc( 'check' );
+			const f3 = await page();
+			const v3 = visible( f3.html );
+			const k = ( r ) => r.kind + '|' + r.lang + '|' + r.id;
+			const before = Object.fromEntries( chk0.rows.map( ( r ) => [ k( r ), r ] ) );
+			const after = Object.fromEntries( chk2.rows.map( ( r ) => [ k( r ), r ] ) );
+			const fixedRows = chk1.rows.filter( ( r ) => r.type !== 'manual' && r.is_good && before[ k( r ) ] && before[ k( r ) ].is_bad );
+			record( 'home: fix old translations: check, fix them all, undo', { steps, wrong, s0: { phase: s0.fx && s0.fx.phase, batch: s0.set.batch, max: s0.set.max_batches, status: s0.status }, s1: { stage: s1.stage, phase: s1.fx && s1.fx.phase, batch: s1.set.batch, max: s1.set.max_batches, fixed: s1.fx && s1.fx.fixed, still: s1.fx && s1.fx.still, batches: s1.batches }, fixed_rows: fixedRows.length, s2: { stage: s2.stage, batches: s2.batches }, csv: csv.slice( 0, 60 ) }, {
+				card_offers_a_check: unchecked,
+				result_counts_wrong_rows: nWrong > 0 && /确定翻错的有/.test( v1 ) && /name="do" value="fixall"/.test( f1.html ),
+				trial_of_50_first: !! s0.fx && s0.fx.phase === 'trial' && s0.set.batch === 50 && s0.set.max_batches === 1 && s0.status === 'running' && r1.success === true,
+				then_200_until_done: s1.stage === 'done' && s1.fx.phase === 'rest' && s1.set.batch === 200 && s1.set.max_batches === 0 && s1.fx.fixed > 0 && s1.batches >= 1,
+				rows_really_fixed: fixedRows.length > 0,
+				fixed_card: /修好了 [\d,]+ 段译文/.test( v2 ) && /撤销这次修复/.test( v2 ),
+				list_is_a_spreadsheet: ( lr.headers.get( 'content-type' ) || '' ).includes( 'text/csv' ) && csv.startsWith( 'language,original,translation' ),
+				undo_as_one: s2.stage === 'undone' && s2.batches === 0 && fixedRows.every( ( r ) => after[ k( r ) ].is_bad ) && /上一次修复已撤销/.test( v3 ),
+				plain_words: jargon( v1 + ' ' + v2 + ' ' + v3 ).length === 0,
+			} );
+		}
+
+		// 12. The sitemap card: only with Yoast SEO and the SEO Pack of TranslatePress; one switch.
+		{
+			const smOn = () => ev( 'echo wp_json_encode(array("on" => AITP_Sitemap::owner() && AITP_Sitemap::store()->active()));' ).on;
+			const sm0 = await page();
+			tryWp( 'plugin', 'activate', 'wordpress-seo' );
+			ev( 'update_option("aitp_e2e_seopack", 1); AITP_Sitemap::save_settings(array("off" => false)); echo "{}";' );
+			await page(); // The admin page sets up the sitemap records.
+			const sm1 = await page();
+			await post( formNonce( sm1.html ), { do: 'sitemap_on' } );
+			const on = smOn();
+			const sm2 = await page();
+			await post( formNonce( sm2.html ), { do: 'sitemap_off' } );
+			const off = smOn();
+			tryWp( 'plugin', 'deactivate', 'wordpress-seo' );
+			wp( 'eval', 'global $wpdb; foreach (array("maps","routes","events","events_bak1") as $t) $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}amss_$t"); foreach (array("amss_schema","aitp_sitemap","aitp_sitemap_sources","aitp_sitemap_scan","aitp_e2e_seopack") as $o) delete_option($o); $wpdb->query("DELETE FROM {$wpdb->prefix}aitp_tasks WHERE job = \'sitemap\'"); echo 1;' );
+			record( 'home: the sitemap card shows only with Yoast SEO and the SEO Pack', { on, off }, {
+				hidden_without_them: sm0.status === 200 && ! /aitp-sitemap-card/.test( sm0.html ),
+				shown_with_one_switch: /aitp-sitemap-card/.test( sm1.html ) && /name="do" value="sitemap_on"/.test( sm1.html ) && clean( sm1.html ),
+				switch_on_and_off: on === true && /name="do" value="sitemap_off"/.test( sm2.html ) && off === false,
+			} );
+		}
+
 		// Leave the site as the other scenarios expect it.
 		tryWp( 'plugin', 'deactivate', 'demo-old-engine' );
-		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused") as $o) delete_option($o); echo "{}";' );
+		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused", "aitp_fixall") as $o) delete_option($o); echo "{}";' );
 		setEngine( 'aitp' );
 	},
 };

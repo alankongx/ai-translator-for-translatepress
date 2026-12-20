@@ -214,8 +214,14 @@ final class AITP_Admin_Home {
 		foreach ( $fields as $k => $v ) {
 			echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( $v ) . '">';
 		}
-		wp_nonce_field( self::ACTION );
+		self::nonce_field();
 		echo '<button type="submit" class="' . esc_attr( $class ) . '" data-busy="' . esc_attr__( 'Working…', 'ai-translator-for-translatepress' ) . '">' . esc_html( $label ) . '</button></form>';
+	}
+
+	/** Nonce and referer fields without an id: a page has several of these small forms. */
+	private static function nonce_field() {
+		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( self::ACTION ) ) . '">';
+		wp_referer_field();
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -322,7 +328,7 @@ final class AITP_Admin_Home {
 		$services = self::services();
 		$hint     = AITP_Settings::key_hint();
 		echo '<form id="aitp-service" class="aitp-service-form" method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '"><input type="hidden" name="do" value="save">';
-		wp_nonce_field( self::ACTION );
+		self::nonce_field();
 		echo '<div class="aitp-field"><label for="aitp-h-service">' . esc_html__( 'AI service', 'ai-translator-for-translatepress' ) . '</label><select id="aitp-h-service" name="service">';
 		foreach ( $services as $k => $sv ) {
 			echo '<option value="' . esc_attr( $k ) . '"' . selected( $cur, $k, false ) . '>' . esc_html( $sv['label'] ) . '</option>';
@@ -511,7 +517,7 @@ final class AITP_Admin_Home {
 		}
 		// The list stays outside the form: its rows carry buttons (forms) of their own.
 		echo '<div class="aitp-check"><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" class="aitp-check-form" data-items="' . esc_attr( wp_json_encode( $items ) ) . '" data-then="' . esc_attr( $do ) . '"><input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '"><input type="hidden" name="do" value="' . esc_attr( $do ) . '">';
-		wp_nonce_field( self::ACTION );
+		self::nonce_field();
 		echo '<p><button type="submit" class="button button-primary aitp-check-go">' . esc_html( $label ) . '</button></p></form><div class="aitp-check-out" aria-live="polite">';
 		self::render_check_list( false );
 		echo '</div></div>';
@@ -637,8 +643,19 @@ final class AITP_Admin_Home {
 	private static function usd_range( array $range ) {
 		$lo = AITP_Home_Logic::usd( $range[0] );
 		$hi = AITP_Home_Logic::usd( $range[1] );
+		if ( (float) $range[0] < 0.01 ) {
+			return (float) $range[1] < 0.01 ? __( 'less than US$ 0.01', 'ai-translator-for-translatepress' )
+				/* translators: %s: amount (US dollars) */
+				: sprintf( __( 'up to about US$ %s', 'ai-translator-for-translatepress' ), $hi );
+		}
 		/* translators: 1: low amount, 2: high amount (US dollars) */
 		return $lo === $hi ? sprintf( __( 'about US$ %s', 'ai-translator-for-translatepress' ), $lo ) : sprintf( __( 'about US$ %1$s – %2$s', 'ai-translator-for-translatepress' ), $lo, $hi );
+	}
+
+	/** @return string Between items of a list ("French 7, Japanese 6"). */
+	private static function list_separator() {
+		/* translators: separator between the items of a list */
+		return __( ', ', 'ai-translator-for-translatepress' );
 	}
 
 	/**
@@ -685,6 +702,11 @@ final class AITP_Admin_Home {
 			echo '<p>' . esc_html( sprintf( __( '%s translations the AI was not sure about.', 'ai-translator-for-translatepress' ), number_format_i18n( $n['review'] ) ) ) . ' <a href="' . esc_url( AITP_Admin::url( 'review' ) ) . '">' . esc_html__( 'Have a look', 'ai-translator-for-translatepress' ) . '</a></p>';
 		}
 		echo '</div>';
+		if ( self::fix_card_wanted() ) {
+			echo '<p id="aitp-fix-say" class="screen-reader-text" aria-live="polite"></p>';
+			self::render_fix_card();
+		}
+		self::render_sitemap_card();
 		self::render_check_card( $f );
 	}
 
@@ -759,6 +781,210 @@ final class AITP_Admin_Home {
 			/* translators: 1: date, 2: number of items */
 			echo '<p>' . esc_html( sprintf( __( 'Pre-launch check of %1$s: %2$s things to know.', 'ai-translator-for-translatepress' ), wp_date( get_option( 'date_format' ), (int) $r['at'] ), number_format_i18n( $c['red'] + $c['warn'] ) ) ) . ' <a href="' . esc_url( self::url( array( 'check' => 1 ) ) . '#aitp-check' ) . '">' . esc_html__( 'Look', 'ai-translator-for-translatepress' ) . '</a></p>';
 		}
+	}
+
+	/* -------------------------------------------------------------------------------------
+	 * Cards shown only where they help: fixing old translations, the sitemap.
+	 * ----------------------------------------------------------------------------------- */
+
+	/** @return bool Whether this site may have old machine translations worth checking. */
+	private static function fix_card_wanted() {
+		if ( AITP_Fixall::get() || AITP_Audit::state()['scan'] ) {
+			return true;
+		}
+		$b = AITP_Switch::latest();
+		if ( $b && isset( $b['settings']['translation-engine'] ) && ! in_array( (string) $b['settings']['translation-engine'], array( '', 'aitp' ), true ) && isset( $b['settings']['machine-translation'] ) && $b['settings']['machine-translation'] === 'yes' ) {
+			return true; // The site was translated by another service before.
+		}
+		return defined( 'HHGFOTR_PLUGIN_DIR' ) || class_exists( 'HHGFOTR_TranslatePress', false ) || class_exists( 'HHGFOTR_Plugin', false );
+	}
+
+	/**
+	 * The repair card in one of its states: not checked, checking, result, fixing, fixed.
+	 * Redrawn by the page while the check or the repair runs (AJAX fix_step).
+	 */
+	private static function render_fix_card() {
+		$a     = AITP_Audit::state();
+		$stage = AITP_Fixall::stage();
+		$fx    = AITP_Fixall::get();
+		$live  = '';
+		$say   = '';
+		ob_start();
+		if ( $a['status'] === 'running' ) {
+			$total   = (int) get_transient( 'aitp_scan_total_' . (int) $a['scan'] );
+			$scanned = (int) $a['scanned'];
+			if ( $total > 0 ) {
+				/* translators: 1: rows checked, 2: rows in all */
+				$say = sprintf( __( 'Checking: %1$s of %2$s translations looked at.', 'ai-translator-for-translatepress' ), number_format_i18n( min( $scanned, $total ) ), number_format_i18n( $total ) );
+				echo '<progress max="' . esc_attr( (string) $total ) . '" value="' . esc_attr( (string) min( $scanned, $total ) ) . '"></progress>';
+			} else {
+				/* translators: %s: rows checked */
+				$say = sprintf( __( 'Checking: %s translations looked at.', 'ai-translator-for-translatepress' ), number_format_i18n( $scanned ) );
+				echo '<progress max="' . esc_attr( (string) max( 1, count( $a['tables'] ) ) ) . '" value="' . esc_attr( (string) (int) $a['ti'] ) . '"></progress>';
+			}
+			echo '<p>' . esc_html( $say ) . ' ' . esc_html__( 'You can close this page; the check goes on in the background.', 'ai-translator-for-translatepress' ) . '</p>';
+			$live = '1';
+		} elseif ( $stage === 'trial' || $stage === 'rest' ) {
+			$af   = AITP_Autofix::state();
+			$wait = (int) $af['wait_until'] > time() && in_array( $af['wait_reason'], array( 'cap', 'tp_limit', 'quota' ), true );
+			/* translators: 1: rows fixed, 2: rows to fix */
+			$say = sprintf( __( 'Fixed %1$s of %2$s.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['fixed'] ), number_format_i18n( (int) $fx['wrong'] ) );
+			echo '<progress max="' . esc_attr( (string) max( 1, (int) $fx['wrong'] ) ) . '" value="' . esc_attr( (string) min( (int) $fx['fixed'], (int) $fx['wrong'] ) ) . '"></progress>';
+			echo '<p>' . esc_html( $say ) . ' ';
+			if ( $wait ) {
+				echo esc_html__( "Today's allowance is used up; fixing goes on tomorrow.", 'ai-translator-for-translatepress' );
+			} elseif ( $stage === 'trial' ) {
+				echo esc_html__( 'First a few are fixed as a trial…', 'ai-translator-for-translatepress' );
+			} else {
+				echo esc_html__( 'The trial went well; fixing the rest.', 'ai-translator-for-translatepress' );
+			}
+			echo ' ' . esc_html__( 'You can close this page; fixing goes on in the background.', 'ai-translator-for-translatepress' ) . '</p>';
+			self::action_button( 'fix_pause', __( 'Pause', 'ai-translator-for-translatepress' ), 'button' );
+			$live = $wait ? '' : '1';
+		} elseif ( in_array( $stage, array( 'paused', 'stopped', 'done' ), true ) ) {
+			if ( $stage === 'done' ) {
+				/* translators: %s: number of rows */
+				$say = sprintf( __( 'Fixed %s translations.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['fixed'] ) );
+			} elseif ( $stage === 'paused' ) {
+				/* translators: 1: rows fixed, 2: rows to fix */
+				$say = sprintf( __( 'Paused after fixing %1$s of %2$s.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['fixed'] ), number_format_i18n( (int) $fx['wrong'] ) );
+			} else {
+				/* translators: 1: rows fixed, 2: why it stopped */
+				$say = sprintf( __( 'Stopped after fixing %1$s: %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['fixed'] ), self::fix_reason( (string) AITP_Autofix::state()['reason'] ) );
+			}
+			echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
+			if ( (int) $fx['still'] > 0 ) {
+				/* translators: %s: number of rows */
+				echo '<p>' . esc_html( sprintf( __( '%s the AI could not get right either; they are left for a person.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['still'] ) ) ) . ' ';
+				self::action_button( 'fix_list', __( 'Download the list', 'ai-translator-for-translatepress' ), 'button-link' );
+				echo '</p>';
+			}
+			if ( $stage === 'done' && ! empty( $fx['cdn'] ) ) {
+				$urls = AITP_Fixall::urls();
+				/* translators: %s: name of the CDN */
+				echo '<p>' . esc_html( sprintf( __( 'This site is behind %s, which may still show the old pages. Clear its cache for these addresses there:', 'ai-translator-for-translatepress' ), (string) $fx['cdn'] ) ) . '</p>';
+				echo '<textarea class="large-text code aitp-fix-urls" rows="4" readonly aria-label="' . esc_attr__( 'Addresses of the pages that changed', 'ai-translator-for-translatepress' ) . '">' . esc_textarea( implode( "\n", $urls ) ) . '</textarea>';
+				echo '<p><button type="button" class="button aitp-copy" data-done="' . esc_attr__( 'Copied.', 'ai-translator-for-translatepress' ) . '">' . esc_html__( 'Copy these addresses', 'ai-translator-for-translatepress' ) . '</button></p>';
+			}
+			echo '<p>';
+			if ( $stage === 'paused' ) {
+				self::action_button( 'fix_resume', __( 'Go on fixing', 'ai-translator-for-translatepress' ), 'button button-primary' );
+				echo ' ';
+			}
+			self::action_button( 'fix_undo', __( 'Undo this repair', 'ai-translator-for-translatepress' ), 'button', array(), __( 'Put every translation this repair changed back as it was?', 'ai-translator-for-translatepress' ) );
+			if ( $stage !== 'paused' ) {
+				echo ' ';
+				self::action_button( 'scan', __( 'Run the check again', 'ai-translator-for-translatepress' ), 'button' );
+			}
+			echo '</p>';
+		} elseif ( $a['status'] === 'done' ) {
+			if ( $stage === 'undone' ) {
+				echo '<p>' . esc_html__( 'The last repair was undone.', 'ai-translator-for-translatepress' ) . '</p>';
+			}
+			$wrong  = AITP_Fixall::wrong_by_lang();
+			$sum    = array_sum( $wrong );
+			$unsure = max( 0, (int) AITP_Audit::counts()['open'] - $sum );
+			if ( $sum ) {
+				$names = self::language_names( array_keys( $wrong ) );
+				$parts = array();
+				foreach ( array_values( $wrong ) as $i => $n ) {
+					/* translators: 1: language, 2: number */
+					$parts[] = sprintf( __( '%1$s %2$s', 'ai-translator-for-translatepress' ), $names[ $i ], number_format_i18n( $n ) );
+				}
+				$cost = AITP_Fixall::cost( $wrong );
+				$say  = $cost
+					/* translators: 1: number of rows, 2: per language, 3: amount */
+					? sprintf( __( '%1$s translations are wrong for sure (%2$s); fixing them costs %3$s.', 'ai-translator-for-translatepress' ), number_format_i18n( $sum ), implode( self::list_separator(), $parts ), self::usd_range( $cost ) )
+					/* translators: 1: number of rows, 2: per language */
+					: sprintf( __( '%1$s translations are wrong for sure (%2$s).', 'ai-translator-for-translatepress' ), number_format_i18n( $sum ), implode( self::list_separator(), $parts ) );
+				echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
+			} else {
+				$say = __( 'No translation was found that is wrong for sure.', 'ai-translator-for-translatepress' );
+				echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
+			}
+			if ( $unsure ) {
+				/* translators: %s: number of rows */
+				echo '<p>' . esc_html( sprintf( __( 'Another %s the check is not sure about; someone who knows the language should look at them.', 'ai-translator-for-translatepress' ), number_format_i18n( $unsure ) ) ) . ' <a href="' . esc_url( AITP_Admin::url( 'audit' ) ) . '">' . esc_html__( 'Look', 'ai-translator-for-translatepress' ) . '</a></p>';
+			}
+			echo '<p>';
+			if ( $sum ) {
+				self::action_button( 'fixall', __( 'Fix them all', 'ai-translator-for-translatepress' ), 'button button-primary' );
+				echo ' ';
+			}
+			self::action_button( 'scan', __( 'Run the check again', 'ai-translator-for-translatepress' ), 'button' );
+			echo '</p>';
+			if ( $sum ) {
+				/* translators: %s: number of rows */
+				echo '<p class="aitp-muted">' . esc_html( sprintf( __( 'First up to %s are fixed as a trial; if that goes well, the rest follow. It stops by itself when more than 5%% of what it fixed is still wrong. A backup is made first; translations a person changed or accepted are not touched; you can undo it.', 'ai-translator-for-translatepress' ), number_format_i18n( AITP_Fixall::TRIAL ) ) ) . '</p>';
+			}
+		} else {
+			echo '<p>' . esc_html__( 'Translations left by the translation plugin used before may contain mistakes. A check only looks and changes nothing; it costs nothing.', 'ai-translator-for-translatepress' ) . '</p>';
+			echo '<p>';
+			self::action_button( 'scan', __( 'Check them', 'ai-translator-for-translatepress' ), 'button button-primary' );
+			echo '</p>';
+		}
+		$body = (string) ob_get_clean();
+		echo '<div class="aitp-card aitp-fix" id="aitp-fix" data-live="' . esc_attr( $live ) . '" data-say="' . esc_attr( $say ) . '"><h2>' . esc_html__( 'Fix old translations', 'ai-translator-for-translatepress' ) . '</h2>' . $body . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above.
+	}
+
+	/**
+	 * Why a repair stopped, in plain words.
+	 *
+	 * @param string $r Reason of the auto repair.
+	 * @return string
+	 */
+	private static function fix_reason( $r ) {
+		if ( $r === 'too_many_failures' ) {
+			return __( 'more than 5% of what it fixed was still wrong, so it stopped to be safe.', 'ai-translator-for-translatepress' );
+		}
+		if ( $r === 'english_saved' ) {
+			return __( 'a translation came back in English, so it stopped to be safe.', 'ai-translator-for-translatepress' );
+		}
+		if ( in_array( $r, array( 'many_left', 'visit_failed', 'visit_signature', 'visit_check', 'no_pages', 'no_page' ), true ) ) {
+			return __( 'the site could not open its own pages to translate them again.', 'ai-translator-for-translatepress' );
+		}
+		if ( in_array( $r, array( 'provider_breaker', 'provider_paused', 'language_paused' ), true ) || strpos( $r, 'provider_' ) === 0 ) {
+			return __( 'the AI service returned errors.', 'ai-translator-for-translatepress' );
+		}
+		if ( in_array( $r, array( 'engine_not_selected', 'automatic_off', 'not_configured', 'disabled' ), true ) ) {
+			return __( 'automatic translation is off, or the AI service is not set up.', 'ai-translator-for-translatepress' );
+		}
+		return AITP_Admin_Audit::autofix_reason( $r );
+	}
+
+	/** The sitemap card: only with Yoast SEO and the SEO Pack of TranslatePress; one switch. */
+	private static function render_sitemap_card() {
+		if ( AITP_Sitemap::standalone_active() ) {
+			return;
+		}
+		$m = AITP_Sitemap::missing();
+		if ( array_intersect( array( 'yoast', 'seopack', 'translatepress' ), $m ) ) {
+			return;
+		}
+		echo '<div class="aitp-card aitp-sitemap-card"><h2>' . esc_html__( 'Sitemap', 'ai-translator-for-translatepress' ) . '</h2>';
+		if ( AITP_Sitemap::owner() ) {
+			$on = AITP_Sitemap::store()->active();
+			echo '<p><span class="aitp-tag aitp-tag-' . ( $on ? 'ok' : 'warn' ) . '">' . esc_html( $on ? __( 'On', 'ai-translator-for-translatepress' ) : __( 'Off', 'ai-translator-for-translatepress' ) ) . '</span> ' . esc_html( $on ? __( 'In the sitemap, pages in other languages carry the date their translation was last updated.', 'ai-translator-for-translatepress' ) : __( 'In the sitemap, pages in other languages keep the dates Yoast SEO gives them, so Google and others may notice new translations later.', 'ai-translator-for-translatepress' ) ) . '</p><p>';
+			self::action_button( $on ? 'sitemap_off' : 'sitemap_on', $on ? __( 'Switch off', 'ai-translator-for-translatepress' ) : __( 'Switch on', 'ai-translator-for-translatepress' ), $on ? 'button' : 'button button-primary' );
+		} else {
+			echo '<p>' . esc_html__( 'The sitemap needs a look first.', 'ai-translator-for-translatepress' ) . '</p><p>';
+		}
+		echo ' <a href="' . esc_url( AITP_Admin::url( 'sitemap' ) ) . '">' . esc_html__( 'Details', 'ai-translator-for-translatepress' ) . '</a></p></div>';
+	}
+
+	/** @return int Machine translations a check looks at (for its progress bar). */
+	private static function scan_total() {
+		global $wpdb;
+		$n  = 0;
+		$gt = ! empty( AITP_Audit::settings()['gettext'] );
+		foreach ( AITP_Audit::tables() as $t ) {
+			if ( $t['kind'] === 'gettext' && ! $gt ) {
+				continue;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$n += (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . $t['table'] . ' WHERE status = 1' );
+		}
+		return $n;
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -869,6 +1095,63 @@ final class AITP_Admin_Home {
 				/* translators: 1: pages, 2: pages in other languages */
 				self::set_flash( 'success', $r['done'] ? sprintf( __( 'Counted: %1$s pages, %2$s pages in other languages.', 'ai-translator-for-translatepress' ), number_format_i18n( $r['pages'] ), number_format_i18n( $r['rows'] ) ) : __( 'Counting goes on in the background; the figure shows when it is done.', 'ai-translator-for-translatepress' ) );
 				break;
+			case 'scan':
+				if ( in_array( AITP_Fixall::stage(), array( 'trial', 'rest' ), true ) ) {
+					self::set_flash( 'error', __( 'A repair is running; pause it first.', 'ai-translator-for-translatepress' ) );
+					break;
+				}
+				if ( in_array( AITP_Fixall::stage(), array( 'done', 'stopped', 'undone' ), true ) ) {
+					delete_option( AITP_Fixall::OPTION ); // A new check starts a new round; older repairs stay in the pro tools.
+				}
+				$s = AITP_Audit::start_scan();
+				set_transient( 'aitp_scan_total_' . (int) $s['scan'], self::scan_total(), DAY_IN_SECONDS );
+				AITP_Audit::step( 10 );
+				break;
+			case 'fixall':
+				$why = AITP_Fixall::start();
+				if ( $why === '' ) {
+					self::set_flash( 'success', __( 'Started: first a few are fixed as a trial.', 'ai-translator-for-translatepress' ) );
+				} else {
+					/* translators: %s: reason */
+					self::set_flash( 'error', sprintf( __( 'Not started: %s', 'ai-translator-for-translatepress' ), $why === 'nothing' ? __( 'nothing to fix.', 'ai-translator-for-translatepress' ) : self::fix_reason( $why ) ) );
+				}
+				break;
+			case 'fix_pause':
+				AITP_Autofix::stop( 'manual' );
+				self::set_flash( 'success', __( 'Paused. What was fixed stays fixed.', 'ai-translator-for-translatepress' ) );
+				break;
+			case 'fix_resume':
+				$why = AITP_Autofix::start();
+				/* translators: %s: reason */
+				self::set_flash( $why === '' ? 'success' : 'error', $why === '' ? __( 'Fixing again.', 'ai-translator-for-translatepress' ) : sprintf( __( 'Not started: %s', 'ai-translator-for-translatepress' ), self::fix_reason( $why ) ) );
+				break;
+			case 'fix_undo':
+				$r = AITP_Fixall::undo();
+				if ( $r === null ) {
+					break;
+				}
+				if ( ! empty( $r['busy'] ) ) {
+					self::set_flash( 'error', __( 'Another repair or undo is running; try again in a minute.', 'ai-translator-for-translatepress' ) );
+				} elseif ( $r['left'] ) {
+					/* translators: %s: number of translations */
+					self::set_flash( 'warning', sprintf( __( 'Partly undone (%s translations put back so far). Press "Undo this repair" again for the rest.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $r['restored'] ) ) );
+				} else {
+					/* translators: %s: number of translations */
+					self::set_flash( 'success', sprintf( __( 'Undone: %s translations are back as they were before the repair.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $r['restored'] ) ) );
+				}
+				break;
+			case 'fix_list':
+				AITP_Fixall::send_list();
+				break;
+			case 'sitemap_on':
+			case 'sitemap_off':
+				$r = AITP_Sitemap::set_mode( $do === 'sitemap_on' );
+				if ( is_wp_error( $r ) ) {
+					self::set_flash( 'error', $r->get_error_message() );
+				} else {
+					self::set_flash( 'success', $do === 'sitemap_on' ? __( 'Sitemap dates follow the translations now.', 'ai-translator-for-translatepress' ) : __( 'Sitemap dates are as Yoast SEO gives them again.', 'ai-translator-for-translatepress' ) );
+				}
+				break;
 			case 'switch_back':
 				self::switch_back();
 				break;
@@ -965,6 +1248,17 @@ final class AITP_Admin_Home {
 		check_ajax_referer( self::ACTION );
 		AITP_Admin::owner_language();
 		$do = isset( $_POST['do'] ) ? sanitize_key( wp_unslash( $_POST['do'] ) ) : '';
+		if ( $do === 'fix_step' ) {
+			// Move the check or the repair on while the page is open, then redraw the card.
+			if ( AITP_Audit::state()['status'] === 'running' ) {
+				AITP_Audit::step( 15 );
+			} elseif ( in_array( AITP_Fixall::stage(), array( 'trial', 'rest' ), true ) ) {
+				AITP_Autofix::step( 15 );
+			}
+			ob_start();
+			self::render_fix_card();
+			wp_send_json_success( array( 'html' => (string) ob_get_clean() ) );
+		}
 		if ( $do === 'save' ) {
 			$errors = self::save_service( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in save_service() and AITP_Settings::sanitize().
 			if ( $errors ) {

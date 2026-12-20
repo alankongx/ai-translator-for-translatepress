@@ -103,3 +103,5 @@
 	.aitp-home .aitp-step.is-current .button-primary { width: 100%; text-align: center; }
 	.aitp-home .aitp-inline-form { display: block; margin-right: 0; }
 }
+.aitp-home .aitp-fix progress { width: 100%; max-width: 480px; height: 14px; }
+.aitp-home .aitp-fix .aitp-fix-urls { max-width: 100%; }

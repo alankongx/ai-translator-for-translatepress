@@ -70,6 +70,7 @@ foreach ( array(
 	'wp/class-aitp-connection-test.php',
 	'wp/class-aitp-selfcheck.php',
 	'wp/class-aitp-switch.php',
+	'wp/class-aitp-fixall.php',
 	'wp/class-aitp-cache-purge.php',
 	'wp/class-aitp-audit.php',
 	'wp/class-aitp-autofix.php',

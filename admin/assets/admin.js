@@ -128,23 +128,87 @@
 // Home page: buttons say "Working…" and cannot be pressed twice; forms with data-confirm ask first.
 ( function () {
 	'use strict';
-	document.querySelectorAll( '.aitp-home form.aitp-inline-form' ).forEach( function ( f ) {
-		f.addEventListener( 'submit', function ( e ) {
-			var msg = f.getAttribute( 'data-confirm' );
-			if ( msg && ! window.confirm( msg ) ) {
-				e.preventDefault();
-				return;
-			}
-			var b = f.querySelector( 'button[type=submit]' );
-			if ( b ) {
-				if ( b.disabled ) {
-					e.preventDefault();
-					return;
+	// Delegated: the repair card is redrawn while it runs.
+	document.addEventListener( 'submit', function ( e ) {
+		var f = e.target;
+		if ( ! f.matches || ! f.matches( '.aitp-home form.aitp-inline-form' ) ) {
+			return;
+		}
+		var msg = f.getAttribute( 'data-confirm' );
+		if ( msg && ! window.confirm( msg ) ) {
+			e.preventDefault();
+			return;
+		}
+		var b = f.querySelector( 'button[type=submit]' );
+		if ( ! b || ( f.elements.do && f.elements.do.value === 'fix_list' ) ) {
+			return; // A download: the page stays as it is.
+		}
+		if ( b.disabled ) {
+			e.preventDefault();
+			return;
+		}
+		b.disabled = true;
+		b.textContent = b.getAttribute( 'data-busy' ) || b.textContent;
+	} );
+
+	// Repair card: move the check or the repair on while the page is open, then redraw it.
+	var cfg = window.aitpHome;
+	var say = document.getElementById( 'aitp-fix-say' );
+	function tick() {
+		var card = document.getElementById( 'aitp-fix' );
+		if ( ! cfg || ! card || card.getAttribute( 'data-live' ) !== '1' ) {
+			return;
+		}
+		var body = new FormData();
+		body.append( 'action', 'aitp_home' );
+		body.append( '_ajax_nonce', cfg.nonce );
+		body.append( 'do', 'fix_step' );
+		fetch( cfg.ajax, { method: 'POST', body: body, credentials: 'same-origin' } )
+			.then( function ( r ) {
+				return r.json();
+			} )
+			.then( function ( j ) {
+				if ( ! j || ! j.success ) {
+					throw new Error( 'bad response' );
 				}
-				b.disabled = true;
-				b.textContent = b.getAttribute( 'data-busy' ) || b.textContent;
-			}
-		} );
+				var box = document.createElement( 'div' );
+				box.innerHTML = j.data.html;
+				var next = box.firstElementChild;
+				var had = document.activeElement;
+				var key = card.contains( had ) && had.form && had.form.elements.do ? had.form.elements.do.value : '';
+				card.parentNode.replaceChild( next, card );
+				var again = key ? next.querySelector( 'input[name="do"][value="' + key + '"]' ) : null;
+				if ( again ) {
+					again.form.querySelector( 'button' ).focus();
+				}
+				if ( say && next.getAttribute( 'data-say' ) !== say.textContent ) {
+					say.textContent = next.getAttribute( 'data-say' );
+				}
+				setTimeout( tick, 1000 );
+			} )
+			.catch( function () {
+				setTimeout( tick, 15000 );
+			} );
+	}
+	setTimeout( tick, 1000 );
+
+	// "Copy these addresses" (for a CDN cache).
+	document.addEventListener( 'click', function ( e ) {
+		var b = e.target.closest ? e.target.closest( '.aitp-copy' ) : null;
+		var t = b ? b.closest( '.aitp-card' ).querySelector( 'textarea' ) : null;
+		if ( ! t ) {
+			return;
+		}
+		var done = function () {
+			b.textContent = b.getAttribute( 'data-done' );
+		};
+		if ( navigator.clipboard && window.isSecureContext ) {
+			navigator.clipboard.writeText( t.value ).then( done );
+		} else {
+			t.select();
+			document.execCommand( 'copy' );
+			done();
+		}
 	} );
 } )();
 

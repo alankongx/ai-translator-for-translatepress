@@ -221,3 +221,20 @@ test( 'dollars and durations in plain form', function () {
 	eq( array( 3, 'hours' ), AITP_Home_Logic::duration( 2.2 ) );
 	eq( array( 2, 'days' ), AITP_Home_Logic::duration( 40 ) );
 } );
+
+test( 'CDN in front of the site, from response headers', function () {
+	eq( 'Cloudflare', AITP_Home_Logic::cdn_name( array( 'Server' => 'cloudflare', 'CF-RAY' => '8a1-LAX' ) ) );
+	eq( 'Amazon CloudFront', AITP_Home_Logic::cdn_name( array( 'Via' => '1.1 abc.cloudfront.net (CloudFront)' ) ) );
+	eq( 'Fastly', AITP_Home_Logic::cdn_name( array( 'x-served-by' => 'cache-lax123-LAX' ) ) );
+	eq( 'QUIC.cloud', AITP_Home_Logic::cdn_name( array( 'x-qc-pop' => array( 'NA-US-LAX-12' ) ) ) );
+	eq( 'Tencent EdgeOne', AITP_Home_Logic::cdn_name( array( 'EO-Cache-Status' => 'HIT' ) ) );
+	eq( '', AITP_Home_Logic::cdn_name( array( 'Server' => 'nginx', 'X-Powered-By' => 'PHP/8.2', 'x-served-by' => 'web-1' ) ), 'a plain server is no CDN' );
+} );
+
+test( 'spreadsheet cells are never formulas', function () {
+	eq( "'=HYPERLINK(1)", AITP_Home_Logic::csv_cell( '=HYPERLINK(1)' ) );
+	eq( "'+1", AITP_Home_Logic::csv_cell( '+1' ) );
+	eq( "'@x", AITP_Home_Logic::csv_cell( '@x' ) );
+	eq( 'Bonjour', AITP_Home_Logic::csv_cell( 'Bonjour' ) );
+	eq( '', AITP_Home_Logic::csv_cell( '' ) );
+} );

@@ -3691,3 +3691,177 @@ msgstr "美元 / 每百万 token"
 
 msgid "One model per line: model = input / output (thinking is billed as output). Used for the costs on the home page; the provider's price page is authoritative."
 msgstr "每行一个模型：模型 = 输入价 / 输出价（思考按输出计费）。首页的花费按这里算；以服务商的价格页为准。"
+
+msgid "Checking: %1$s of %2$s translations looked at."
+msgstr "正在检查：已看了 %1$s / %2$s 段译文。"
+
+msgid "Checking: %s translations looked at."
+msgstr "正在检查：已看了 %s 段译文。"
+
+msgid "You can close this page; the check goes on in the background."
+msgstr "可以关掉这个页面，检查会在后台接着做。"
+
+msgid "Fixed %1$s of %2$s."
+msgstr "已修好 %1$s / %2$s 段。"
+
+msgid "First %s are fixed as a trial…"
+msgstr "先修 %s 段试一下……"
+
+msgid "The trial of %s went well; fixing the rest."
+msgstr "先修了 %s 段试，没问题，正在接着修。"
+
+msgid "You can close this page; fixing goes on in the background."
+msgstr "可以关掉这个页面，修复会在后台接着做。"
+
+msgid "Fixed %s translations."
+msgstr "修好了 %s 段译文。"
+
+msgid "Paused after fixing %1$s of %2$s."
+msgstr "已暂停：修好了 %1$s / %2$s 段。"
+
+msgid "Stopped after fixing %1$s: %2$s"
+msgstr "修好 %1$s 段后停下了：%2$s"
+
+msgid "%s the AI could not get right either; they are left for a person."
+msgstr "有 %s 段 AI 也没翻好，留给人工处理。"
+
+msgid "Download the list"
+msgstr "下载清单"
+
+msgid "This site is behind %s, which may still show the old pages. Clear its cache for these addresses there:"
+msgstr "这个网站前面有 %s，它可能还在显示旧页面。请到那里清掉这些网址的缓存："
+
+msgid "Addresses of the pages that changed"
+msgstr "改动过的页面网址"
+
+msgid "Copied."
+msgstr "已复制。"
+
+msgid "Copy these addresses"
+msgstr "复制这些网址"
+
+msgid "Go on fixing"
+msgstr "接着修"
+
+msgid "Undo this repair"
+msgstr "撤销这次修复"
+
+msgid "Put every translation this repair changed back as it was?"
+msgstr "把这次修复改过的译文全部恢复成原来的样子？"
+
+msgid "The last repair was undone."
+msgstr "上一次修复已撤销。"
+
+msgid "%1$s %2$s"
+msgstr "%1$s %2$s 段"
+
+msgid "%1$s translations are wrong for sure (%2$s); fixing them costs %3$s."
+msgstr "确定翻错的有 %1$s 段（%2$s），修好费用%3$s。"
+
+msgid "%1$s translations are wrong for sure (%2$s)."
+msgstr "确定翻错的有 %1$s 段（%2$s）。"
+
+msgid "No translation was found that is wrong for sure."
+msgstr "没发现确定翻错的译文。"
+
+msgid "Another %s the check is not sure about; someone who knows the language should look at them."
+msgstr "另有 %s 段检查也拿不准，最好请懂这门语言的人看看。"
+
+msgid "Fix them all"
+msgstr "全部修好"
+
+msgid "First %s are fixed as a trial; if that goes well, the rest follow. It stops by itself when more than 5%% of what it fixed is still wrong. A backup is made first; translations a person changed or accepted are not touched; you can undo it."
+msgstr "会先修 %s 段试一下，没问题再接着修完。修过的里面仍然不对的超过 5%%，会自己停下。修之前先备份；人工改过或确认过的译文不会动；随时能撤销。"
+
+msgid "Translations left by the translation plugin used before may contain mistakes. A check only looks and changes nothing; it costs nothing."
+msgstr "以前的翻译插件留下的译文里，可能有翻错的。检查一下：只看不改，不花钱。"
+
+msgid "Check them"
+msgstr "检查一下"
+
+msgid "Fix old translations"
+msgstr "修旧译文"
+
+msgid "more than 5% of what it fixed was still wrong, so it stopped to be safe."
+msgstr "修过的里面仍然不对的超过 5%，为了安全先停下了。"
+
+msgid "a translation came back in English, so it stopped to be safe."
+msgstr "有译文翻回来还是英文，为了安全先停下了。"
+
+msgid "the site could not open its own pages to translate them again."
+msgstr "网站打不开自己的页面，没法重新翻译。"
+
+msgid "the AI service returned errors."
+msgstr "AI 服务出错了。"
+
+msgid "automatic translation is off, or the AI service is not set up."
+msgstr "自动翻译没开，或者 AI 服务没设置好。"
+
+msgid "In the sitemap, pages in other languages carry the date their translation was last updated."
+msgstr "站点地图里，外语页面的日期跟着译文更新。"
+
+msgid "In the sitemap, pages in other languages keep the dates Yoast SEO gives them, so Google and others may notice new translations later."
+msgstr "站点地图里，外语页面用的是 Yoast SEO 给的日期，Google 等可能会晚一点才发现新译文。"
+
+msgid "Switch off"
+msgstr "关掉"
+
+msgid "Switch on"
+msgstr "打开"
+
+msgid "The sitemap needs a look first."
+msgstr "站点地图需要先处理一下。"
+
+msgid "A repair is running; pause it first."
+msgstr "正在修复，请先暂停。"
+
+msgid "Started: first %s are fixed as a trial."
+msgstr "开始了：先修 %s 段试一下。"
+
+msgid "Not started: %s"
+msgstr "没有开始：%s"
+
+msgid "nothing to fix."
+msgstr "没有要修的。"
+
+msgid "Paused. What was fixed stays fixed."
+msgstr "已暂停。修好的不会变回去。"
+
+msgid "Fixing again."
+msgstr "接着修了。"
+
+msgid "Another repair or undo is running; try again in a minute."
+msgstr "有别的修复或撤销正在进行，请过一分钟再试。"
+
+msgid "Partly undone (%s translations put back so far). Press \"Undo this repair\" again for the rest."
+msgstr "撤销了一部分（已恢复 %s 段）。请再点一次「撤销这次修复」撤销剩下的。"
+
+msgid "Undone: %s translations are back as they were before the repair."
+msgstr "已撤销：%s 段译文恢复成了修复前的样子。"
+
+msgid "Sitemap dates follow the translations now."
+msgstr "站点地图里的日期现在跟着译文更新。"
+
+msgid "Sitemap dates are as Yoast SEO gives them again."
+msgstr "站点地图里的日期恢复成 Yoast SEO 给的。"
+
+msgid "less than US$ 0.01"
+msgstr "不到 0.01 美元"
+
+msgid "up to about US$ %s"
+msgstr "最多约 %s 美元"
+
+msgid "First a few are fixed as a trial…"
+msgstr "先修一小部分试一下……"
+
+msgid "The trial went well; fixing the rest."
+msgstr "试修没问题，正在接着修。"
+
+msgid "First up to %s are fixed as a trial; if that goes well, the rest follow. It stops by itself when more than 5%% of what it fixed is still wrong. A backup is made first; translations a person changed or accepted are not touched; you can undo it."
+msgstr "会先修最多 %s 段试一下，没问题再接着修完。修过的里面仍然不对的超过 5%%，会自己停下。修之前先备份；人工改过或确认过的译文不会动；随时能撤销。"
+
+msgid "Started: first a few are fixed as a trial."
+msgstr "开始了：先修一小部分试一下。"
+
+msgid "The update could not be put into the plugin's folder. Nothing was changed; download the zip from GitHub and upload it under Plugins → Add New."
+msgstr "更新没能放进插件原来的文件夹，什么都没改。请到 GitHub 下载安装包，在「插件 → 安装插件 → 上传插件」里上传。"
