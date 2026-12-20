@@ -1707,7 +1707,7 @@ const S = {
 		const get = async ( path ) => { const r = await fetchRetry( SITE + '/' + path, { headers: { 'user-agent': 'aitp-e2e' } } ); return { status: r.status, body: await r.text() }; };
 		const urls = ( xml ) => Object.fromEntries( [ ...xml.matchAll( /<url>([\s\S]*?)<\/url>/g ) ].map( ( m ) => [ ( m[ 1 ].match( /<loc>([^<]+)<\/loc>/ ) || [] )[ 1 ], ( m[ 1 ].match( /<lastmod>([^<]+)<\/lastmod>/ ) || [] )[ 1 ] ] ) );
 		const changed = ( x, y ) => { const A = urls( x ), B = urls( y ); return Object.keys( A ).filter( ( k ) => A[ k ] !== B[ k ] ); };
-		const tables = () => ev( 'global $wpdb; echo wp_json_encode(array("tables" => $wpdb->get_col("SHOW TABLES LIKE \'%amss%\'"), "schema" => (string) get_option("amss_schema", ""), "hooked" => has_filter("trp_xml_sitemap_output_for_url"), "fn" => function_exists("amss_record_verified_changes"), "fn_file" => function_exists("amss_record_verified_changes") ? basename((new ReflectionFunction("amss_record_verified_changes"))->getFileName()) : "", "state" => AITP_Sitemap::state()));' );
+		const tables = () => ev( 'global $wpdb; echo wp_json_encode(array("tables" => $wpdb->get_col("SHOW TABLES LIKE \'%amss%\'"), "schema" => (string) get_option("amss_schema", ""), "hooked" => (bool) array_filter(isset($GLOBALS["wp_filter"]["trp_xml_sitemap_output_for_url"]) ? array_merge(...array_values($GLOBALS["wp_filter"]["trp_xml_sitemap_output_for_url"]->callbacks)) : array(), function ($c) { return is_array($c["function"]) && $c["function"][0] instanceof AITP_Sitemap_Bridge; }), "fn" => function_exists("amss_record_verified_changes"), "fn_file" => function_exists("amss_record_verified_changes") ? basename((new ReflectionFunction("amss_record_verified_changes"))->getFileName()) : "", "state" => AITP_Sitemap::state()));' );
 		const wipe = () => wp( 'eval', 'global $wpdb; foreach (array("maps","routes","events","events_bak1") as $t) $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}amss_$t"); foreach (array("amss_schema","aitp_sitemap","aitp_sitemap_sources","aitp_sitemap_scan") as $o) delete_option($o); $wpdb->query("DELETE FROM {$wpdb->prefix}aitp_tasks WHERE job = \'sitemap\'"); delete_transient("aitp_sm_err"); delete_transient("aitp_sm_sweep"); echo 1;' );
 		const cookie = () => ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
 		const tab = async () => { const r = await fetchRetry( SITE + '/wp-admin/options-general.php?page=aitp&tab=sitemap', { headers: { cookie: cookie() } } ); return { status: r.status, html: await r.text() }; };
@@ -1747,6 +1747,18 @@ const S = {
 		const refIndex = ( await get( 'sitemap_index.xml' ) ).body;
 		const tOff = tables();
 		const nTranslated = Object.keys( urls( refPage ) ).filter( ( u ) => /\/(fr|es|ja|ar|de|pt)\//.test( u ) ).length;
+
+		// 1b. Yoast SEO on but TranslatePress SEO Pack off: switched on, it still creates and hooks nothing.
+		wp( 'eval', 'delete_option("aitp_e2e_seopack"); AITP_Sitemap::save_settings(array("off" => false)); echo 1;' );
+		const stP = sm( 'status' );
+		const tP = tables();
+		const tabP = await tab();
+		wp( 'eval', 'update_option("aitp_e2e_seopack", 1); AITP_Sitemap::save_settings(array("off" => true)); echo 1;' );
+		record( 'sitemap: without SEO Pack nothing is created or hooked', { state: stP.state, missing: stP.missing, ...tP, tab: tabP.status }, {
+			state_missing_seo_pack_only: stP.state === 'missing' && stP.missing.length === 1 && stP.missing[ 0 ] === 'seopack',
+			no_tables_no_hook: tP.tables.length === 0 && tP.schema === '' && tP.hooked === false,
+			tab_names_seo_pack: tabP.status === 200 && tabP.html.includes( 'aitp-sm-off' ) && /<strong>[^<]*SEO Pack/.test( tabP.html ) && clean( tabP.html ),
+		} );
 
 		// 2. Switched on on a site that never had the stand-alone plugin: tables are created, observe mode.
 		wp( 'eval', 'AITP_Sitemap::save_settings(array("off" => false)); echo 1;' );
@@ -1989,17 +2001,19 @@ const S = {
 			const t7 = tables();
 			const set7 = ev( 'echo wp_json_encode(AITP_Sitemap::settings());' );
 			const tabT = await tab();
+			const amss7 = tryWp( 'amss', 'status' ); // The old command, while the stand-alone plugin's files are still there.
 			const act = tryWp( 'plugin', 'activate', 'alan-multilingual-sitemap-sync' ); // Its files are still there: turning it on again must not fail.
 			const t7b = tables();
 			wp( 'plugin', 'deactivate', 'alan-multilingual-sitemap-sync' );
 			dc( 'exec', '-T', 'wordpress', 'rm', '-rf', P );
 			const t7c = tables();
 			const oldUrl = await fetchRetry( SITE + '/wp-admin/tools.php?page=alan-ml-sync', { redirect: 'manual', headers: { cookie: cookie() } } );
-			record( 'sitemap: the stand-alone plugin\'s data is taken over as it is', { status: { state: st7.state, mode: st7.mode, verified: st7.verified }, origin: set7.origin, fn_while_files_there: t7.fn, reactivate: act.ok, fn_after_delete: t7c.fn_file, old_url: [ oldUrl.status, oldUrl.headers.get( 'location' ) ] }, {
+			record( 'sitemap: the stand-alone plugin\'s data is taken over as it is', { status: { state: st7.state, mode: st7.mode, verified: st7.verified }, origin: set7.origin, fn_while_files_there: t7.fn, old_command: amss7.ok ? 'ok' : amss7.err, reactivate: act.ok, fn_after_delete: t7c.fn_file, old_url: [ oldUrl.status, oldUrl.headers.get( 'location' ) ] }, {
 				ready_in_the_same_mode: st7.state === 'ready' && st7.mode === 'sync' && st7.verified === 1,
 				same_bytes_as_before: tPage === sPage && tIndex === sIndex,
 				take_over_noted: set7.origin === 'standalone' && set7.taken > 0 && tabT.html.includes( 'notice-success' ) && clean( tabT.html ),
 				old_function_left_alone_while_files_exist: t7.fn === false,
+				old_command_works_while_files_exist: amss7.ok === true,
 				stand_alone_can_be_turned_on_again: act.ok === true && t7b.state === 'standalone',
 				old_function_served_after_delete: t7c.fn === true && t7c.fn_file === 'aitp-sitemap-compat.php',
 				old_address_leads_to_the_tab: oldUrl.status === 302 && /page=aitp&tab=sitemap/.test( oldUrl.headers.get( 'location' ) || '' ),

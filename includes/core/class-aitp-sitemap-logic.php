@@ -245,6 +245,124 @@ final class AITP_Sitemap_Logic {
 	}
 
 	/**
+	 * Reads a group the way read() does, without building a DOM, when it has the plain shape
+	 * the SEO Pack and Yoast SEO write: each <url> holds <loc>, maybe <lastmod>, any number of
+	 * <image:image><image:loc>…</image:loc></image:image>, then <xhtml:link .../> elements,
+	 * in that order; values have no white space inside and character references only for
+	 * & < > " '. A large sitemap file passes about a thousand groups here, so the common case
+	 * is kept cheap: one match per <url>, and the links, which the SEO Pack repeats unchanged
+	 * in every <url> of a group, are taken apart once. Anything else (another element or
+	 * order, a numeric reference, an attribute twice, bytes XML does not allow) gives null,
+	 * and read() decides.
+	 *
+	 * @param string $xml The group.
+	 * @return array|null As read(), with a 4th value: the same number for <url> elements
+	 *                    whose links are written the same.
+	 */
+	private static function scan( $xml ) {
+		static $re = null;
+		if ( $re === null ) {
+			$s      = '[ \t\r\n]';
+			$ref    = '&(?:amp|lt|gt|quot|apos);';
+			$text   = '(?:[^<>&\x00-\x20]|' . $ref . ')++';
+			$single = "(?:[^<>&'\\x00-\\x20]|$ref)*+";
+			$double = '(?:[^<>&"\x00-\x20]|' . $ref . ')*+';
+			$attr   = $s . '++[a-z]++' . $s . '*+=' . $s . "*+(?:'" . $single . "'|\"" . $double . '")';
+			$link   = '<xhtml:link(?:' . $attr . ')*+' . $s . '*+/>';
+			$image  = '<image:image>' . $s . '*+<image:loc>' . $s . '*+' . $text . $s . '*+</image:loc>' . $s . '*+</image:image>';
+			$re     = array(
+				// Groups: 1 loc, 2 lastmod, 3 the links.
+				'url'  => '~\G' . $s . '*+<url>' . $s . '*+<loc>' . $s . '*+(' . $text . ')' . $s . '*+</loc>' . $s
+					. '*+(?:<lastmod>' . $s . '*+(' . $text . ')' . $s . '*+</lastmod>' . $s . '*+)?(?:' . $image . $s . '*+)*+((?:' . $link . $s . '*+)*+)</url>~',
+				'link' => '~<xhtml:link((?:' . $attr . ')*+)~',
+				'attr' => '~' . $s . '++([a-z]++)' . $s . '*+=' . $s . "*+(?:'(" . $single . ")'|\"(" . $double . ')")~',
+			);
+		}
+		if ( ! preg_match( '//u', $xml ) || strpos( $xml, "\xEF\xBF\xBE" ) !== false || strpos( $xml, "\xEF\xBF\xBF" ) !== false
+			|| ! preg_match_all( $re['url'], $xml, $urls, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL ) ) {
+			return null;
+		}
+		$decode = static function ( $value ) {
+			return strpos( $value, '&' ) === false ? $value : html_entity_decode( $value, ENT_QUOTES | ENT_XML1, 'UTF-8' );
+		};
+		$blocks = array();
+		$parsed = array(); // Links as written => [[hreflang, href] of the rel="alternate" ones, number].
+		$length = 0;
+		foreach ( $urls as $u ) {
+			$length += strlen( $u[0] );
+			if ( ! isset( $parsed[ $u[3] ] ) ) {
+				$links = array();
+				preg_match_all( $re['link'], $u[3], $found );
+				foreach ( $found[1] as $raw ) {
+					preg_match_all( $re['attr'], $raw, $pairs, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL );
+					$attrs = array();
+					foreach ( $pairs as $p ) {
+						if ( isset( $attrs[ $p[1] ] ) ) {
+							return null;
+						}
+						$attrs[ $p[1] ] = $decode( isset( $p[2] ) ? $p[2] : $p[3] );
+					}
+					if ( isset( $attrs['rel'] ) && $attrs['rel'] === 'alternate' ) {
+						$links[] = array( isset( $attrs['hreflang'] ) ? $attrs['hreflang'] : '', isset( $attrs['href'] ) ? $attrs['href'] : '' );
+					}
+				}
+				$parsed[ $u[3] ] = array( $links, count( $parsed ) );
+			}
+			list( $links, $set ) = $parsed[ $u[3] ];
+			$blocks[] = array( $decode( $u[1] ), isset( $u[2] ) ? $decode( $u[2] ) : null, $links, $set );
+		}
+		// Only white space may follow the last <url>.
+		return $length === strlen( $xml ) || strspn( $xml, " \t\r\n", $length ) === strlen( $xml ) - $length ? $blocks : null;
+	}
+
+	/**
+	 * Reads a group with the DOM.
+	 *
+	 * @param string $xml The group.
+	 * @return array|null One entry per <url>: [text of <loc> or null, text of <lastmod> or
+	 *                    null, list of [hreflang, href] of its rel="alternate" links, null]; null
+	 *                    when it is not well-formed XML, holds anything but <url> elements,
+	 *                    or a <url> has two <loc> or two <lastmod>.
+	 */
+	private static function read( $xml ) {
+		$doc  = new DOMDocument();
+		$wrap = '<root xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">';
+		$prev = libxml_use_internal_errors( true );
+		try {
+			$valid = $doc->loadXML( $wrap . $xml . '</root>', LIBXML_NONET | LIBXML_COMPACT );
+		} finally {
+			libxml_clear_errors();
+			libxml_use_internal_errors( $prev );
+		}
+		if ( ! $valid ) {
+			return null;
+		}
+		$blocks = array();
+		foreach ( $doc->documentElement->childNodes as $node ) {
+			if ( $node->nodeType === XML_TEXT_NODE && trim( $node->textContent ) === '' ) {
+				continue;
+			}
+			if ( $node->nodeName !== 'url' ) {
+				return null;
+			}
+			$block = array( null, null, array(), null );
+			foreach ( $node->childNodes as $child ) {
+				if ( $child->nodeName === 'loc' || $child->nodeName === 'lastmod' ) {
+					$k = $child->nodeName === 'loc' ? 0 : 1;
+					if ( $block[ $k ] !== null ) {
+						return null;
+					}
+					$block[ $k ] = $child->textContent;
+				} elseif ( $child->nodeName === 'xhtml:link' && $child->getAttribute( 'rel' ) === 'alternate' ) {
+					$block[2][] = array( $child->getAttribute( 'hreflang' ), $child->getAttribute( 'href' ) );
+				}
+			}
+			$blocks[] = $block;
+		}
+		return $blocks;
+	}
+
+	/**
 	 * One group of <url> elements (the original first, then its translations).
 	 *
 	 * @param mixed $xml      The group as the SEO Pack wrote it.
@@ -256,9 +374,7 @@ final class AITP_Sitemap_Logic {
 	public static function fragment( $xml, $settings, $events, $now ) {
 		$unchanged = array( $xml, array() );
 		if ( ! is_string( $xml ) || ! is_array( $settings ) || ! class_exists( 'DOMDocument' )
-			|| strlen( $xml ) > self::MAX_FRAGMENT || strpos( $xml, '<xhtml:link' ) === false
-			|| strpos( $xml, '<!DOCTYPE' ) !== false || strpos( $xml, '<!ENTITY' ) !== false
-			|| strpos( $xml, '<!--' ) !== false || strpos( $xml, '<?' ) !== false ) {
+			|| strlen( $xml ) > self::MAX_FRAGMENT || strpos( $xml, '<xhtml:link' ) === false ) {
 			return $unchanged;
 		}
 		$langs = self::locales( $settings );
@@ -266,61 +382,72 @@ final class AITP_Sitemap_Logic {
 			return $unchanged;
 		}
 		list( $default, $labels ) = $langs;
-		$doc                      = new DOMDocument();
-		$wrap                     = '<root xmlns:xhtml="http://www.w3.org/1999/xhtml" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1" xmlns:video="http://www.google.com/schemas/sitemap-video/1.1" xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">';
-		$prev                     = libxml_use_internal_errors( true );
-		try {
-			$valid = $doc->loadXML( $wrap . $xml . '</root>', LIBXML_NONET | LIBXML_COMPACT );
-		} finally {
-			libxml_clear_errors();
-			libxml_use_internal_errors( $prev );
-		}
-		if ( ! $valid ) {
-			return $unchanged;
+		// The plain shape the SEO Pack writes is read with patterns (they let no "<!" or "<?"
+		// through); anything else by the DOM, never with a document type, entity, comment or
+		// processing instruction.
+		$blocks = self::scan( $xml );
+		if ( $blocks === null ) {
+			if ( strpos( $xml, '<!DOCTYPE' ) !== false || strpos( $xml, '<!ENTITY' ) !== false
+				|| strpos( $xml, '<!--' ) !== false || strpos( $xml, '<?' ) !== false ) {
+				return $unchanged;
+			}
+			$blocks = self::read( $xml );
+			if ( $blocks === null ) {
+				return $unchanged;
+			}
 		}
 		$items = array();
 		$refs  = array();
-		$seen  = array();
-		foreach ( $doc->documentElement->childNodes as $block ) {
-			if ( $block->nodeType === XML_TEXT_NODE && trim( $block->textContent ) === '' ) {
-				continue;
+		$seen  = array(); // Address as written => normalised (the same few repeat in a group).
+		$names = array(); // hreflang as written => language.
+		$dates = array(); // Date as written => Unix time.
+		$sets  = array(); // Links already counted (the SEO Pack repeats them in every <url>).
+		foreach ( $blocks as $block ) {
+			list( $text, $stamp, $links, $set ) = $block;
+			if ( $set !== null ) {
+				if ( isset( $sets[ $set ] ) ) {
+					$links = array();
+				}
+				$sets[ $set ] = true;
 			}
-			if ( $block->nodeName !== 'url' ) {
-				return $unchanged;
+			$loc = '';
+			if ( $text !== null ) {
+				$text = trim( $text );
+				if ( ! isset( $seen[ $text ] ) ) {
+					$seen[ $text ] = self::url( $text );
+				}
+				$loc = $seen[ $text ];
 			}
-			$loc  = null;
-			$base = null;
-			foreach ( $block->childNodes as $node ) {
-				if ( $node->nodeName === 'loc' ) {
-					if ( $loc !== null ) {
-						return $unchanged;
+			$base = 0;
+			if ( $stamp !== null ) {
+				$stamp = trim( $stamp );
+				if ( ! isset( $dates[ $stamp ] ) ) {
+					$dates[ $stamp ] = self::epoch( $stamp );
+				}
+				$base = $dates[ $stamp ];
+				if ( ! $base ) {
+					return $unchanged;
+				}
+			}
+			foreach ( $links as $link ) {
+				list( $hreflang, $href ) = $link;
+				if ( ! isset( $names[ $hreflang ] ) ) {
+					$names[ $hreflang ] = self::locale( $hreflang );
+				}
+				$label = $names[ $hreflang ];
+				if ( isset( $labels[ $label ] ) ) {
+					if ( ! isset( $seen[ $href ] ) ) {
+						$seen[ $href ] = self::url( $href );
 					}
-					$loc = self::url( trim( $node->textContent ) );
-				} elseif ( $node->nodeName === 'lastmod' ) {
-					if ( $base !== null ) {
-						return $unchanged;
-					}
-					$base = self::epoch( trim( $node->textContent ) );
-					if ( ! $base ) {
-						return $unchanged;
-					}
-				} elseif ( $node->nodeName === 'xhtml:link' && $node->getAttribute( 'rel' ) === 'alternate' ) {
-					$label = self::locale( $node->getAttribute( 'hreflang' ) );
-					if ( isset( $labels[ $label ] ) ) {
-						$href = $node->getAttribute( 'href' );
-						if ( ! isset( $seen[ $href ] ) ) {
-							$seen[ $href ] = self::url( $href );
-						}
-						if ( $seen[ $href ] ) {
-							$refs[ $seen[ $href ] ][ $labels[ $label ] ] = true;
-						}
+					if ( $seen[ $href ] ) {
+						$refs[ $seen[ $href ] ][ $labels[ $label ] ] = true;
 					}
 				}
 			}
 			if ( ! $loc || isset( $items[ $loc ] ) ) {
 				return $unchanged;
 			}
-			$items[ $loc ] = $base === null ? 0 : $base;
+			$items[ $loc ] = $base;
 		}
 		if ( count( $items ) < 2 ) {
 			return $unchanged;

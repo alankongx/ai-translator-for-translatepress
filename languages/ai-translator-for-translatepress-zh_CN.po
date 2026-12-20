@@ -2639,8 +2639,8 @@ msgstr "64 位 PHP（找主机商）"
 msgid "Missing"
 msgstr "缺少"
 
-msgid "Also needed: the TranslatePress add-on \"SEO Pack\" (it adds the translated addresses to the sitemap). Without it the sitemap has no translated addresses and there is nothing to date."
-msgstr "还需要 TranslatePress 的附加组件「SEO Pack」（各语言的网址是它加进站点地图的）。没有它，地图里就没有译文网址，也就没有时间可改。"
+msgid "The TranslatePress add-on \"SEO Pack\", on (TranslatePress settings, Addons; it adds the translated addresses to the sitemap)"
+msgstr "TranslatePress 的附加组件「SEO Pack」，已开启（在 TranslatePress 设置的 Addons 页；各语言的网址是它加进站点地图的）"
 
 msgid "Waiting: data from an older version of the stand-alone plugin"
 msgstr "等待处理：这是独立插件老版本留下的数据"

@@ -140,6 +140,7 @@ final class AITP_Admin_Sitemap {
 			$need = array(
 				'yoast'          => __( 'Yoast SEO, active (it writes the XML sitemap)', 'ai-translator-for-translatepress' ),
 				'translatepress' => __( 'TranslatePress, active', 'ai-translator-for-translatepress' ),
+				'seopack'        => __( 'The TranslatePress add-on "SEO Pack", on (TranslatePress settings, Addons; it adds the translated addresses to the sitemap)', 'ai-translator-for-translatepress' ),
 				'dom'            => __( 'The PHP extension "dom" (ask the host)', 'ai-translator-for-translatepress' ),
 				'php64'          => __( '64-bit PHP (ask the host)', 'ai-translator-for-translatepress' ),
 			);
@@ -148,7 +149,6 @@ final class AITP_Admin_Sitemap {
 				$gone = in_array( $k, $missing, true );
 				echo '<li>' . ( $gone ? '<strong>' : '' ) . esc_html( ( $gone ? __( 'Missing', 'ai-translator-for-translatepress' ) : __( 'OK', 'ai-translator-for-translatepress' ) ) . ' — ' . $label ) . ( $gone ? '</strong>' : '' ) . '</li>';
 			}
-			echo '<li>' . esc_html__( 'Also needed: the TranslatePress add-on "SEO Pack" (it adds the translated addresses to the sitemap). Without it the sitemap has no translated addresses and there is nothing to date.', 'ai-translator-for-translatepress' ) . '</li>';
 			echo '</ul></div>';
 			return;
 		}

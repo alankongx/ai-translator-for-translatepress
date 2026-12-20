@@ -8,8 +8,13 @@
  * The shape follows what the stand-alone sitemap plugin's own test double produced; the real
  * add-on is checked separately on a copy of a real site.
  *
- * Off unless the option aitp_e2e_seopack is set.
+ * Off unless the option aitp_e2e_seopack is set. When on, it also declares the add-on's loader
+ * function, one of the two names the plugin tells SEO Pack by (AITP_Sitemap::seo_pack()). Not its
+ * class TRP_IN_Seo_Pack: TranslatePress itself changes how it builds addresses when that exists.
  */
+if ( get_option( 'aitp_e2e_seopack' ) && ! function_exists( 'trp_in_sp_run' ) ) {
+	function trp_in_sp_run() {} // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals
+}
 add_filter(
 	'wpseo_sitemap_url',
 	function ( $original, $url ) {

@@ -104,6 +104,107 @@ test( 'sitemap: malformed or ambiguous XML is returned untouched, no routes', fu
 	}
 } );
 
+/** A group as the SEO Pack writes it (after Yoast SEO): original, two translations, an image each. */
+function sm_seo_pack_group( $q = "'" ) {
+	$urls = array( 'en' => 'https://s.test/a/', 'fr' => 'https://s.test/fr/a/', 'de-DE' => 'https://s.test/de/a/' );
+	$alt  = '';
+	foreach ( $urls as $lang => $u ) {
+		$alt .= "<xhtml:link rel={$q}alternate{$q} hreflang={$q}{$lang}{$q} href={$q}{$u}{$q} />\n";
+	}
+	$alt .= "<xhtml:link rel={$q}alternate{$q} hreflang={$q}x-default{$q} href={$q}https://s.test/a/{$q} />\n";
+	$xml  = "\t<url>\n\t\t<loc>https://s.test/a/</loc>\n\t\t<lastmod>2025-01-02T03:04:05+00:00</lastmod>\n\t\t<image:image>\n\t\t\t<image:loc>https://s.test/i.jpg</image:loc>\n\t\t</image:image>\n" . $alt . '</url>';
+	foreach ( array( 'fr', 'de-DE' ) as $lang ) {
+		$xml .= "\n<url>\n<loc>" . $urls[ $lang ] . "</loc>\n<lastmod>2025-01-02T03:04:05+00:00</lastmod>\n<image:image><image:loc>https://s.test/i.jpg</image:loc></image:image>\n" . $alt . "</url>\n";
+	}
+	return $xml . "\n";
+}
+
+/** [quick reading, DOM reading] of a group, without the quick reading's own numbers. */
+function sm_both_readings( $xml ) {
+	$out = array();
+	foreach ( array( 'scan', 'read' ) as $name ) {
+		$m = new ReflectionMethod( 'AITP_Sitemap_Logic', $name );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$m->setAccessible( true );
+		}
+		$r = $m->invoke( null, $xml );
+		$out[] = $r === null ? null : array_map(
+			function ( $b ) {
+				return array_slice( $b, 0, 3 );
+			},
+			$r
+		);
+	}
+	return $out;
+}
+
+test( 'sitemap: the quick reading gives exactly what the DOM gives, or leaves it to the DOM', function () {
+	$g  = sm_seo_pack_group();
+	$fr = 'https://s.test/fr/a/';
+	// Shapes the quick reading takes: it must agree with the DOM.
+	$quick = array(
+		'seo pack'           => $g,
+		'double quotes'      => sm_seo_pack_group( '"' ),
+		'crlf'               => str_replace( "\n", "\r\n", $g ),
+		'named references'   => str_replace( $fr, 'https://s.test/fr/a/?x=1&amp;y=&apos;2&apos;', $g ),
+		'link without rel'   => str_replace( "rel='alternate' hreflang='fr'", "hreflang='fr'", $g ),
+		'other rel'          => str_replace( "rel='alternate' hreflang='fr'", "rel='nofollow' hreflang='fr'", $g ),
+		'no lastmod'         => preg_replace( '~\s*<lastmod>[^<]*</lastmod>~', '', $g ),
+		'bare link'          => str_replace( "<xhtml:link rel='alternate' hreflang='x-default'", "<xhtml:link />\n<xhtml:link rel='alternate' hreflang='x-default'", $g ),
+		'trailing space'     => $g . "  \n\t",
+	);
+	foreach ( $quick as $name => $xml ) {
+		list( $scan, $dom ) = sm_both_readings( $xml );
+		ok( $scan !== null, $name . ': read quickly' );
+		eq( $dom, $scan, $name . ': same as the DOM' );
+	}
+	// Anything else goes to the DOM (whatever it decides, the quick reading must not decide).
+	$other = array(
+		'numeric reference'  => str_replace( $fr, 'https://s.test/fr/a/?x=1&#038;y=2', $g ),
+		'attribute twice'    => str_replace( "rel='alternate' hreflang='fr'", "rel='alternate' rel='alternate' hreflang='fr'", $g ),
+		'lastmod after image' => preg_replace( '~(<lastmod>[^<]*</lastmod>)(\s*)(<image:image>.*?</image:image>)~s', '$3$2$1', $g, 1 ),
+		'link before image'  => sm_fixture()['xml'],
+		'other element'      => str_replace( "</loc>\n<lastmod>", "</loc>\n<news:news><news:title>t</news:title></news:news>\n<lastmod>", $g ),
+		'text inside url'    => str_replace( "<url>\n<loc>", "<url>\nnote<loc>", $g ),
+		'text between'       => $g . 'x',
+		'two loc'            => str_replace( "</loc>\n<lastmod>", "</loc>\n<loc>https://s.test/b/</loc>\n<lastmod>", $g ),
+		'not closed'         => substr( $g, 0, strrpos( $g, '</url>' ) ),
+		'url with a space'   => str_replace( "\n<url>\n", "\n<url >\n", $g ),
+		'cdata'              => str_replace( '<loc>' . $fr, '<loc><![CDATA[' . $fr . ']]>', $g ),
+		'bad utf-8'          => str_replace( $fr, 'https://s.test/fr/a/' . "\xC3", $g ),
+		'xml forbids U+FFFE' => str_replace( $fr, 'https://s.test/fr/a/' . "\xEF\xBF\xBE", $g ),
+		'control character'  => str_replace( "href='" . $fr, "href='" . $fr . "\x01", $g ),
+		'end of cdata'       => str_replace( '<loc>' . $fr, '<loc>' . $fr . ']]>', $g ),
+		'> in an attribute'  => str_replace( "hreflang='fr'", "hreflang='fr>'", $g ),
+	);
+	foreach ( $other as $name => $xml ) {
+		list( $scan ) = sm_both_readings( $xml );
+		ok( $scan === null, $name . ': left to the DOM' );
+	}
+} );
+
+test( 'sitemap: a SEO Pack group is dated like any other, and malformed ones stay untouched', function () {
+	$g        = sm_seo_pack_group();
+	$settings = array( 'default-language' => 'en_US', 'publish-languages' => array( 'en_US', 'fr_FR', 'de_DE' ) );
+	$fr       = AITP_Sitemap_Logic::id( 'https://s.test/fr/a/', 'fr-fr', 'https://s.test/a/' );
+	$de       = AITP_Sitemap_Logic::id( 'https://s.test/de/a/', 'de-de', 'https://s.test/a/' );
+	$now      = AITP_Sitemap_Logic::epoch( '2026-12-19T00:00:00Z' );
+	list( $xml, $routes ) = AITP_Sitemap_Logic::fragment( $g, $settings, array( $fr => '2026-12-01' ), $now );
+	eq( array( $fr, $de ), array_keys( $routes ), 'both translations found, the original is not one' );
+	eq( str_replace( "<loc>https://s.test/fr/a/</loc>\n<lastmod>2025-01-02T03:04:05+00:00", "<loc>https://s.test/fr/a/</loc>\n<lastmod>2026-12-01", $g ), $xml, 'only the French date moved' );
+	$bad = array(
+		$g . $g,
+		str_replace( "<lastmod>2025-01-02T03:04:05+00:00</lastmod>\n<image", "<lastmod>2025-02-30T03:04:05+00:00</lastmod>\n<image", $g ),
+		'<!DOCTYPE a>' . $g,
+		'<!-- x -->' . $g,
+		'<?xml version="1.0"?>' . $g,
+		substr( $g, 0, -9 ),
+	);
+	foreach ( $bad as $i => $b ) {
+		eq( array( $b, array() ), AITP_Sitemap_Logic::fragment( $b, $settings, array( $fr => '2026-12-01' ), $now ), 'bad ' . ( $i + 1 ) );
+	}
+} );
+
 test( 'sitemap: signature moves with the output, not with the clock', function () {
 	$f      = sm_fixture();
 	$events = array( $f['id'] => $f['t'] );

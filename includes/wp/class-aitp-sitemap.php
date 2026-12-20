@@ -7,15 +7,13 @@
  *   off        switched off (constant AITP_SITEMAP_OFF, or on the Sitemap sync screen)
  *   standalone the stand-alone plugin "Alan Multilingual Sitemap Sync" is active: it handles
  *              the sitemap, nothing here hooks in or writes
- *   missing    Yoast SEO, TranslatePress, the DOM extension or 64-bit PHP is missing
+ *   missing    Yoast SEO, TranslatePress, its add-on SEO Pack, the DOM extension or 64-bit
+ *              PHP is missing: nothing is created or hooked
  *   newer      the tables were written by a newer version of the stand-alone plugin
  *   upgrade    tables of the stand-alone plugin 1.0.x: one column to add, on request
  *   failed     the tables could not be created
  *   install    no tables yet (created by ensure(), then "ready")
  *   ready      this plugin handles the sitemap: observe or sync, as the tables say
- *
- * Without TranslatePress SEO Pack the sitemap has no translated addresses, so "ready"
- * finds nothing and changes nothing.
  *
  * @package AI_Translator_For_TranslatePress
  */
@@ -92,7 +90,7 @@ final class AITP_Sitemap {
 		return $thorough && (bool) glob( $dir . '/*/' . self::STANDALONE_FILE );
 	}
 
-	/** @return string[] What is missing: yoast, translatepress, dom, php64. */
+	/** @return string[] What is missing: yoast, translatepress, seopack, dom, php64. */
 	public static function missing() {
 		$m = array();
 		if ( ! defined( 'WPSEO_VERSION' ) ) {
@@ -101,6 +99,9 @@ final class AITP_Sitemap {
 		if ( ! class_exists( 'TRP_Translate_Press' ) ) {
 			$m[] = 'translatepress';
 		}
+		if ( ! self::seo_pack() ) {
+			$m[] = 'seopack';
+		}
 		if ( ! class_exists( 'DOMDocument' ) ) {
 			$m[] = 'dom';
 		}
@@ -108,6 +109,18 @@ final class AITP_Sitemap {
 			$m[] = 'php64';
 		}
 		return $m;
+	}
+
+	/**
+	 * Whether the TranslatePress add-on SEO Pack is on. It is part of the paid TranslatePress
+	 * versions, is loaded only when switched on in TranslatePress (Addons), and is what puts
+	 * the translated addresses into the Yoast sitemap. Its loader runs on plugins_loaded at
+	 * priority 0, before hook() (31).
+	 *
+	 * @return bool
+	 */
+	public static function seo_pack() {
+		return class_exists( 'TRP_IN_Seo_Pack', false ) || function_exists( 'trp_in_sp_run' );
 	}
 
 	/** @return string off | standalone | missing | newer | upgrade | failed | install | ready */
@@ -159,9 +172,11 @@ final class AITP_Sitemap {
 		// (activating it later must not fail on a duplicate function).
 		if ( ! function_exists( 'amss_record_verified_changes' ) && ! self::standalone_installed( is_admin() ) ) {
 			require_once AITP_DIR . 'includes/wp/aitp-sitemap-compat.php';
-			if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( 'WP_CLI' ) && class_exists( 'AITP_CLI_Amss' ) ) {
-				WP_CLI::add_command( 'amss', 'AITP_CLI_Amss' );
-			}
+		}
+		// The old command "wp amss" declares nothing of the stand-alone plugin, so it stays
+		// while that plugin is installed but not active (active, it is returned above).
+		if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( 'WP_CLI' ) && class_exists( 'AITP_CLI_Amss' ) ) {
+			WP_CLI::add_command( 'amss', 'AITP_CLI_Amss' );
 		}
 	}
 

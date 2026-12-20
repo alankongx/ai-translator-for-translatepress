@@ -725,7 +725,7 @@ return array (
     'The PHP extension "dom" (ask the host)' => 'PHP 的 dom 扩展（找主机商开）',
     '64-bit PHP (ask the host)' => '64 位 PHP（找主机商）',
     'Missing' => '缺少',
-    'Also needed: the TranslatePress add-on "SEO Pack" (it adds the translated addresses to the sitemap). Without it the sitemap has no translated addresses and there is nothing to date.' => '还需要 TranslatePress 的附加组件「SEO Pack」（各语言的网址是它加进站点地图的）。没有它，地图里就没有译文网址，也就没有时间可改。',
+    'The TranslatePress add-on "SEO Pack", on (TranslatePress settings, Addons; it adds the translated addresses to the sitemap)' => 'TranslatePress 的附加组件「SEO Pack」，已开启（在 TranslatePress 设置的 Addons 页；各语言的网址是它加进站点地图的）',
     'Waiting: data from an older version of the stand-alone plugin' => '等待处理：这是独立插件老版本留下的数据',
     'The records on this site were written by "Alan Multilingual Sitemap Sync" 1.0. One column has to be added to one table before they can be used here. The table is copied first (amss_events_bak1); nothing is removed. Until then sitemap sync does nothing.' => '这个网站上的记录是独立插件「多语言站点地图同步」1.0 写的。要先给其中一张表加一列才能在这里用。加之前会先把这张表复制一份（amss_events_bak1），不删任何东西。没升级之前，站点地图同步什么都不做。',
     'Back up and upgrade' => '备份并升级',

@@ -37,7 +37,7 @@
 | core/class-aitp-contracts.php | 165 | 存储/传输接口和内存实现，供单测与 WP 实现 | `AITP_Transport`、`AITP_Quota`、`AITP_Caps_Store` 等 |
 | core/class-aitp-queue-logic.php | 257 | 队列纯规则：访问后状态（`REVISIT = 55` 秒回访、`locked` 不算完成、`LONG_WAIT`）、签名与校验、路径规范化、预算 | `decide()`、`partial_delay()`、`canonical_path()`、`sign()`、`check()`、`budget_block()` |
 | core/class-aitp-audit-logic.php | 657 | 体检纯规则；分档（0.7.0：`TIER_A_CODES` 等、`tier()`、`tier_sql()`） | `tier()`、`tier_sql()`、`only_bad()`、`same_original()`、`check_row()`、`structured_problem()`、`shared_suspects()`、`similar()`、`neighbor_ranges()`、`shift_like()`、`visit_pages()`、`page_key(s)()`、`native_identical()`、`reset_block()`、`is_accepted()`、`cover_pages()`、`restore_block()`、`verdict()`、`parse_import()` |
-| core/class-aitp-sitemap-logic.php | 634 | 站点地图纯规则（从独立插件 1.1.0 的 Core + Validation 搬来，算法不变）：网址/语言规范化、时间解析、指纹、改写一组 `<url>` 里的 `<lastmod>`、CSV 和登记行校验、先后判断；另有索引日期、索引里的子地图清单、「谁管事」判断。异常类 `AITP_Sitemap_Error`（原因码 + 行号）、`AITP_Sitemap_Failure` | `fragment()`、`signature()`、`index_date()`、`index_files()`、`csv()`、`rows()`、`from_text()`、`follow()`、`fingerprint()`、`decide()` |
+| core/class-aitp-sitemap-logic.php | 761 | 站点地图纯规则（从独立插件 1.1.0 的 Core + Validation 搬来，结果不变）：一组 `<url>` 先用 `scan()` 按 SEO Pack 的规整写法快读（正则，同一组里重复的语言链接只拆一次），不是这种写法的交给 `read()`（DOM，和原来一样）；网址/语言规范化、时间解析、指纹、改写一组 `<url>` 里的 `<lastmod>`、CSV 和登记行校验、先后判断；另有索引日期、索引里的子地图清单、「谁管事」判断。异常类 `AITP_Sitemap_Error`（原因码 + 行号）、`AITP_Sitemap_Failure` | `fragment()`、`signature()`、`index_date()`、`index_files()`、`csv()`、`rows()`、`from_text()`、`follow()`、`fingerprint()`、`decide()` |
 | core/class-aitp-sitemap-feed-logic.php | 150 | 修复批次里哪些行算数、怎么合成每页一条登记行、手工批次的页面是否都回访过 | `counts()`、`own_pages()`、`records()`、`visited()`、`evidence()`、`batch_of()` |
 | core/class-aitp-autofix-logic.php | 225 | 自动修复纯规则（0.7.0：连续 2 轮没进展 / 10 轮 / 访问满 30 分钟才判定，批数默认 1，样本页 24） | `clean_settings()`、`default_cap()`、`stalls()`、`after_pass()`、`judge()`（ok / english_saved / too_many_failures / many_left）、`sample_pages()`、`visit_stop()`、`is_english()` |
 
@@ -73,13 +73,13 @@
 | wp/class-aitp-admin-audit.php | 1023 | 「体检与修复」页签（0.7.0：三档总览、默认只看第一档、「全部改回」只改第一档、「只翻这批页面」） | `render()`（含 `render_autofix/list/purge/batches/import/settings`）、`handle()`、`download_backup()`、`ajax_step()`、`ajax_autofix_step()`、`once_field()`、`form_used()`、`action_record()` |
 | wp/class-aitp-admin-pages.php | 384 | 「页面映射与测试记录」页签 | `render()`、`render_map()`、`render_journal()`、`handle()`、`download()`、`ajax_step()` |
 | wp/class-aitp-cli.php | 734 | `wp aitp` 六组命令（队列加 `target`、`check`、`selftest`；`audit rollback --only-bad / --since`、`map start --sample`；`sitemap status / read / import / undo / mode / feed`）；另有 `AITP_CLI_Amss`（`wp amss import / status / undo`，老命令的别名） | `queue()`、`audit()`、`autofix()`、`map()`、`journal()`、`sitemap()`、`sitemap_run()` |
-| wp/class-aitp-sitemap.php | 436 | 站点地图同步的总开关和唯一入口：判断状态（off / standalone / missing / newer / upgrade / failed / install / ready）、挂桥接、按需建表、接手、老表升级、登记 / 撤销 / 切模式、原因码转文字；全局函数 `aitp_sitemap_record()` | `boot()`、`state()`、`owner()`、`hook()`（plugins_loaded@31）、`ensure()`（admin_init / aitp_daily / WP-CLI）、`upgrade()`、`record()`、`undo()`、`set_mode()`、`settings()`、`standalone_active()`、`standalone_installed()`、`explain()` |
+| wp/class-aitp-sitemap.php | 451 | 站点地图同步的总开关和唯一入口（依赖：Yoast、TranslatePress、SEO Pack、DOM、64 位 PHP，`missing()`；SEO Pack 靠类 `TRP_IN_Seo_Pack` / 函数 `trp_in_sp_run` 认，`seo_pack()`）：判断状态（off / standalone / missing / newer / upgrade / failed / install / ready）、挂桥接、按需建表、接手、老表升级、登记 / 撤销 / 切模式、原因码转文字；全局函数 `aitp_sitemap_record()` | `boot()`、`state()`、`owner()`、`hook()`（plugins_loaded@31）、`ensure()`（admin_init / aitp_daily / WP-CLI）、`upgrade()`、`record()`、`undo()`、`set_mode()`、`settings()`、`standalone_active()`、`standalone_installed()`、`explain()` |
 | wp/class-aitp-sitemap-store.php | 514 | 存储，表和列与独立插件 1.1.0 完全一样（`amss_maps` / `amss_routes` / `amss_events`，选项 `amss_schema`=2）；所有写入先锁 `control` 行 | `install()`、`upgrade($backup)`、`active()`、`mode()`、`dates()`、`maps()`、`stats()`、`history()`、`export()`、`observe()`、`routes_of()`、`review()`、`record()`、`undo()`、`batch_counts()`、`batches_for()`（只含某个证据编号的有效批次，回滚时兜底用）、`drop()` |
 | wp/class-aitp-sitemap-bridge.php | 198 | 挂 Yoast 和 SEO Pack 的 5 个过滤器；观察模式只记网址，同步模式改 `<lastmod>` 和索引日期；任何异常都原样放行 | `register()`、`dynamic_xml()`、`begin()`、`fragment()`、`finish()`、`index()` |
 | wp/class-aitp-sitemap-feed.php | 331 | 修复后自动登记：自动修复判定完触发、手工批次页面回访完后清扫、整批回滚时撤销；没登记上的进 `aitp_tasks`（job `sitemap`），结果写进批次记录的 `sitemap` 键 | `boot()`、`feed()`、`sweep()`、`on_checked()`、`on_rollback()`、`pending()`、`retry()`、`reason_text()` |
 | wp/class-aitp-sitemap-scan.php | 163 | 「读一遍全部子地图」：服务器自己请求地图索引和每张子地图（只限本站地址），分步、有进度 | `start()`、`step()`、`run()`、`state()`、`text()` |
 | wp/class-aitp-admin-sitemap.php | 740 | 「站点地图同步」页签：状态卡、三步引导、没登记上的、最近批次、更多；修复记录表里的「站点地图」一格；老地址跳转 | `render()`、`handle()`、`download()`、`ajax_read()`、`batch_cell()`、`old_address()` |
-| wp/aitp-sitemap-compat.php | 29 | 老函数 `amss_record_verified_changes()`，只在独立插件的文件不在站上时加载 | — |
+| wp/aitp-sitemap-compat.php | 29 | 老函数 `amss_record_verified_changes()`，只在独立插件的文件不在站上时加载（老命令 `wp amss` 不受这条限制，独立插件没启用就有） | — |
 | wp/class-aitp-updater.php | 142 | GitHub releases 自动更新 | `check()`、`info()`、`release()` |
 
 
@@ -111,7 +111,7 @@
 
 **清缓存**（B）：`Queue::process` 或修复/回滚 → `Cache_Purge::urls()` → ≤5 个立即 `purge_now`，否则存列表（表 `aitp_tasks`，job `purge`）后 cron `aitp_purge_tick` 分批；LiteSpeed 有头部大小保护（每请求 ≤30 标签，超过 200 个整站清一次）；没有能按网址清的缓存时只触发 `aitp_purge_urls` 动作、不存列表。后台页打开时 `Cache_Purge::tick(3)`。
 
-**站点地图：一次子地图请求**：Yoast 生成子地图 → `wpseo_enable_xml_sitemap_transient_caching`（`dynamic_xml()`：本次不用 Yoast 的 XML 缓存）→ `wpseo_sitemap_urlset`（`begin()`：算出本文件地址；同步模式读出全部有效记录 `Store::dates()`）→ 每个网址 SEO Pack 触发 `trp_xml_sitemap_output_for_url`（`fragment()` → `Sitemap_Logic::fragment()`：认出各语言 `<url>`，同步模式替换 `<lastmod>`）→ `wpseo_sitemap_http_headers`（`finish()` → `Store::observe()`：网址清单和上次一样就不写库）。索引：`wpseo_sitemap_index_links`（`index()` → `Sitemap_Logic::index_date()`）。`AITP_Sitemap::owner()` 为假时 5 个回调全部原样返回。
+**站点地图：一次子地图请求**：Yoast 生成子地图 → `wpseo_enable_xml_sitemap_transient_caching`（`dynamic_xml()`：本次不用 Yoast 的 XML 缓存）→ `wpseo_sitemap_urlset`（`begin()`：算出本文件地址；同步模式读出全部有效记录 `Store::dates()`）→ 每个网址 SEO Pack 触发 `trp_xml_sitemap_output_for_url`（`fragment()` → `Sitemap_Logic::fragment()`：`scan()` 快读或 `read()` 用 DOM 读，认出各语言 `<url>`，同步模式替换 `<lastmod>`）→ `wpseo_sitemap_http_headers`（`finish()` → `Store::observe()`：网址清单和上次一样就不写库）。索引：`wpseo_sitemap_index_links`（`index()` → `Sitemap_Logic::index_date()`）。`AITP_Sitemap::owner()` 为假时 5 个回调全部原样返回。
 
 **站点地图：登记**：后台表单 / CSV / `wp aitp sitemap import` / `aitp_sitemap_record()` / 自动登记 → `AITP_Sitemap::record($rows, $source, $dry_run, $token)` → `Store::review()`（`Sitemap_Logic::rows()` 校验 → `routes_of()` 对网址 → `follow()` 判先后）→ `Store::record()`（事务内再查一遍，`token` 对不上就拒绝）→ 同步模式 `refresh()` 更新子地图的 `touched`。
 
@@ -252,4 +252,4 @@
 - **不会同时生效**：桥接只在 `owner()` 为真时干活；独立插件在 plugins_loaded@30 注册，本插件在 @31 才判断。老函数 `amss_record_verified_changes()` 只在独立插件的文件不在站上时才由本插件定义（否则以后再启用独立插件会因函数重名启用失败）。
 - **数据**：不改 `amss_*` 的表名、列和含义，随时可以换回独立插件。`AITP_Schema::VERSION` 没动。
 - **自动登记只算什么**：页面正文（词典）里的行、复查结果是 `ok`、TP 自己记在这篇文章正文里的页面（`post_parent_id`，不算页面映射见到的；同一段文字在 20 篇以上文章的正文里出现算共用文字，不登记）、正文指纹前后不同。证据写 `aitp-batch-<批次号>`，时间是复查通过的那一刻（重试沿用第一次的时间）。
-- **没验证的**：真实的 TranslatePress SEO Pack（付费，仓库里没有）。本机用的是按独立插件自带替身的输出形状写的测试替身；发布前要在装了真 SEO Pack 的站点副本上再核一遍观察模式逐字节不变和同步后只改登记的网址。
+- **真实 SEO Pack**：2026-12-19 Codex 在装了真 SEO Pack 的 OKAY 隔离副本上验过（120 份地图逐字节对照通过）。它查出的三处已改：没开 SEO Pack 也启用（补了检查）；独立插件文件还在时 `wp amss` 用不了（和老函数脱钩）；大子图超时（`scan()` 快读）。改完要请它再验一遍。
