@@ -177,3 +177,10 @@ test( 'old plugin hooks in plain kinds; check counts', function () {
 	eq( 'other', AITP_Home_Logic::hook_kind( 'shutdown' ) );
 	eq( array( 'red' => 1, 'warn' => 2, 'ok' => 1 ), AITP_Home_Logic::check_counts( array( 'a' => array( 'level' => 'red' ), 'b' => array( 'level' => 'warn' ), 'c' => array( 'level' => 'warn' ), 'd' => array( 'level' => 'ok' ) ) ) );
 } );
+
+test( 'switching back: keys read back differently are named', function () {
+	$want = array( 'translation-engine' => 'hhg', 'machine-translation' => 'yes', 'machine_translation_limit' => 1000000 );
+	eq( array(), AITP_Home_Logic::changed_keys( $want, $want ) );
+	eq( array( 'machine_translation_limit' ), AITP_Home_Logic::changed_keys( $want, array_merge( $want, array( 'machine_translation_limit' => '1000000' ) ) ), 'type counts: the value must come back as it was' );
+	eq( array( 'machine-translation', 'extra' ), AITP_Home_Logic::changed_keys( $want, array( 'translation-engine' => 'hhg', 'machine_translation_limit' => 1000000, 'extra' => 1 ) ), 'missing and added keys' );
+} );

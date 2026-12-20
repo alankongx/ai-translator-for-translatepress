@@ -69,6 +69,7 @@ final class AITP_Admin_Home {
 		$f['quota_full']      = $limit > 0 && (int) get_option( 'trp_machine_translation_counter', 0 ) >= $limit;
 		$f['onboarding']      = (string) get_option( 'aitp_onboarding', '' );
 		$f['checked_at']      = (int) AITP_Selfcheck::result()['at'];
+		$f['switched']        = (bool) get_option( AITP_Switch::SWITCHED );
 		return $f;
 	}
 
@@ -233,7 +234,7 @@ final class AITP_Admin_Home {
 		foreach ( $steps as $n => $state ) {
 			echo '<li class="aitp-step is-' . esc_attr( $state ) . '" id="aitp-step-' . (int) $n . '">';
 			/* translators: 1: step number, 2: step title */
-			echo '<h2><span class="aitp-step-no">' . esc_html( sprintf( __( 'Step %d', 'ai-translator-for-translatepress' ), $n ) ) . '</span> ' . esc_html( $titles[ $n ] ) . ' <span class="aitp-step-state">' . esc_html( self::step_state_text( $state ) ) . '</span></h2>';
+			echo '<h2><span class="aitp-step-no">' . esc_html( sprintf( __( 'Step %d', 'ai-translator-for-translatepress' ), $n ) ) . '</span> ' . esc_html( $titles[ $n ] ) . ( $n === 3 && $state === 'current' ? '' : ' <span class="aitp-step-state">' . esc_html( self::step_state_text( $state ) ) . '</span>' ) . '</h2>'; // Step 3 "Done" needs no "(do this now)".
 			if ( $state === 'locked' ) {
 				/* translators: %d: step number */
 				echo '<p class="aitp-muted">' . esc_html( sprintf( __( 'Finish step %d first.', 'ai-translator-for-translatepress' ), $n - 1 ) ) . '</p>';
@@ -633,8 +634,31 @@ final class AITP_Admin_Home {
 			/* translators: %s: service name */
 			$parts[] = esc_html( sprintf( __( 'AI service: %s', 'ai-translator-for-translatepress' ), self::service_label() ) ) . ' <a href="' . esc_url( self::url( array( 'edit' => 'service' ) ) . '#aitp-service' ) . '">' . esc_html__( 'Change', 'ai-translator-for-translatepress' ) . '</a>';
 		}
+		if ( $f['engine_selected'] ) {
+			$parts[] = self::switch_back_link();
+		}
 		$parts[] = '<a href="' . esc_url( AITP_Admin::url( 'settings' ) ) . '">' . esc_html__( 'Pro tools', 'ai-translator-for-translatepress' ) . '</a>';
-		echo '<p class="aitp-home-footer">' . implode( ' <span aria-hidden="true">·</span> ', $parts ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts.
+		echo '<div class="aitp-home-footer">' . implode( ' <span aria-hidden="true">·</span> ', $parts ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts.
+	}
+
+	/** @return string HTML: switch back (with a question first), or what to do instead. */
+	private static function switch_back_link() {
+		if ( ! AITP_Switch::latest() ) {
+			return '<a href="' . esc_url( self::tp_mt_url() ) . '">' . esc_html__( 'Change the translation service in TranslatePress', 'ai-translator-for-translatepress' ) . '</a>';
+		}
+		$label = AITP_Switch::backup_label();
+		if ( ! AITP_Switch::backup_available() ) {
+			$name = AITP_Switch::backup_plugin() !== '' ? AITP_Switch::backup_plugin() : $label;
+			/* translators: %s: plugin name */
+			return '<a href="' . esc_url( admin_url( 'plugins.php' ) ) . '">' . esc_html( sprintf( __( 'To switch back, activate "%s" first', 'ai-translator-for-translatepress' ), $name ) ) . '</a>';
+		}
+		$ask = AITP_Switch::backup_translates()
+			/* translators: %s: service name */
+			? sprintf( __( 'After switching back to %s, new content is translated by it; translations already made stay as they are.', 'ai-translator-for-translatepress' ), $label )
+			: __( 'After switching back, new content is no longer translated automatically; translations already made stay as they are.', 'ai-translator-for-translatepress' );
+		ob_start();
+		self::action_button( 'switch_back', __( 'Switch back to the old translation service', 'ai-translator-for-translatepress' ), 'button-link', array(), $ask );
+		return (string) ob_get_clean();
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -675,6 +699,12 @@ final class AITP_Admin_Home {
 				break;
 			case 'check':
 				break; // Without JavaScript nothing is run; the page shows the button again.
+			case 'start':
+				self::start();
+				break;
+			case 'switch_back':
+				self::switch_back();
+				break;
 			case 'save':
 				// Without JavaScript: save, then the page asks to test (the test runs per language in the browser).
 				$errors = self::save_service( wp_unslash( $_POST ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitized in save_service() and AITP_Settings::sanitize().
@@ -684,6 +714,55 @@ final class AITP_Admin_Home {
 		$back = (string) wp_get_referer();
 		wp_safe_redirect( strpos( $back, 'check=1' ) !== false ? self::url( array( 'check' => 1 ) ) . '#aitp-check' : self::url() );
 		exit;
+	}
+
+	/** Step 2: pre-launch check (run here when the browser did not), then the switch. */
+	private static function start() {
+		if ( ! AITP_Settings::is_configured() || ! AITP_Connection_Test::state()['passed'] ) {
+			self::set_flash( 'error', __( 'Connect the AI service first (step 1). Nothing was changed.', 'ai-translator-for-translatepress' ) );
+			return;
+		}
+		$r = AITP_Selfcheck::result();
+		if ( ! $r['at'] || $r['at'] < time() - 10 * MINUTE_IN_SECONDS ) {
+			$first = true;
+			foreach ( AITP_Selfcheck::items() as $id ) {
+				AITP_Selfcheck::run( $id, $first );
+				$first = false;
+			}
+		}
+		if ( AITP_Selfcheck::has_red() ) {
+			self::set_flash( 'error', __( 'Something must be fixed first (marked in the pre-launch check). Nothing was changed.', 'ai-translator-for-translatepress' ) );
+			return;
+		}
+		if ( ! AITP_Switch::switch_to() ) {
+			self::set_flash( 'error', __( 'TranslatePress did not keep the change. Open TranslatePress → Automatic Translation and choose "AI Translator" there.', 'ai-translator-for-translatepress' ) );
+			return;
+		}
+		update_option( 'aitp_onboarding', 'done', false );
+		self::set_flash( 'success', __( 'Started: the site now translates with AI Translator.', 'ai-translator-for-translatepress' ) );
+	}
+
+	/** Footer link: back to the engine before the switch. */
+	private static function switch_back() {
+		$label = AITP_Switch::backup_label();
+		$r     = AITP_Switch::switch_back();
+		if ( $r['reason'] === 'no_backup' ) {
+			self::set_flash( 'error', __( 'There is no record of the settings before the switch. Choose the translation service in TranslatePress → Automatic Translation.', 'ai-translator-for-translatepress' ) );
+			return;
+		}
+		if ( $r['reason'] === 'plugin_off' ) {
+			/* translators: %s: plugin or service name */
+			self::set_flash( 'error', sprintf( __( 'Activate "%s" on the Plugins page first, then switch back. Nothing was changed.', 'ai-translator-for-translatepress' ), AITP_Switch::backup_plugin() !== '' ? AITP_Switch::backup_plugin() : $label ) );
+			return;
+		}
+		delete_option( 'aitp_onboarding' );
+		if ( $r['ok'] ) {
+			/* translators: %s: service name */
+			self::set_flash( 'success', sprintf( __( 'Switched back to %s. To use AI Translator again, click "Start using it".', 'ai-translator-for-translatepress' ), $label ) );
+			return;
+		}
+		/* translators: 1: service name, 2: list of TranslatePress setting names */
+		self::set_flash( 'warning', sprintf( __( 'Switched back to %1$s, but these TranslatePress settings did not come back as they were: %2$s. Look at them in TranslatePress → Automatic Translation.', 'ai-translator-for-translatepress' ), $label, implode( ', ', $r['mismatch'] ) ) );
 	}
 
 	/** AJAX of the home page: save the service, test one language. */

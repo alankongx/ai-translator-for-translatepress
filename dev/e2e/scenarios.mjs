@@ -2055,6 +2055,159 @@ const S = {
 		wipe();
 		wp( 'eval', 'global $wpdb; delete_option("aitp_e2e_seopack"); foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_settings") as $o) delete_option($o); echo 1;' );
 	},
+
+	// 0.7.0 home page: a new site goes through the three steps, starts using this plugin over an
+	// old engine plugin, switches back, and pauses automatic translation while deactivated (B15).
+	// The old engine is a stand-in (dev/e2e/demo-old-engine): page code plus dir="rtl" for Arabic.
+	async home() {
+		const b64 = ( v ) => Buffer.from( JSON.stringify( v ) ).toString( 'base64' );
+		const ev = ( php, v ) => json( wp( 'eval', `$in = json_decode(base64_decode('${ b64( v === undefined ? null : v ) }'), true); ${ php }` ) );
+		const tryWp = ( ...x ) => { try { return wp( ...x ); } catch ( e ) { return ''; } };
+		const SITE = 'http://localhost:8088';
+		const ADMIN = SITE + '/wp-admin/';
+		const cookie = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
+		const clean = ( html ) => ! /(Fatal error|Warning|Notice|Deprecated)<\/b>:/.test( html );
+		const page = async ( q = '' ) => { const r = await fetchRetry( ADMIN + 'options-general.php?page=aitp' + q, { headers: { cookie } } ); return { status: r.status, html: await r.text() }; };
+		const ajax = async ( nonce, fields ) => ( await fetchRetry( ADMIN + 'admin-ajax.php', { method: 'POST', headers: { cookie }, body: new URLSearchParams( { action: 'aitp_home', _ajax_nonce: nonce, ...fields } ) } ) ).json();
+		const post = async ( nonce, fields ) => ( await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _wpnonce: nonce, ...fields } ) } ) ).status;
+		const ajaxNonce = ( html ) => ( html.match( /window\.aitpHome = \{[^;]*"nonce":"([a-z0-9]+)"/ ) || [] )[ 1 ] || '';
+		const formNonce = ( html ) => ( html.match( /name="_wpnonce" value="([a-z0-9]+)"/ ) || [] )[ 1 ] || '';
+		const unesc = ( t ) => t.replace( /&quot;/g, '"' ).replace( /&#0?39;/g, "'" ).replace( /&lt;/g, '<' ).replace( /&gt;/g, '>' ).replace( /&amp;/g, '&' );
+		const visible = ( html ) => { const i = html.indexOf( 'aitp-home' ); const m = html.slice( i, html.indexOf( 'aitp-home-footer', i ) + 2000 ); return unesc( m.replace( /<script[\s\S]*?<\/script>/g, ' ' ).replace( /<[^>]+>/g, ' ' ) ).replace( /\s+/g, ' ' ); };
+		const jargon = ( text ) => ev( 'echo wp_json_encode(array("found" => AITP_Home_Logic::jargon($in)));', text ).found;
+		const tp = () => ev( '$m = get_option("trp_machine_translation_settings"); echo wp_json_encode(array("engine" => $m["translation-engine"], "mt" => $m["machine-translation"], "onboarding" => get_option("aitp_onboarding"), "switched" => (bool) get_option("aitp_switched"), "backups" => count(AITP_Switch::backups()), "paused" => (bool) get_option("aitp_mt_paused")));' );
+		const setEngine = ( engine ) => ev( '$m = get_option("trp_machine_translation_settings"); $m["translation-engine"] = $in; $m["machine-translation"] = "yes"; AITP_Admin_Home::write_tp_settings($m); echo "{}";', engine );
+		const htmlDir = async ( path ) => { const r = await fetchRetry( SITE + path, { headers: { 'user-agent': 'aitp-e2e' } } ); return ( ( await r.text() ).match( /<html[^>]*>/ ) || [ '' ] )[ 0 ]; };
+
+		await reset();
+		// A site on another engine plugin that has never seen the home page.
+		ev( 'foreach (array("demo-old-engine.php", "engine.php") as $f) { wp_mkdir_p(WP_PLUGIN_DIR . "/demo-old-engine"); copy(WP_PLUGIN_DIR . "/ai-translator-for-translatepress/dev/e2e/demo-old-engine/" . $f, WP_PLUGIN_DIR . "/demo-old-engine/" . $f); } echo "{}";' );
+		wp( 'plugin', 'activate', 'demo-old-engine' );
+		setEngine( 'demo_old' );
+		ev( 'foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_home_test", "aitp_mt_paused") as $o) delete_option($o); $s = get_option("aitp_settings"); $s["rtl_fallback"] = 0; update_option("aitp_settings", $s); echo "{}";' );
+
+		// 1. Step 1 is the one to do; nothing on the page is a technical word or a language code.
+		const p1 = await page();
+		const t1 = visible( p1.html );
+		const j1 = jargon( t1 );
+		record( 'home: a new site starts at step 1, in plain words', { status: p1.status, jargon: j1 }, {
+			page_ok: p1.status === 200 && clean( p1.html ),
+			step1_current: /id="aitp-step-1"/.test( p1.html ) && /aitp-step is-current" id="aitp-step-1"/.test( p1.html ),
+			step2_locked: /aitp-step is-locked" id="aitp-step-2"/.test( p1.html ),
+			plain_words: j1.length === 0,
+		} );
+
+		// 2. Save and test: one request per language.
+		const n1 = ajaxNonce( p1.html );
+		const saved = await ajax( n1, { do: 'save', service: 'gemini', key: '' } );
+		const langs = saved.success ? saved.data.languages : [];
+		const tests = [];
+		for ( let i = 0; i < langs.length; i++ ) tests.push( await ajax( n1, { do: 'test', lang: langs[ i ].code, first: i === 0 ? '1' : '' } ) );
+		const p2 = await page();
+		record( 'home: save and test, every language', { languages: langs.map( ( l ) => l.name ), ok: tests.filter( ( r ) => r.success && r.data.ok ).length }, {
+			saved: saved.success === true && langs.length === LANGS.length,
+			names_not_codes: langs.every( ( l ) => l.name && ! /^[a-z]{2,3}(_[A-Z]{2})?$/.test( l.name ) ),
+			all_translated: tests.length === LANGS.length && tests.every( ( r ) => r.success && r.data.ok ),
+			step1_done: /aitp-step is-done" id="aitp-step-1"/.test( p2.html ),
+			step2_current: /aitp-step is-current" id="aitp-step-2"/.test( p2.html ),
+		} );
+
+		// 3. Pre-launch check, one request per item: the old plugin's page code and its dir="rtl"
+		//    are found, and what deactivating it would change.
+		const items = JSON.parse( unesc( ( p2.html.match( /data-items="([^"]*)"/ ) || [ '', '[]' ] )[ 1 ] ) );
+		const n2 = ajaxNonce( p2.html );
+		const checks = {};
+		const t0 = Date.now();
+		for ( let i = 0; i < items.length; i++ ) {
+			const r = await ajax( n2, { do: 'check', item: items[ i ].id, first: i === 0 ? '1' : '' } );
+			checks[ items[ i ].id ] = r.success ? { level: r.data.level, text: visible( 'aitp-home' + r.data.html + 'aitp-home-footer' ).slice( 0, 160 ) } : { level: 'error' };
+		}
+		const checkMs = Date.now() - t0;
+		record( 'home: pre-launch check finds what the old plugin still does', { ms: checkMs, levels: Object.fromEntries( Object.entries( checks ).map( ( [ k, v ] ) => [ k, v.level ] ) ), old: checks.old_engine, rtl: checks.rtl }, {
+			every_item: items.length >= 8 && Object.values( checks ).every( ( c ) => c.level !== 'error' ),
+			no_red: ! Object.values( checks ).some( ( c ) => c.level === 'red' ),
+			old_plugin_listed: checks.old_engine && checks.old_engine.level === 'warn' && /Demo Old Translator/.test( checks.old_engine.text ),
+			rtl_after_deactivation: checks.rtl && checks.rtl.level === 'warn' && /Demo Old Translator/.test( checks.rtl.text ),
+			within_60_s: checkMs <= 60000,
+			plain_words: jargon( Object.values( checks ).map( ( c ) => c.text ).join( ' ' ) ).length === 0,
+		} );
+
+		// 4. Start using it: snapshot, then the switch.
+		const st = await post( formNonce( p2.html ), { do: 'start' } );
+		const s4 = tp();
+		const p4 = await page();
+		record( 'home: start using it', { http: st, ...s4 }, {
+			redirected: st === 302,
+			switched: s4.engine === 'aitp' && s4.mt === 'yes',
+			snapshot_kept: s4.backups === 1,
+			step3_shown: s4.onboarding === 'done' && /id="aitp-step-3"/.test( p4.html ) && /value="onboarding_done"/.test( p4.html ),
+			switch_back_offered: /value="switch_back"/.test( p4.html ) && /data-confirm="[^"]*Demo Old Translator/.test( p4.html ),
+			plain_words: jargon( visible( p4.html ) ).length === 0,
+		} );
+
+		// 5. Switch back: the snapshot is written back and read again key by key.
+		const sb = await post( formNonce( p4.html ), { do: 'switch_back' } );
+		const s5 = tp();
+		const p5 = await page();
+		record( 'home: switch back to the old engine', { http: sb, ...s5 }, {
+			back: s5.engine === 'demo_old' && s5.mt === 'yes',
+			no_banner_after_own_switch_back: ! s5.switched && ! /aitp-banner/.test( p5.html.slice( p5.html.indexOf( 'aitp-home' ) ) ),
+			said_so: /notice-success[^>]*>\s*<p>[^<]*Demo Old Translator/.test( p5.html ),
+			step2_again: /aitp-step is-current" id="aitp-step-2"/.test( p5.html ),
+		} );
+
+		// 6. Again, then the old plugin is deactivated: switching back asks to activate it first.
+		await post( formNonce( p5.html ), { do: 'start' } );
+		wp( 'plugin', 'deactivate', 'demo-old-engine' );
+		const p6 = await page();
+		const sb2 = await post( formNonce( p6.html ), { do: 'switch_back' } );
+		const s6 = tp();
+		record( 'home: switch back while the old plugin is off', { http: sb2, ...s6 }, {
+			second_snapshot: s6.backups === 2,
+			asks_to_activate: /plugins\.php"[^>]*>[^<]*Demo Old Translator/.test( p6.html ),
+			not_switched: s6.engine === 'aitp' && s6.mt === 'yes',
+		} );
+
+		// 7. Right-to-left fix: without the old plugin Arabic is left to right; the fix makes it right to left.
+		const dirOff = await htmlDir( '/ar/' );
+		ev( '$s = get_option("aitp_settings"); $s["rtl_fallback"] = 1; update_option("aitp_settings", $s); echo "{}";' );
+		const dirOn = await htmlDir( '/ar/' );
+		const frOn = await htmlDir( '/fr/' );
+		const enOn = await htmlDir( '/' );
+		ev( '$s = get_option("aitp_settings"); $s["rtl_fallback"] = 0; update_option("aitp_settings", $s); echo "{}";' );
+		record( 'home: right-to-left fix', { dirOff, dirOn, frOn, enOn }, {
+			wrong_without: ! /dir="rtl"/.test( dirOff ),
+			right_with: /dir="rtl"/.test( dirOn ),
+			others_untouched: ! /dir=/.test( frOn ) && ! /dir=/.test( enOn ),
+		} );
+
+		// 8. B15: deactivated while in use, automatic translation is paused; back on when activated.
+		wp( 'plugin', 'deactivate', 'ai-translator-for-translatepress' );
+		const mtOff = json( wp( 'eval', '$m = get_option("trp_machine_translation_settings"); echo json_encode(array("engine" => $m["translation-engine"], "mt" => $m["machine-translation"], "paused" => (bool) get_option("aitp_mt_paused")));' ) );
+		wp( 'plugin', 'activate', 'ai-translator-for-translatepress' );
+		const s8 = tp();
+		record( 'home: deactivating pauses automatic translation, activating resumes it', { off: mtOff, on: s8 }, {
+			paused: mtOff.engine === 'aitp' && mtOff.mt === 'no' && mtOff.paused === true,
+			resumed: s8.engine === 'aitp' && s8.mt === 'yes' && ! s8.paused,
+		} );
+
+		// 9. The seven tabs of 0.6 open at their old addresses, as pro tools.
+		const tabs = {};
+		for ( const t of [ 'settings', 'status', 'queue', 'review', 'audit', 'sitemap', 'pages' ] ) {
+			const r = await page( '&tab=' + t );
+			tabs[ t ] = r.status === 200 && clean( r.html ) && /aitp-tabs|nav-tab-wrapper/.test( r.html ) && /page=aitp"[^>]*>[^<]*←/.test( r.html );
+		}
+		const bogus = await page( '&tab=nope' );
+		record( 'home: old tab addresses still open', { tabs }, {
+			all_open: Object.values( tabs ).every( Boolean ),
+			unknown_tab_is_home: bogus.status === 200 && /aitp-home/.test( bogus.html ),
+		} );
+
+		// Leave the site as the other scenarios expect it.
+		tryWp( 'plugin', 'deactivate', 'demo-old-engine' );
+		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused") as $o) delete_option($o); echo "{}";' );
+		setEngine( 'aitp' );
+	},
 };
 
 const only = process.argv.slice( 2 );

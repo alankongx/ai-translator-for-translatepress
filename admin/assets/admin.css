@@ -73,6 +73,8 @@
 .aitp-home .aitp-inline-form { display: inline-block; margin: 0 8px 8px 0; }
 .aitp-home .aitp-home-footer { margin: 24px 0; color: #50575e; }
 .aitp-home .aitp-home-footer a { margin-left: 2px; }
+.aitp-home .aitp-home-footer .aitp-inline-form { display: inline; margin: 0; }
+.aitp-home .aitp-home-footer .button-link { vertical-align: baseline; }
 .aitp-home .aitp-tiles { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0 4px; }
 .aitp-home .aitp-tile { flex: 1 1 200px; border: 1px solid #dcdcde; padding: 8px 12px; box-sizing: border-box; }
 .aitp-home .aitp-tile-num { display: block; font-size: 22px; font-weight: 600; margin: 4px 0; }

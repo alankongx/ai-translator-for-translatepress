@@ -243,11 +243,16 @@ final class AITP_Plugin {
 		return $out;
 	}
 
-	/** Activation. */
-	public static function activate() {
+	/**
+	 * Activation.
+	 *
+	 * @param bool $network_wide Activated for the whole network.
+	 */
+	public static function activate( $network_wide = false ) {
 		AITP_Schema::install();       // Tables checked on every activation.
 		AITP_Schema::maybe_upgrade(); // Data steps and the version number when it changed.
 		self::heal_cron();
+		self::each_site( $network_wide, array( 'AITP_Switch', 'on_activate' ) ); // B15.
 		// A new site: the next admin page opens the home page (once; AITP_Admin::activation_redirect()).
 		if ( ! AITP_Settings::is_configured() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
 			set_transient( 'aitp_activation_redirect', 1, MINUTE_IN_SECONDS );
@@ -280,8 +285,31 @@ final class AITP_Plugin {
 		}
 	}
 
-	/** Deactivation. */
-	public static function deactivate() {
+	/**
+	 * Run for this site, or for every site of the network (up to 1,000).
+	 *
+	 * @param bool     $network_wide Whole network.
+	 * @param callable $fn           Callback.
+	 */
+	private static function each_site( $network_wide, $fn ) {
+		if ( ! $network_wide || ! is_multisite() ) {
+			call_user_func( $fn );
+			return;
+		}
+		foreach ( get_sites( array( 'fields' => 'ids', 'number' => 1000 ) ) as $id ) {
+			switch_to_blog( (int) $id );
+			call_user_func( $fn );
+			restore_current_blog();
+		}
+	}
+
+	/**
+	 * Deactivation.
+	 *
+	 * @param bool $network_wide Deactivated for the whole network.
+	 */
+	public static function deactivate( $network_wide = false ) {
+		self::each_site( $network_wide, array( 'AITP_Switch', 'on_deactivate' ) ); // B15.
 		wp_clear_scheduled_hook( 'aitp_daily' );
 		wp_clear_scheduled_hook( AITP_Queue::CRON );
 		wp_clear_scheduled_hook( AITP_Audit::CRON );

@@ -362,6 +362,23 @@ final class AITP_Home_Logic {
 	}
 
 	/**
+	 * Keys that differ between what was written and what was read back (switching back, D02).
+	 *
+	 * @param array $want Written.
+	 * @param array $now  Read back.
+	 * @return string[] Key names.
+	 */
+	public static function changed_keys( array $want, array $now ) {
+		$out = array();
+		foreach ( array_unique( array_merge( array_keys( $want ), array_keys( $now ) ) ) as $k ) {
+			if ( ! array_key_exists( $k, $want ) || ! array_key_exists( $k, $now ) || $want[ $k ] !== $now[ $k ] ) {
+				$out[] = (string) $k;
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * @param array $items id => {level: ok|warn|red}.
 	 * @return array{red:int,warn:int,ok:int}
 	 */

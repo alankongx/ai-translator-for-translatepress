@@ -3532,3 +3532,45 @@ msgstr "从右到左的语言（阿拉伯语、希伯来语、波斯语、乌尔
 
 msgid "Run the check again"
 msgstr "重新检查"
+
+msgid "Change the translation service in TranslatePress"
+msgstr "到 TranslatePress 换翻译服务"
+
+msgid "To switch back, activate \"%s\" first"
+msgstr "要换回，先启用「%s」"
+
+msgid "After switching back to %s, new content is translated by it; translations already made stay as they are."
+msgstr "换回 %s 以后，新内容由它翻译；已经翻好的译文不动。"
+
+msgid "After switching back, new content is no longer translated automatically; translations already made stay as they are."
+msgstr "换回以后，新内容不再自动翻译；已经翻好的译文不动。"
+
+msgid "Switch back to the old translation service"
+msgstr "换回原来的翻译服务"
+
+msgid "Connect the AI service first (step 1). Nothing was changed."
+msgstr "请先连上 AI 服务（第 1 步）。什么都没改。"
+
+msgid "Something must be fixed first (marked in the pre-launch check). Nothing was changed."
+msgstr "有必须先改的地方（上线前检查里标出来了）。什么都没改。"
+
+msgid "TranslatePress did not keep the change. Open TranslatePress → Automatic Translation and choose \"AI Translator\" there."
+msgstr "TranslatePress 没有存下这次修改。请打开「TranslatePress → 自动翻译」，在那里选「AI 多语言助手」。"
+
+msgid "Started: the site now translates with AI Translator."
+msgstr "已开始使用：网站现在用 AI 多语言助手翻译。"
+
+msgid "There is no record of the settings before the switch. Choose the translation service in TranslatePress → Automatic Translation."
+msgstr "没有切换前的设置记录。请到「TranslatePress → 自动翻译」里选翻译服务。"
+
+msgid "Activate \"%s\" on the Plugins page first, then switch back. Nothing was changed."
+msgstr "请先到插件页启用「%s」，再换回。什么都没改。"
+
+msgid "Switched back to %s. To use AI Translator again, click \"Start using it\"."
+msgstr "已换回 %s。要再用 AI 多语言助手，点「开始使用」。"
+
+msgid "Switched back to %1$s, but these TranslatePress settings did not come back as they were: %2$s. Look at them in TranslatePress → Automatic Translation."
+msgstr "已换回 %1$s，但 TranslatePress 的这几项设置没有恢复成原样：%2$s。请到「TranslatePress → 自动翻译」里看一下。"
+
+msgid "the old settings (no automatic translation)"
+msgstr "原来的设置（不自动翻译）"
