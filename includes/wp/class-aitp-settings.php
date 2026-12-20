@@ -13,6 +13,9 @@ final class AITP_Settings {
 
 	const OPTION = 'aitp_settings';
 
+	/** Recommended Gemini model for new sites (0.7.0; as little thinking as possible). */
+	const GEMINI_MODEL = 'gemini-3.8-flash';
+
 	/** @var array|null */
 	private static $cache = null;
 
@@ -22,7 +25,7 @@ final class AITP_Settings {
 			'provider'           => 'gemini',
 			'preset'             => 'openai',
 			'base_url'           => '',
-			'model'              => 'gemini-3.5-flash',
+			'model'              => self::GEMINI_MODEL,
 			'api_key_enc'        => '',
 			'thinking'           => 'off',
 			'structured'         => 'auto',

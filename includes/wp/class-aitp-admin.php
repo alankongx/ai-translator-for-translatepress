@@ -118,6 +118,25 @@ final class AITP_Admin {
 		wp_add_inline_script( 'aitp-admin', 'window.aitpPresets = ' . wp_json_encode( $presets ) . ';', 'before' );
 		wp_add_inline_script(
 			'aitp-admin',
+			'window.aitpHome = ' . wp_json_encode(
+				array(
+					'ajax'    => admin_url( 'admin-ajax.php' ),
+					'nonce'   => wp_create_nonce( AITP_Admin_Home::ACTION ),
+					'home'    => AITP_Admin_Home::url(),
+					'saving'  => __( 'Saving…', 'ai-translator-for-translatepress' ),
+					/* translators: %s: language name */
+					'testing' => __( 'Trying %s…', 'ai-translator-for-translatepress' ),
+					'allOk'   => __( 'All languages passed. Opening the next step…', 'ai-translator-for-translatepress' ),
+					'someBad' => __( 'Some languages did not pass; see above. Fix it and press "Save and test" again.', 'ai-translator-for-translatepress' ),
+					'failed'  => __( 'The request failed. Check your connection and try again.', 'ai-translator-for-translatepress' ),
+					'passed'  => __( 'Passed', 'ai-translator-for-translatepress' ),
+					'fix'     => __( 'Fix first', 'ai-translator-for-translatepress' ),
+				)
+			) . ';',
+			'before'
+		);
+		wp_add_inline_script(
+			'aitp-admin',
 			'window.aitpQueue = ' . wp_json_encode(
 				array(
 					'ajax'  => admin_url( 'admin-ajax.php' ),
@@ -331,6 +350,7 @@ final class AITP_Admin {
 
 		if ( is_array( $result ) ) {
 			$this->render_test_result( $result );
+			delete_transient( 'aitp_test_' . get_current_user_id() ); // Shown once (D07).
 		}
 
 		echo '<form method="post" action="options.php" class="aitp-form">';
@@ -367,10 +387,10 @@ final class AITP_Admin {
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row"><label for="aitp-model">' . esc_html__( 'Model', 'ai-translator-for-translatepress' ) . '</label></th><td><input type="text" class="regular-text code" id="aitp-model" name="' . esc_attr( $name ) . '[model]" value="' . esc_attr( $s['model'] ) . '">';
-		echo '<p class="description">' . esc_html__( 'Model name exactly as the provider writes it, e.g. gemini-3.5-flash, gpt-4.1-mini, deepseek-flash.', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
+		echo '<p class="description">' . esc_html__( 'Model name exactly as the provider writes it, e.g. gemini-3.8-flash, gpt-4.1-mini, deepseek-flash.', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
 
 		echo '<tr><th scope="row">' . esc_html__( 'Thinking', 'ai-translator-for-translatepress' ) . '</th><td><select name="' . esc_attr( $name ) . '[thinking]">';
-		foreach ( array( 'off' => __( 'Minimal (fastest, recommended)', 'ai-translator-for-translatepress' ), 'low' => __( 'Low', 'ai-translator-for-translatepress' ), 'auto' => __( 'Model default', 'ai-translator-for-translatepress' ) ) as $v => $l ) {
+		foreach ( array( 'off' => __( 'As little as possible (fastest, recommended)', 'ai-translator-for-translatepress' ), 'low' => __( 'Low', 'ai-translator-for-translatepress' ), 'auto' => __( 'Model default', 'ai-translator-for-translatepress' ) ) as $v => $l ) {
 			echo '<option value="' . esc_attr( $v ) . '"' . selected( $s['thinking'], $v, false ) . '>' . esc_html( $l ) . '</option>';
 		}
 		echo '</select></td></tr>';
@@ -385,14 +405,14 @@ final class AITP_Admin {
 		echo '</table>';
 
 		echo '<h2>' . esc_html__( 'Translation rules', 'ai-translator-for-translatepress' ) . '</h2><table class="form-table" role="presentation">';
-		$this->textarea( 'protected_terms', __( 'Protected terms', 'ai-translator-for-translatepress' ), __( 'One per line. Brand and product names that must appear unchanged (exact spelling and capitals), e.g. OKAY EYEWEAR.', 'ai-translator-for-translatepress' ), $s, 5 );
-		$this->textarea( 'glossary', __( 'Glossary', 'ai-translator-for-translatepress' ), __( 'One rule per line: source term => language: preferred | alternative ; !forbidden. Language can be a code (fr, es_MX) or * for all. Example: tinted lenses => es_MX: micas tintadas | lentes tintados ; !polarizadas', 'ai-translator-for-translatepress' ), $s, 6 );
+		$this->textarea( 'protected_terms', __( 'Protected terms', 'ai-translator-for-translatepress' ), __( 'One per line. Brand and product names that must appear unchanged (exact spelling and capitals), e.g. Acme Pro.', 'ai-translator-for-translatepress' ), $s, 5 );
+		$this->textarea( 'glossary', __( 'Glossary', 'ai-translator-for-translatepress' ), __( 'One rule per line: source term => language: preferred | alternative ; !forbidden. Language can be a code (fr, es_MX) or * for all. Example: shopping cart => es_MX: carrito | carro ; !cesta', 'ai-translator-for-translatepress' ), $s, 6 );
 		$this->textarea( 'protected_patterns', __( 'Protected patterns', 'ai-translator-for-translatepress' ), __( 'Optional. One regular expression per line (without delimiters); every match must reappear unchanged. Technical standards (EN ISO 12312-1, ANSI Z80.3 …) and model codes (TR90, UV400) are protected automatically.', 'ai-translator-for-translatepress' ), $s, 3 );
-		$this->textarea( 'site_context', __( 'About the site', 'ai-translator-for-translatepress' ), __( 'Short description sent with every request: industry, audience, tone. Example: B2B manufacturer of kids sunglasses and optical frames; formal business tone.', 'ai-translator-for-translatepress' ), $s, 3 );
+		$this->textarea( 'site_context', __( 'About the site', 'ai-translator-for-translatepress' ), __( 'Short description sent with every request: industry, audience, tone. Example: online shop for handmade furniture; friendly, plain tone.', 'ai-translator-for-translatepress' ), $s, 3 );
 
 		echo '<tr><th scope="row">' . esc_html__( 'Checks', 'ai-translator-for-translatepress' ) . '</th><td>';
 		foreach ( array(
-			'code_guard'   => __( 'Model numbers and material codes must stay unchanged (TR90, UV400, OK-A1001)', 'ai-translator-for-translatepress' ),
+			'code_guard'   => __( 'Model numbers and product codes must stay unchanged (e.g. X200, AB-1001)', 'ai-translator-for-translatepress' ),
 			'size_guard'   => __( 'Size labels must stay unchanged (S, M, L, XL)', 'ai-translator-for-translatepress' ),
 			'claim_checks' => __( 'Flag added claims (guaranteed, certified, in stock, polarized, reinforced, best …)', 'ai-translator-for-translatepress' ),
 		) as $k => $l ) {
@@ -880,7 +900,7 @@ final class AITP_Admin {
 			}
 			$sources = array(
 				'Welcome to our online store.',
-				'Our sunglasses for kids block 100% of UVA and UVB rays (UV400).',
+				'Orders placed before 3 pm are shipped the same day.',
 			);
 			$log     = new AITP_Memory_Log();
 			$breaker = new AITP_Circuit_Breaker( new AITP_Memory_State() );

@@ -11,7 +11,7 @@
 function home_strings() {
 	$root  = dirname( __DIR__, 2 );
 	$files = array( "$root/includes/wp/class-aitp-admin-home.php" );
-	foreach ( array( 'class-aitp-switch.php', 'class-aitp-selfcheck.php' ) as $extra ) {
+	foreach ( array( 'class-aitp-connection-test.php', 'class-aitp-switch.php', 'class-aitp-selfcheck.php' ) as $extra ) {
 		if ( is_file( "$root/includes/wp/$extra" ) ) {
 			$files[] = "$root/includes/wp/$extra";
 		}
@@ -102,4 +102,51 @@ test( 'home page wording: no technical terms, every string translated', function
 	}
 	eq( array(), $bad, 'technical terms on the home page' );
 	eq( array(), $missing, 'home page strings without a Chinese translation' );
+} );
+
+test( 'home service drop-down: settings per service (D08: address emptied)', function () {
+	$p   = AITP_Provider_OpenAI::presets();
+	$old = array( 'provider' => 'openai', 'preset' => 'custom', 'base_url' => 'https://relay.example/v1', 'model' => 'my-model' );
+	eq( array( 'provider' => 'gemini', 'preset' => 'custom', 'base_url' => '', 'model' => 'gemini-3.8-flash' ), AITP_Home_Logic::service_settings( 'gemini', $old, array(), $p, 'gemini-3.8-flash' ) );
+	eq( array( 'provider' => 'openai', 'preset' => 'deepseek', 'base_url' => '', 'model' => 'deepseek-flash' ), AITP_Home_Logic::service_settings( 'deepseek', $old, array(), $p, 'x' ), 'other service: its model, address emptied' );
+	$ds = array( 'provider' => 'openai', 'preset' => 'deepseek', 'base_url' => '', 'model' => 'deepseek-chat' );
+	eq( 'deepseek-chat', AITP_Home_Logic::service_settings( 'deepseek', $ds, array(), $p, 'x' )['model'], 'same service: model kept' );
+	$g = array( 'provider' => 'gemini', 'preset' => 'openai', 'base_url' => '', 'model' => 'gemini-3.5-flash' );
+	eq( 'gemini-3.5-flash', AITP_Home_Logic::service_settings( 'gemini', $g, array(), $p, 'gemini-3.8-flash' )['model'], 'existing Gemini site keeps its model' );
+	$relay = array_merge( $g, array( 'base_url' => 'https://gemini-relay.example/v1beta' ) );
+	eq( 'https://gemini-relay.example/v1beta', AITP_Home_Logic::service_settings( 'gemini', $relay, array(), $p, 'x' )['base_url'], 'same service saved again: address kept' );
+	eq( '', AITP_Home_Logic::service_settings( 'openai', $relay, array(), $p, 'x' )['base_url'], 'other service: address emptied' );
+	eq( 'hunyuan-turbos-latest', AITP_Home_Logic::service_settings( 'hunyuan', $g, array(), $p, 'x' )['model'] );
+	eq( array( 'provider' => 'openai', 'preset' => 'custom', 'base_url' => 'https://r.example/v1', 'model' => 'm1' ), AITP_Home_Logic::service_settings( 'custom', $g, array( 'base_url' => ' https://r.example/v1 ', 'model' => 'm1' ), $p, 'x' ) );
+	eq( null, AITP_Home_Logic::service_settings( 'nonsense', $g, array(), $p, 'x' ) );
+	eq( 'gemini', AITP_Home_Logic::service_of( array( 'provider' => 'gemini', 'preset' => 'deepseek' ) ) );
+	eq( 'zhipu', AITP_Home_Logic::service_of( array( 'provider' => 'openai', 'preset' => 'zhipu' ) ) );
+} );
+
+test( 'home test counts only for the settings it was made with (D07)', function () {
+	$s   = array( 'provider' => 'gemini', 'preset' => 'openai', 'base_url' => '', 'model' => 'gemini-3.8-flash', 'thinking' => 'off', 'structured' => 'auto' );
+	$fp  = AITP_Home_Logic::fingerprint( $s, '', 'enc1' );
+	ok( $fp !== AITP_Home_Logic::fingerprint( $s, '', 'enc2' ), 'new key' );
+	ok( $fp !== AITP_Home_Logic::fingerprint( array_merge( $s, array( 'model' => 'gemini-3.5-flash' ) ), '', 'enc1' ), 'other model' );
+	ok( strpos( $fp, 'enc1' ) === false && strlen( $fp ) === 20, 'no key in it' );
+	$rec = array( 'fp' => $fp, 'results' => array( 'fr_FR' => array( 'ok' => true ), 'ja' => array( 'ok' => false ) ) );
+	$st  = AITP_Home_Logic::test_state( $rec, $fp, array( 'fr_FR', 'ja', 'ar' ) );
+	eq( array( true, false, array( 'fr_FR' ), array( 'ja' ), array( 'ar' ) ), array( $st['tested'], $st['ok'], $st['passed'], $st['failed'], $st['untested'] ) );
+	eq( true, AITP_Home_Logic::test_state( $rec, $fp, array( 'fr_FR' ) )['ok'] );
+	eq( false, AITP_Home_Logic::test_state( $rec, 'other', array( 'fr_FR' ) )['tested'], 'settings changed: not tested' );
+	eq( false, AITP_Home_Logic::test_state( $rec, $fp, array() )['ok'], 'no language: not ok' );
+} );
+
+test( 'home test sentence: site language, neutral, no numbers', function () {
+	eq( 'zh_CN', AITP_Home_Logic::test_sentence( 'zh_CN' )['src'] );
+	eq( 'en_US', AITP_Home_Logic::test_sentence( 'sv_SE' )['src'], 'unknown: English' );
+	foreach ( array( 'en_US', 'zh_CN', 'es_ES', 'fr_FR', 'de_DE', 'ja', 'pt_BR', 'it_IT', 'ru_RU', 'ko_KR' ) as $l ) {
+		$t = AITP_Home_Logic::test_sentence( $l )['text'];
+		ok( ! preg_match( '~\d~', $t ), "no digits ($l)" );
+		ok( stripos( $t, 'okay' ) === false && stripos( $t, 'sunglass' ) === false, "neutral ($l)" );
+	}
+	eq( 'key', AITP_Home_Logic::test_problem( 'auth' ) );
+	eq( 'balance', AITP_Home_Logic::test_problem( 'billing' ) );
+	eq( 'network', AITP_Home_Logic::test_problem( 'timeout' ) );
+	eq( 'other', AITP_Home_Logic::test_problem( 'misaligned' ) );
 } );

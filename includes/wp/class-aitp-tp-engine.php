@@ -134,8 +134,33 @@ class AITP_TP_Engine extends TRP_Machine_Translator {
 		return $out;
 	}
 
-	/** Not used: the connection test lives on the plugin's own settings page. */
+	/**
+	 * TranslatePress' "Test API" button (D04): translates one sentence into the first language,
+	 * and fails with the reason in plain words. TranslatePress prints the request it captured;
+	 * nothing is captured here, so the key is never shown.
+	 *
+	 * @return array|WP_Error
+	 */
 	public function test_request() {
-		return array();
+		global $wp_filter;
+		$langs = AITP_Queue::tp_languages();
+		if ( ! $langs ) {
+			return new WP_Error( 'aitp_test', __( 'Saved. Add a language to translate into in TranslatePress first, then test.', 'ai-translator-for-translatepress' ) );
+		}
+		$saved = isset( $wp_filter['http_api_debug'] ) ? $wp_filter['http_api_debug'] : null;
+		unset( $wp_filter['http_api_debug'] );
+		$r = AITP_Connection_Test::run( $langs[0], true );
+		if ( $saved !== null ) {
+			$wp_filter['http_api_debug'] = $saved; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+		if ( ! $r['ok'] ) {
+			return new WP_Error( 'aitp_test', AITP_Connection_Test::problem_text( $r['problem'] ) );
+		}
+		return array(
+			'model'       => $r['model'],
+			'source'      => $r['source'],
+			'translation' => $r['text'],
+			'ms'          => $r['ms'],
+		);
 	}
 }

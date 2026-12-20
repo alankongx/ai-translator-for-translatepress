@@ -28,7 +28,7 @@
 		if ( p === 'gemini' ) {
 			base.placeholder = 'https://generativelanguage.googleapis.com/v1beta';
 			if ( fromUser && ( ! model.value || model.value.indexOf( 'gemini' ) === -1 ) ) {
-				model.value = 'gemini-3.5-flash';
+				model.value = 'gemini-3.8-flash';
 			}
 		} else if ( preset && presets[ preset.value ] ) {
 			base.placeholder = presets[ preset.value ].base_url || 'https://';
@@ -144,6 +144,124 @@
 				b.disabled = true;
 				b.textContent = b.getAttribute( 'data-busy' ) || b.textContent;
 			}
+		} );
+	} );
+} )();
+
+// Home page, step 1: save the service, then try one sentence per language, one request each.
+( function () {
+	'use strict';
+	var cfg = window.aitpHome;
+	var form = document.querySelector( '.aitp-service-form' );
+	if ( ! cfg || ! form ) {
+		return;
+	}
+	var select = form.querySelector( '#aitp-h-service' );
+	var out = form.querySelector( '.aitp-test-out' );
+	var button = form.querySelector( '.aitp-save-test' );
+
+	function sync() {
+		var v = select.value;
+		form.querySelectorAll( '.aitp-custom-only' ).forEach( function ( el ) {
+			el.hidden = v !== 'custom';
+		} );
+		form.querySelectorAll( '.aitp-help-one' ).forEach( function ( el ) {
+			el.hidden = el.getAttribute( 'data-service' ) !== v;
+		} );
+	}
+	select.addEventListener( 'change', sync );
+	sync();
+
+	function post( data ) {
+		data.append( 'action', 'aitp_home' );
+		data.append( '_ajax_nonce', cfg.nonce );
+		return fetch( cfg.ajax, { method: 'POST', credentials: 'same-origin', body: data } ).then( function ( r ) {
+			return r.json();
+		} );
+	}
+	function line( kind, label, text ) {
+		var li = document.createElement( 'li' );
+		var tag = document.createElement( 'span' );
+		tag.className = 'aitp-tag aitp-tag-' + kind;
+		tag.textContent = kind === 'ok' ? cfg.passed : ( kind === 'red' ? cfg.fix : '…' );
+		var b = document.createElement( 'strong' );
+		b.textContent = label;
+		li.appendChild( tag );
+		li.appendChild( b );
+		li.appendChild( document.createTextNode( text ? ': ' + text : '' ) );
+		return li;
+	}
+	function say( text ) {
+		var p = document.createElement( 'p' );
+		p.textContent = text;
+		out.appendChild( p );
+	}
+	function done( label ) {
+		button.disabled = false;
+		button.textContent = label;
+	}
+
+	form.addEventListener( 'submit', function ( e ) {
+		e.preventDefault();
+		if ( button.disabled ) {
+			return;
+		}
+		var label = button.textContent;
+		button.disabled = true;
+		button.textContent = cfg.saving;
+		out.textContent = '';
+		var data = new FormData( form );
+		data.set( 'do', 'save' );
+		data.delete( 'action' );
+		data.delete( '_wpnonce' );
+		post( data ).then( function ( r ) {
+			if ( ! r || ! r.success ) {
+				say( r && r.data && r.data.message ? r.data.message : cfg.failed );
+				done( label );
+				return;
+			}
+			var list = document.createElement( 'ul' );
+			list.className = 'aitp-checklist';
+			out.appendChild( list );
+			var langs = r.data.languages;
+			var allOk = true;
+			var i = 0;
+			function next() {
+				if ( i >= langs.length ) {
+					if ( allOk ) {
+						say( cfg.allOk );
+						window.location.href = cfg.home;
+					} else {
+						say( cfg.someBad );
+						done( label );
+					}
+					return;
+				}
+				var l = langs[ i ];
+				var row = line( 'wait', l.name, cfg.testing.replace( '%s', l.name ) );
+				list.appendChild( row );
+				var d = new FormData();
+				d.append( 'do', 'test' );
+				d.append( 'lang', l.code );
+				if ( i === 0 ) {
+					d.append( 'first', '1' );
+				}
+				i++;
+				post( d ).then( function ( t ) {
+					var ok = t && t.success && t.data.ok;
+					allOk = allOk && ok;
+					list.replaceChild( line( ok ? 'ok' : 'red', l.name, t && t.data ? t.data.text || t.data.message : cfg.failed ), row );
+					next();
+				}, function () {
+					allOk = false;
+					list.replaceChild( line( 'red', l.name, cfg.failed ), row );
+					next();
+				} );
+			}
+			next();
+		}, function () {
+			say( cfg.failed );
+			done( label );
 		} );
 	} );
 } )();

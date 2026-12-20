@@ -217,16 +217,16 @@ msgid "Model"
 msgstr "模型"
 
 #: includes/wp/class-aitp-admin.php:306
-msgid "Model name exactly as the provider writes it, e.g. gemini-3.5-flash, gpt-4.1-mini, deepseek-flash."
-msgstr "按服务商写法填写模型名称，例如 gemini-3.5-flash、gpt-4.1-mini、deepseek-flash。"
+msgid "Model name exactly as the provider writes it, e.g. gemini-3.8-flash, gpt-4.1-mini, deepseek-flash."
+msgstr "按服务商写法填写模型名称，例如 gemini-3.8-flash、gpt-4.1-mini、deepseek-flash。"
 
 #: includes/wp/class-aitp-admin.php:308
 msgid "Thinking"
 msgstr "思考"
 
 #: includes/wp/class-aitp-admin.php:309
-msgid "Minimal (fastest, recommended)"
-msgstr "最少（最快，推荐）"
+msgid "As little as possible (fastest, recommended)"
+msgstr "尽量不思考（最快，推荐）"
 
 #: includes/wp/class-aitp-admin.php:309
 msgid "Low"
@@ -269,16 +269,16 @@ msgid "Protected terms"
 msgstr "保护词"
 
 #: includes/wp/class-aitp-admin.php:324
-msgid "One per line. Brand and product names that must appear unchanged (exact spelling and capitals), e.g. OKAY EYEWEAR."
-msgstr "每行一个。必须原样出现的品牌名和产品名（拼写和大小写都不能变），例如 OKAY EYEWEAR。"
+msgid "One per line. Brand and product names that must appear unchanged (exact spelling and capitals), e.g. Acme Pro."
+msgstr "每行一个。必须原样出现的品牌名和产品名（拼写和大小写都不能变），例如 Acme Pro。"
 
 #: includes/wp/class-aitp-admin.php:325
 msgid "Glossary"
 msgstr "术语表"
 
 #: includes/wp/class-aitp-admin.php:325
-msgid "One rule per line: source term => language: preferred | alternative ; !forbidden. Language can be a code (fr, es_MX) or * for all. Example: tinted lenses => es_MX: micas tintadas | lentes tintados ; !polarizadas"
-msgstr "每行一条：源词 => 语言: 首选 | 备选 ; !禁用词。语言可写代码（fr、es_MX），* 表示所有语言。例：tinted lenses => es_MX: micas tintadas | lentes tintados ; !polarizadas"
+msgid "One rule per line: source term => language: preferred | alternative ; !forbidden. Language can be a code (fr, es_MX) or * for all. Example: shopping cart => es_MX: carrito | carro ; !cesta"
+msgstr "每行一条：源词 => 语言: 首选 | 备选 ; !禁用词。语言可写代码（fr、es_MX），* 表示所有语言。例：shopping cart => es_MX: carrito | carro ; !cesta"
 
 #: includes/wp/class-aitp-admin.php:326
 msgid "Protected patterns"
@@ -293,16 +293,16 @@ msgid "About the site"
 msgstr "网站简介"
 
 #: includes/wp/class-aitp-admin.php:327
-msgid "Short description sent with every request: industry, audience, tone. Example: B2B manufacturer of kids sunglasses and optical frames; formal business tone."
-msgstr "每次请求都会附上的简短说明：行业、受众、语气。例：儿童太阳镜和光学镜架的 B2B 制造商；正式商务语气。"
+msgid "Short description sent with every request: industry, audience, tone. Example: online shop for handmade furniture; friendly, plain tone."
+msgstr "每次请求都会附上的简短说明：行业、受众、语气。例：卖手工家具的网店；语气亲切、平实。"
 
 #: includes/wp/class-aitp-admin.php:329
 msgid "Checks"
 msgstr "检查项"
 
 #: includes/wp/class-aitp-admin.php:331
-msgid "Model numbers and material codes must stay unchanged (TR90, UV400, OK-A1001)"
-msgstr "型号和材料代码必须保持不变（TR90、UV400、OK-A1001）"
+msgid "Model numbers and product codes must stay unchanged (e.g. X200, AB-1001)"
+msgstr "型号和产品编号必须保持不变（例如 X200、AB-1001）"
 
 #: includes/wp/class-aitp-admin.php:332
 msgid "Size labels must stay unchanged (S, M, L, XL)"
@@ -3202,3 +3202,156 @@ msgstr "三步就能设置好；现在的设置会存一份，随时能一键换
 
 msgid "Set it up"
 msgstr "去设置"
+
+msgid "Saved. Add a language to translate into in TranslatePress first, then test."
+msgstr "已保存。请先在 TranslatePress 里添加要翻译成的语言，再来测试。"
+
+msgid "Connected to %1$s. Tried in: %2$s."
+msgstr "已连上 %1$s，试翻过：%2$s。"
+
+msgid ", "
+msgstr "、"
+
+msgid "Google Gemini (recommended: low cost, fast)"
+msgstr "Google Gemini（推荐 · 便宜、快）"
+
+msgid "There is a free allowance; to translate a whole site, switch on paid use there."
+msgstr "有免费额度；要翻译整个网站，请在那里开通付费。"
+
+msgid "Add credit under Billing first, or the key does not work."
+msgstr "要先在 Billing（账单）里充值，不然密钥用不了。"
+
+msgid "Top up first; the key works once there is a balance."
+msgstr "要先充值，账户有余额密钥才能用。"
+
+msgid "Zhipu GLM"
+msgstr "智谱 GLM"
+
+msgid "You may be asked to verify your identity first."
+msgstr "可能要先做实名认证。"
+
+msgid "Add credit first."
+msgstr "要先充值。"
+
+msgid "Tencent Hunyuan (not tested by us yet)"
+msgstr "腾讯混元（未实测）"
+
+msgid "Tencent Cloud console"
+msgstr "腾讯云控制台"
+
+msgid "Not tested by us yet. New accounts may be sent to Tencent's TokenHub instead."
+msgstr "我们还没实测过。新开通的账号可能会被引到腾讯的 TokenHub。"
+
+msgid "Other service (enter its address)"
+msgstr "其它服务（自己填地址）"
+
+msgid "Enter the address and model name your provider gives you; the address usually ends in /v1."
+msgstr "填服务商给你的地址和模型名；地址一般以 /v1 结尾。"
+
+msgid "AI service"
+msgstr "AI 服务"
+
+msgid "Service address"
+msgstr "服务地址"
+
+msgid "Model name"
+msgstr "模型名"
+
+msgid "Key"
+msgstr "密钥"
+
+msgid "The key is set in the site's configuration file (wp-config.php)."
+msgstr "密钥写在网站的配置文件（wp-config.php）里。"
+
+msgid "Saved (ends in %s). Paste a new one to replace it."
+msgstr "已保存（结尾是 %s）。要换就贴一把新的。"
+
+msgid "Paste the key here"
+msgstr "把密钥贴在这里"
+
+msgid "Kept encrypted on your site and only sent to the AI service."
+msgstr "加密存在你的网站上，只发给 AI 服务。"
+
+msgid "Where do I get a key?"
+msgstr "密钥去哪里拿？"
+
+msgid "Sign in at %s."
+msgstr "登录 %s。"
+
+msgid "(opens in a new window)"
+msgstr "（在新窗口打开）"
+
+msgid "Create a key there."
+msgstr "在那里新建一把密钥。"
+
+msgid "Copy it, paste it into the Key box above, then press \"Save and test\"."
+msgstr "复制下来，贴到上面的「密钥」框里，再点「保存并测试」。"
+
+msgid "Save and test"
+msgstr "保存并测试"
+
+msgid "Passed"
+msgstr "通过"
+
+msgid "Fix first"
+msgstr "必须先改"
+
+msgid "a language"
+msgstr "一种语言"
+
+msgid "Choose an AI service."
+msgstr "请选一个 AI 服务。"
+
+msgid "Enter the service address and the model name."
+msgstr "请填服务地址和模型名。"
+
+msgid "Paste the key first."
+msgstr "请先贴上密钥。"
+
+msgid "Change the AI service"
+msgstr "修改 AI 服务"
+
+msgid "Unknown language."
+msgstr "不认识这种语言。"
+
+msgid "Unknown action."
+msgstr "不认识这个操作。"
+
+msgid "The key is not right. Copy it again from the service's website (without spaces) and save once more."
+msgstr "密钥不对。请从服务商网站重新复制一次（不要带空格），再保存一次。"
+
+msgid "The account has no balance or paid use is not switched on. Top up or switch it on at the service's website."
+msgstr "账户没余额，或者没开通付费。请到服务商网站充值或开通。"
+
+msgid "The service does not offer the chosen model. Choose the service again, or correct the model name in all settings."
+msgstr "这家服务没有选的这个模型。请重新选一次服务，或者到「全部设置」里改模型名。"
+
+msgid "The service says there were too many requests. Wait a minute and try again."
+msgstr "服务商说请求太多了。等一分钟再试。"
+
+msgid "The service could not be reached in time. Your web host may block it; try again, or ask the host."
+msgstr "没能及时连上服务商。可能是网站主机拦住了它；再试一次，或者问问主机商。"
+
+msgid "The service had an error on its side. Try again in a few minutes."
+msgstr "服务商那边出错了。过几分钟再试。"
+
+msgid "Nothing came back that could be used. The details are in pro tools → Status & log."
+msgstr "没有拿回能用的译文。详细情况在「专业工具 → 状态与日志」里。"
+
+msgid "Saving…"
+msgstr "正在保存……"
+
+msgid "Trying %s…"
+msgstr "正在试翻%s……"
+
+msgid "All languages passed. Opening the next step…"
+msgstr "全部语言都通过了，正在打开下一步……"
+
+msgid "Some languages did not pass; see above. Fix it and press \"Save and test\" again."
+msgstr "有语言没通过，看上面。改好以后再点一次「保存并测试」。"
+
+msgid "The request failed. Check your connection and try again."
+msgstr "请求没发出去。请检查网络后再试。"
+
+msgid "Take note"
+msgstr "要注意"

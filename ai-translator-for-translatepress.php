@@ -67,6 +67,7 @@ foreach ( array(
 	'wp/class-aitp-admin-pages.php',
 	'wp/class-aitp-admin-sitemap.php',
 	'wp/class-aitp-admin-home.php',
+	'wp/class-aitp-connection-test.php',
 	'wp/class-aitp-cache-purge.php',
 	'wp/class-aitp-audit.php',
 	'wp/class-aitp-autofix.php',
