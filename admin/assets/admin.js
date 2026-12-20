@@ -124,3 +124,26 @@
 		auto.click();
 	}
 } )();
+
+// Home page: buttons say "Working…" and cannot be pressed twice; forms with data-confirm ask first.
+( function () {
+	'use strict';
+	document.querySelectorAll( '.aitp-home form.aitp-inline-form' ).forEach( function ( f ) {
+		f.addEventListener( 'submit', function ( e ) {
+			var msg = f.getAttribute( 'data-confirm' );
+			if ( msg && ! window.confirm( msg ) ) {
+				e.preventDefault();
+				return;
+			}
+			var b = f.querySelector( 'button[type=submit]' );
+			if ( b ) {
+				if ( b.disabled ) {
+					e.preventDefault();
+					return;
+				}
+				b.disabled = true;
+				b.textContent = b.getAttribute( 'data-busy' ) || b.textContent;
+			}
+		} );
+	} );
+} )();

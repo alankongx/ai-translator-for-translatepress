@@ -247,6 +247,10 @@ final class AITP_Plugin {
 		AITP_Schema::install();       // Tables checked on every activation.
 		AITP_Schema::maybe_upgrade(); // Data steps and the version number when it changed.
 		self::heal_cron();
+		// A new site: the next admin page opens the home page (once; AITP_Admin::activation_redirect()).
+		if ( ! AITP_Settings::is_configured() && ! ( defined( 'WP_CLI' ) && WP_CLI ) ) {
+			set_transient( 'aitp_activation_redirect', 1, MINUTE_IN_SECONDS );
+		}
 	}
 
 	/**

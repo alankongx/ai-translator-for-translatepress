@@ -26,6 +26,7 @@ foreach ( array(
 	'core/class-aitp-pair-checker.php',
 	'core/class-aitp-sitemap-logic.php',
 	'core/class-aitp-sitemap-feed-logic.php',
+	'core/class-aitp-home-logic.php',
 	'providers/class-aitp-provider.php',
 	'providers/class-aitp-provider-gemini.php',
 	'providers/class-aitp-provider-openai.php',

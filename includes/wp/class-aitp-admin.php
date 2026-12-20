@@ -45,6 +45,8 @@ final class AITP_Admin {
 		AITP_Admin_Audit::boot();
 		AITP_Admin_Pages::boot();
 		AITP_Admin_Sitemap::boot();
+		AITP_Admin_Home::boot();
+		add_action( 'admin_init', array( __CLASS__, 'activation_redirect' ), 1 );
 		add_filter( 'plugin_action_links_' . plugin_basename( AITP_FILE ), array( $this, 'action_links' ) );
 	}
 
@@ -77,8 +79,27 @@ final class AITP_Admin {
 	 * @return array
 	 */
 	public function action_links( $links ) {
-		array_unshift( $links, '<a href="' . esc_url( self::url() ) . '">' . esc_html__( 'Settings', 'ai-translator-for-translatepress' ) . '</a>' );
+		array_unshift( $links, '<a href="' . esc_url( AITP_Admin_Home::url() ) . '">' . esc_html__( 'Settings', 'ai-translator-for-translatepress' ) . '</a>' );
 		return $links;
+	}
+
+	/**
+	 * After the plugin is first activated on its own (not in a bulk activation), the next admin
+	 * page opens the home page, once.
+	 */
+	public static function activation_redirect() {
+		if ( ! get_transient( 'aitp_activation_redirect' ) ) {
+			return;
+		}
+		if ( wp_doing_ajax() || ( defined( 'WP_CLI' ) && WP_CLI ) || is_network_admin() || ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		delete_transient( 'aitp_activation_redirect' );
+		if ( isset( $_GET['activate-multi'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+		wp_safe_redirect( AITP_Admin_Home::url() );
+		exit;
 	}
 
 	/**
@@ -160,7 +181,7 @@ final class AITP_Admin {
 			echo '<div class="notice notice-warning"><p>' . esc_html__( 'The plugin "HHG for TranslatePress" is also active. Only one translation engine is used at a time (TranslatePress → Automatic Translation → engine). Deactivate HHG after switching to AI Translator to avoid confusion.', 'ai-translator-for-translatepress' ) . '</p></div>';
 		}
 		if ( AITP_Settings::key_unreadable() ) {
-			echo '<div class="notice notice-error"><p>' . esc_html__( 'AI Translator: the saved API key can no longer be read (the site\'s secret keys in wp-config.php changed). Please enter the API key again.', 'ai-translator-for-translatepress' ) . ' <a href="' . esc_url( self::url() ) . '">' . esc_html__( 'Open settings', 'ai-translator-for-translatepress' ) . '</a></p></div>';
+			echo '<div class="notice notice-error"><p>' . esc_html__( 'AI Translator: the saved API key can no longer be read (the site\'s secret keys in wp-config.php changed). Please enter the API key again.', 'ai-translator-for-translatepress' ) . ' <a href="' . esc_url( AITP_Admin_Home::url( array( 'edit' => 'service' ) ) . '#aitp-service' ) . '">' . esc_html__( 'Open settings', 'ai-translator-for-translatepress' ) . '</a></p></div>';
 		}
 		if ( AITP_Plugin::engine_selected() && AITP_Plugin::automatic_translation_on() ) {
 			$b = AITP_Plugin::breaker()->state();
@@ -216,6 +237,8 @@ final class AITP_Admin {
 	 */
 	public function tp_status_card( $mt_settings ) {
 		$selected = is_array( $mt_settings ) && isset( $mt_settings['translation-engine'] ) && $mt_settings['translation-engine'] === AITP_TP_ENGINE;
+		// Another engine selected: one line pointing to the home page, which switches over in one click.
+		echo '<div class="aitp-tp-offer" style="' . ( $selected ? 'display:none;' : '' ) . 'margin:12px 0 24px;max-width:640px;padding:12px 16px;background:#fff;border:1px solid #dcdcde;border-left:4px solid #2271b1;"><p style="margin:0;"><strong>' . esc_html__( 'Translate with AI Translator', 'ai-translator-for-translatepress' ) . '</strong> — ' . esc_html__( 'set it up in three steps; your current settings are kept and can be restored with one click.', 'ai-translator-for-translatepress' ) . ' <a href="' . esc_url( AITP_Admin_Home::url() ) . '">' . esc_html__( 'Set it up', 'ai-translator-for-translatepress' ) . '</a></p></div>';
 		echo '<div class="aitp-tp-card" style="' . ( $selected ? '' : 'display:none;' ) . 'margin:12px 0 24px;max-width:640px;padding:12px 16px;background:#fff;border:1px solid #dcdcde;border-left:4px solid #2271b1;" data-aitp-engine="' . esc_attr( AITP_TP_ENGINE ) . '">';
 		echo '<p style="margin:0 0 6px;"><strong>' . esc_html__( 'AI Translator', 'ai-translator-for-translatepress' ) . '</strong></p>';
 		if ( ! AITP_Settings::is_configured() ) {
@@ -225,10 +248,10 @@ final class AITP_Admin {
 			$b = AITP_Plugin::breaker()->state();
 			echo '<p style="margin:0;">' . esc_html( sprintf( '%s · %s', $s['provider'] === 'openai' ? (string) wp_parse_url( AITP_Settings::effective_base_url(), PHP_URL_HOST ) : 'Google Gemini', $s['model'] ) ) . ' · ' . esc_html( self::breaker_label( $b['status'] ) ) . ' ';
 		}
-		echo '<a href="' . esc_url( self::url() ) . '">' . esc_html__( 'Open AI Translator settings', 'ai-translator-for-translatepress' ) . '</a></p>';
+		echo '<a href="' . esc_url( AITP_Admin_Home::url() ) . '">' . esc_html__( 'Open AI Translator settings', 'ai-translator-for-translatepress' ) . '</a></p>';
 		echo '<p class="description" style="margin:6px 0 0;">' . esc_html__( 'The daily character limit above also applies to AI Translator (sent characters, retries included).', 'ai-translator-for-translatepress' ) . '</p>';
 		echo '</div>';
-		echo '<script>(function(){var s=document.querySelector(\'select[name="trp_machine_translation_settings[translation-engine]"]\'),c=document.querySelector(".aitp-tp-card");if(!s||!c)return;function u(){c.style.display=s.value===c.getAttribute("data-aitp-engine")?"":"none";}s.addEventListener("change",u);u();var r=document.querySelectorAll(\'input[name="trp_machine_translation_settings[translation-engine]"]\');r.forEach(function(i){i.addEventListener("change",function(){c.style.display=(i.checked&&i.value===c.getAttribute("data-aitp-engine"))?"":"none";});});})();</script>';
+		echo '<script>(function(){var c=document.querySelector(".aitp-tp-card"),o=document.querySelector(".aitp-tp-offer");if(!c)return;function show(on){c.style.display=on?"":"none";if(o){o.style.display=on?"none":"";}}var s=document.querySelector(\'select[name="trp_machine_translation_settings[translation-engine]"]\');if(s){s.addEventListener("change",function(){show(s.value===c.getAttribute("data-aitp-engine"));});show(s.value===c.getAttribute("data-aitp-engine"));}document.querySelectorAll(\'input[name="trp_machine_translation_settings[translation-engine]"]\').forEach(function(i){i.addEventListener("change",function(){if(i.checked){show(i.value===c.getAttribute("data-aitp-engine"));}});});})();</script>';
 	}
 
 	/**
@@ -254,9 +277,9 @@ final class AITP_Admin {
 		if ( ! current_user_can( 'manage_options' ) ) {
 			return;
 		}
-		$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'settings'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'home'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$tabs = array(
-			'settings' => __( 'Settings', 'ai-translator-for-translatepress' ),
+			'settings' => __( 'All settings', 'ai-translator-for-translatepress' ),
 			'status'   => __( 'Status & log', 'ai-translator-for-translatepress' ),
 			'queue'    => __( 'Backfill queue', 'ai-translator-for-translatepress' ),
 			'review'   => __( 'Review list', 'ai-translator-for-translatepress' ),
@@ -264,10 +287,13 @@ final class AITP_Admin {
 			'sitemap'  => __( 'Sitemap sync', 'ai-translator-for-translatepress' ),
 			'pages'    => __( 'Page map & test journal', 'ai-translator-for-translatepress' ),
 		);
+		// The plain home page; the seven tabs of 0.6 are "Pro tools", each at its old address.
 		if ( ! isset( $tabs[ $tab ] ) ) {
-			$tab = 'settings';
+			AITP_Admin_Home::render();
+			return;
 		}
-		echo '<div class="wrap aitp-wrap"><h1>' . esc_html__( 'AI Translator for TranslatePress', 'ai-translator-for-translatepress' ) . '</h1>';
+		echo '<div class="wrap aitp-wrap"><p class="aitp-back"><a href="' . esc_url( AITP_Admin_Home::url() ) . '">' . esc_html__( '← Back to the home page', 'ai-translator-for-translatepress' ) . '</a></p>';
+		echo '<h1>' . esc_html__( 'AI Translator: pro tools', 'ai-translator-for-translatepress' ) . '</h1>';
 		echo '<nav class="nav-tab-wrapper">';
 		foreach ( $tabs as $k => $label ) {
 			echo '<a class="nav-tab' . ( $k === $tab ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( $k ) ) . '">' . esc_html( $label ) . '</a>';
