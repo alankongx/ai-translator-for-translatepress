@@ -3,7 +3,7 @@
  * Plugin Name:       AI Translator for TranslatePress
  * Plugin URI:        https://github.com/alankongx/ai-translator-for-translatepress
  * Description:       Translation engine for TranslatePress using Google Gemini or any OpenAI-compatible API. Translations are mapped by ID and validated before TranslatePress saves them; failed strings stay untranslated and are retried later instead of being saved wrong. It also keeps the dates of translated addresses in the Yoast SEO sitemap in step with translation fixes that were checked.
- * Version:           0.6.6
+ * Version:           0.7.0
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            alankongx
@@ -25,7 +25,7 @@ if ( defined( 'AITP_VERSION' ) ) {
 	return; // Another copy is already loaded.
 }
 
-define( 'AITP_VERSION', '0.6.6' );
+define( 'AITP_VERSION', '0.7.0' );
 define( 'AITP_FILE', __FILE__ );
 define( 'AITP_DIR', plugin_dir_path( __FILE__ ) );
 define( 'AITP_URL', plugin_dir_url( __FILE__ ) );

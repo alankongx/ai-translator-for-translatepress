@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 0.6.6
+Stable tag: 0.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -94,10 +94,13 @@ With Yoast SEO and TranslatePress SEO Pack active, Settings → AI Translator �
 == Installation ==
 
 1. Upload the zip under Plugins → Add New → Upload Plugin and activate it.
-2. Open Settings → AI Translator, choose the API type, paste the API key, enter the model and save.
-3. Press "Run connection test".
-4. In TranslatePress → Settings → Automatic Translation, turn automatic translation on and choose "AI Translator (Gemini / OpenAI-compatible)" as the engine.
-5. Add your brand names under Protected terms.
+2. Open Settings → AI Translator. The home page takes you through three steps on one page:
+   1. Connect the AI service: choose the service, paste the key, press "Save and test" (one sentence is translated into every language).
+   2. Start using it: a pre-launch check runs first (it only looks; about a minute). TranslatePress' settings are saved before the switch, and "Switch back to the old translation service" is always at the foot of the page.
+   3. Done: optionally translate the whole site now.
+3. Add your brand names under Pro tools → Settings → Protected terms.
+
+The manual way still works: Pro tools → Settings, then TranslatePress → Settings → Automatic Translation → "AI Translator (Gemini / OpenAI-compatible)".
 
 = Switching from another engine (for example HHG for TranslatePress) =
 
@@ -130,6 +133,14 @@ Updates come from the GitHub releases of this plugin. To turn update checks off:
 == Changelog ==
 
 = 0.7.0 (in progress, not released) =
+* New: a home page for people who are not technical. Three steps on one page to start (connect the AI service with a test per language, a pre-launch check, the switch), then three figures: translated today, spent this month (from a price list under Pro tools → Settings), pages in other languages not finished (count, finish now, pause). The seven tabs of 0.6 stay at their addresses as "Pro tools".
+* New: pre-launch check — TranslatePress, the AI service, server limits, internal access, scheduled tasks, right-to-left languages, WordPress language files, what the old translation plugin still does to pages. Optional right-to-left fix for themes that do not set the direction.
+* New: "Switch back to the old translation service": TranslatePress' settings are saved before the switch (last three) and written back in one go. Deactivating this plugin pauses automatic translation if this engine was selected; activating it again resumes it.
+* New: "Fix old translations" card — check (read-only), then "Fix them all": a trial batch first, then batches of 200 until done; it stops by itself when more than 5% of a batch is still wrong; undone as one; a spreadsheet of what the AI could not fix; behind a CDN, the addresses to purge.
+* New: "Sitemap" card with one switch (only with Yoast SEO and the SEO Pack).
+* Answers of the admin's AJAX requests are in the admin's own language (TranslatePress switched them to the site language).
+* Updates from GitHub keep the plugin's folder name, so a site that installed it under another folder name (for example from "Download ZIP") stays active after the update.
+* Uninstall also removes the page list task and the home page's options.
 * New: Sitemap sync. The separate plugin "Alan Multilingual Sitemap Sync" 1.1.0 is now part of this plugin (same tables, same output), and repairs that passed their check are recorded by themselves. Off unless Yoast SEO and TranslatePress SEO Pack are active; observe mode by default. Going back to the stand-alone plugin: switch this part off first; the stand-alone plugin starts in observe mode again when activated.
 * Requires TranslatePress 3.3.5 or newer; older versions get an admin notice and the engine is not offered.
 * One text that the provider's content review refuses (HTTP 400 "Content Exists Risk" and similar) no longer pauses the engine: failed batches are split in halves until the one text is isolated; the rest of the batch is translated. The same applies to timeouts, safety blocks, truncated or unreadable answers.

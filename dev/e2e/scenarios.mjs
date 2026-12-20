@@ -2327,6 +2327,17 @@ const S = {
 			} );
 		}
 
+		// 13. Updates from GitHub land in the folder the site already uses (B16).
+		{
+			const u = json( wp( 'eval-file', '/e2e/updater-folder.php' ) );
+			record( 'home: an update keeps the plugin folder name', u, {
+				renamed_to_folder_in_use: u.renamed === true && u.hooked === true,
+				other_plugins_untouched: u.other_untouched === true && u.upload_untouched === true,
+				not_this_plugin_untouched: u.junk_untouched === true,
+				right_name_kept: u.same_kept === true,
+			} );
+		}
+
 		// Leave the site as the other scenarios expect it.
 		tryWp( 'plugin', 'deactivate', 'demo-old-engine' );
 		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused", "aitp_fixall") as $o) delete_option($o); echo "{}";' );
