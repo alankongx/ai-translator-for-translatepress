@@ -184,3 +184,40 @@ test( 'switching back: keys read back differently are named', function () {
 	eq( array( 'machine_translation_limit' ), AITP_Home_Logic::changed_keys( $want, array_merge( $want, array( 'machine_translation_limit' => '1000000' ) ) ), 'type counts: the value must come back as it was' );
 	eq( array( 'machine-translation', 'extra' ), AITP_Home_Logic::changed_keys( $want, array( 'translation-engine' => 'hhg', 'machine_translation_limit' => 1000000, 'extra' => 1 ) ), 'missing and added keys' );
 } );
+
+test( 'prices: default list, reading lines, matching the model', function () {
+	$p = AITP_Home_Logic::parse_prices( AITP_Home_Logic::default_prices() );
+	eq( array(), $p['errors'] );
+	eq( array( 0.75, 3.75 ), $p['prices']['gemini-3.8-flash'] );
+	$q = AITP_Home_Logic::parse_prices( "# comment\nMy-Model = $1.5 / $6\nbad line\nother=0.1,0.4\n\n" );
+	eq( array( 'bad line' ), $q['errors'] );
+	eq( array( 1.5, 6.0 ), AITP_Home_Logic::price_for( 'my-model', $q['prices'] ), 'case ignored, $ allowed' );
+	eq( array( 0.1, 0.4 ), AITP_Home_Logic::price_for( 'other', $q['prices'] ), 'comma between the two' );
+	eq( array( 0.75, 3.75 ), AITP_Home_Logic::price_for( 'google/gemini-3.8-flash', $p['prices'] ), 'OpenRouter name' );
+	eq( null, AITP_Home_Logic::price_for( 'gpt-unknown', $p['prices'] ) );
+} );
+
+test( 'costs: thinking billed as output, month total, rough range', function () {
+	eq( 4.5, AITP_Home_Logic::cost( array( 'input' => 1000000, 'output' => 500000, 'thinking' => 500000 ), array( 0.5, 4.0 ) ) );
+	$all = array(
+		'2026-11-30' => array( 'fr_FR' => array( 'input' => 999, 'output' => 999 ) ),
+		'2026-12-01' => array( 'fr_FR' => array( 'input' => 10, 'output' => 5, 'thinking' => 1, 'requests' => 1 ), 'ja' => array( 'input' => 20, 'output' => 7, 'requests' => 2 ) ),
+		'2026-12-19' => array( 'ar' => array( 'input' => 3, 'output' => 1, 'requests' => 1 ) ),
+	);
+	eq( array( 'input' => 33, 'output' => 13, 'thinking' => 1, 'requests' => 4 ), AITP_Home_Logic::month_usage( $all, '2026-12' ) );
+	list( $lo, $hi ) = AITP_Home_Logic::estimate_cost( 1000000, array( 0.75, 3.75 ) );
+	ok( $lo > 0 && $hi > $lo * 2, 'a range, not one number' );
+	eq( array( 0.0, 0.0 ), AITP_Home_Logic::estimate_cost( -5, array( 1, 1 ) ) );
+} );
+
+test( 'dollars and durations in plain form', function () {
+	eq( '0', AITP_Home_Logic::usd( 0 ) );
+	eq( '< 0.01', AITP_Home_Logic::usd( 0.004 ) );
+	eq( '0.42', AITP_Home_Logic::usd( 0.4249 ) );
+	eq( '12.5', AITP_Home_Logic::usd( 12.46 ) );
+	eq( '1,235', AITP_Home_Logic::usd( 1234.7 ) );
+	eq( array( 1, 'minutes' ), AITP_Home_Logic::duration( 0.001 ) );
+	eq( array( 45, 'minutes' ), AITP_Home_Logic::duration( 0.74 ) );
+	eq( array( 3, 'hours' ), AITP_Home_Logic::duration( 2.2 ) );
+	eq( array( 2, 'days' ), AITP_Home_Logic::duration( 40 ) );
+} );

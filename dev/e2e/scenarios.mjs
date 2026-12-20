@@ -2203,6 +2203,47 @@ const S = {
 			unknown_tab_is_home: bogus.status === 200 && /aitp-home/.test( bogus.html ),
 		} );
 
+		// 10. The normal home page: what was translated today, what this month cost, what is left;
+		//     count the pages, finish them, pause; a model without a price; plain words; fast.
+		setEngine( 'aitp' );
+		{
+		const keep = ev( 'echo wp_json_encode(array("usage" => get_option("aitp_usage", array()), "settings" => get_option("aitp_settings")));' );
+		ev( 'global $wpdb; foreach (array("queue", "review") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state", "aitp_queue_sync", "aitp_queue_settings") as $o) delete_option($o); update_option("aitp_onboarding", "done"); $s = get_option("aitp_settings"); $s["model"] = "gemini-3.5-flash"; $s["prices"] = AITP_Home_Logic::default_prices(); update_option("aitp_settings", $s); update_option("aitp_usage", array(gmdate("Y-m-d") => array("fr_FR" => array("input" => 1000000, "output" => 100000, "thinking" => 0, "requests" => 3)))); $wpdb->insert(AITP_Schema::table("log"), array("created_at" => current_time("mysql", true), "level" => "info", "event" => "call", "target_locale" => "fr_FR", "data" => wp_json_encode(array("translated" => 7777)))); echo "{}";' );
+		const n0 = await page(); // Step 3 offers to translate the whole site now; then the home page.
+		const offer = /class="aitp-optional"/.test( n0.html ) && /name="do" value="fill"/.test( n0.html );
+		await post( formNonce( n0.html ), { do: 'onboarding_done' } );
+		await page(); // Warm up.
+		const t10 = Date.now();
+		const n1 = await page();
+		const ms = Date.now() - t10;
+		const want = ev( '$n = AITP_Admin_Home::numbers(); echo wp_json_encode(array("today" => $n["today"], "month" => $n["month"], "usd" => AITP_Home_Logic::usd($n["month"])));' );
+		const v1 = visible( n1.html );
+		const j10 = jargon( v1 );
+		await post( formNonce( n1.html ), { do: 'count' } );
+		const n2 = await page();
+		const left = ev( 'echo wp_json_encode(AITP_Queue::estimate());' ).left;
+		await post( formNonce( n2.html ), { do: 'fill' } );
+		const q1 = ev( 'echo wp_json_encode(AITP_Queue::state());' ).status;
+		const n3 = await page();
+		await post( formNonce( n3.html ), { do: 'pause_fill' } );
+		const q2 = ev( 'echo wp_json_encode(AITP_Queue::state());' ).status;
+		const n4 = await page();
+		ev( '$s = get_option("aitp_settings"); $s["model"] = "mystery-model-9"; update_option("aitp_settings", $s); echo "{}";' );
+		const n5 = await page();
+		record( 'home: the normal home page shows today, this month and what is left', { ms, want, left, q1, q2, jargon: j10, offer }, {
+			step3_offers_the_whole_site: offer,
+			page_ok: [ n1, n2, n3, n4, n5 ].every( ( r ) => r.status === 200 && clean( r.html ) ) && ( n1.html.match( /class="aitp-tile"/g ) || [] ).length === 3,
+			fast: ms < 1000,
+			plain_words: j10.length === 0,
+			today_counts_the_log: want.today >= 7777 && v1.includes( want.today.toLocaleString( 'en-US' ) ),
+			month_cost_from_usage_and_price: Math.abs( want.month - 2.4 ) < 1e-9 && v1.includes( '约 ' + want.usd + ' 美元' ),
+			counted: left === 54 && /清点完了：9 个页面，54 个外语页面/.test( unesc( n2.html ) ),
+			fill_starts_and_pause_stops: q1 === 'running' && /暂停/.test( visible( n3.html ) ) && q2 === 'stopped' && /已暂停/.test( unesc( n4.html ) ),
+			unknown_price_asks_for_it: /tab=settings#aitp-prices/.test( n5.html ) && /不知道这个模型的价格/.test( unesc( n5.html ) ),
+		} );
+		ev( 'global $wpdb; update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_queue"); foreach (array("aitp_queue_state", "aitp_queue_sync") as $o) delete_option($o); echo "{}";', keep );
+		}
+
 		// Leave the site as the other scenarios expect it.
 		tryWp( 'plugin', 'deactivate', 'demo-old-engine' );
 		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused") as $o) delete_option($o); echo "{}";' );

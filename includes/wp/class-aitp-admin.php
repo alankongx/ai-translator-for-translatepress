@@ -465,6 +465,10 @@ final class AITP_Admin {
 		$this->number( 'log_days', __( 'Keep log (days)', 'ai-translator-for-translatepress' ), '', $s, 1, 90 );
 		echo '</table>';
 
+		echo '<h2 id="aitp-prices-heading">' . esc_html__( 'Prices', 'ai-translator-for-translatepress' ) . '</h2><table class="form-table" role="presentation">';
+		$this->textarea( 'prices', __( 'US dollars per million tokens', 'ai-translator-for-translatepress' ), __( 'One model per line: model = input / output (thinking is billed as output). Used for the costs on the home page; the provider\'s price page is authoritative.', 'ai-translator-for-translatepress' ), $s, 5 );
+		echo '</table>';
+
 		submit_button();
 		echo '</form>';
 

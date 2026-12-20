@@ -46,6 +46,7 @@ final class AITP_Settings {
 			'http_timeout'       => 30,
 			'log_days'           => 14,
 			'rtl_fallback'       => 0, // 0.7.0: always show right-to-left languages right to left.
+			'prices'             => AITP_Home_Logic::default_prices(), // 0.7.0: USD per million tokens, for the costs on the home page.
 		);
 	}
 
@@ -354,7 +355,7 @@ final class AITP_Settings {
 
 		// Stored as plain text and always escaped on output; sanitize_textarea_field() is not used
 		// because it would remove "%de"-like sequences and "<" from terms, patterns and glossaries.
-		foreach ( array( 'protected_terms' => 20000, 'protected_patterns' => 5000, 'glossary' => 20000, 'site_context' => 4000 ) as $k => $max ) {
+		foreach ( array( 'protected_terms' => 20000, 'protected_patterns' => 5000, 'glossary' => 20000, 'site_context' => 4000, 'prices' => 4000 ) as $k => $max ) {
 			if ( isset( $in[ $k ] ) ) {
 				$out[ $k ] = self::clean_text( $in[ $k ], $max );
 			}
@@ -371,6 +372,14 @@ final class AITP_Settings {
 			if ( $g['errors'] ) {
 				/* translators: %s: list of lines */
 				add_settings_error( self::OPTION, 'aitp_glossary', sprintf( __( 'These glossary lines could not be read and are ignored: %s', 'ai-translator-for-translatepress' ), implode( ' | ', array_map( 'esc_html', $g['errors'] ) ) ) );
+			}
+		}
+
+		if ( isset( $in['prices'] ) ) {
+			$p = AITP_Home_Logic::parse_prices( $out['prices'] );
+			if ( $p['errors'] ) {
+				/* translators: %s: list of lines */
+				add_settings_error( self::OPTION, 'aitp_prices', sprintf( __( 'These price lines could not be read and are ignored: %s', 'ai-translator-for-translatepress' ), implode( ' | ', array_map( 'esc_html', $p['errors'] ) ) ) );
 			}
 		}
 

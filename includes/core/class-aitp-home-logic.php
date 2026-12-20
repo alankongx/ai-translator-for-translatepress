@@ -361,6 +361,137 @@ final class AITP_Home_Logic {
 		return 'other';
 	}
 
+	/* -------------------------------------------------------------------------------------
+	 * Costs (D12, D15). Prices are USD per million tokens; thinking tokens are billed as output.
+	 * ----------------------------------------------------------------------------------- */
+
+	/**
+	 * Prices filled in for the recommended models (checked 2026-12-19; the providers' price
+	 * pages are authoritative, the owner can change them in all settings).
+	 *
+	 * @return string One "model = input / output" per line.
+	 */
+	public static function default_prices() {
+		return "gemini-3.8-flash = 0.75 / 3.75\ngemini-3.5-flash = 1.50 / 9.00\ngemini-3.5-flash-lite = 0.30 / 2.50\ndeepseek-flash = 0.15 / 0.60";
+	}
+
+	/**
+	 * @param string $text One "model = input / output" per line.
+	 * @return array{prices:array<string,float[]>,errors:string[]}
+	 */
+	public static function parse_prices( $text ) {
+		$out = array( 'prices' => array(), 'errors' => array() );
+		foreach ( preg_split( '~\R~', (string) $text ) as $line ) {
+			$line = trim( $line );
+			if ( $line === '' || $line[0] === '#' ) {
+				continue;
+			}
+			if ( preg_match( '~^([^=]+?)\s*=\s*\$?\s*([0-9]+(?:\.[0-9]+)?)\s*[/,]\s*\$?\s*([0-9]+(?:\.[0-9]+)?)\s*$~', $line, $m ) ) {
+				$out['prices'][ strtolower( trim( $m[1] ) ) ] = array( (float) $m[2], (float) $m[3] );
+			} else {
+				$out['errors'][] = $line;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param string $model  Model in use (OpenRouter names like google/gemini-3.8-flash match too).
+	 * @param array  $prices parse_prices()['prices'].
+	 * @return float[]|null [input, output] per million tokens, or null when unknown.
+	 */
+	public static function price_for( $model, array $prices ) {
+		$model = strtolower( trim( (string) $model ) );
+		if ( isset( $prices[ $model ] ) ) {
+			return $prices[ $model ];
+		}
+		$base = substr( (string) strrchr( '/' . $model, '/' ), 1 );
+		return isset( $prices[ $base ] ) ? $prices[ $base ] : null;
+	}
+
+	/**
+	 * @param array   $usage {input, output, thinking}.
+	 * @param float[] $price [input, output].
+	 * @return float USD.
+	 */
+	public static function cost( array $usage, array $price ) {
+		$in  = isset( $usage['input'] ) ? (int) $usage['input'] : 0;
+		$out = ( isset( $usage['output'] ) ? (int) $usage['output'] : 0 ) + ( isset( $usage['thinking'] ) ? (int) $usage['thinking'] : 0 );
+		return ( $in * $price[0] + $out * $price[1] ) / 1000000;
+	}
+
+	/**
+	 * Usage of one month, from the daily totals of aitp_usage.
+	 *
+	 * @param array  $all   Day (Y-m-d) => language => {input, output, thinking, requests}.
+	 * @param string $month Y-m.
+	 * @return array{input:int,output:int,thinking:int,requests:int}
+	 */
+	public static function month_usage( array $all, $month ) {
+		$sum = array( 'input' => 0, 'output' => 0, 'thinking' => 0, 'requests' => 0 );
+		foreach ( $all as $day => $langs ) {
+			if ( strpos( (string) $day, (string) $month . '-' ) !== 0 || ! is_array( $langs ) ) {
+				continue;
+			}
+			foreach ( $langs as $row ) {
+				foreach ( $sum as $k => $_ ) {
+					$sum[ $k ] += is_array( $row ) && isset( $row[ $k ] ) ? (int) $row[ $k ] : 0;
+				}
+			}
+		}
+		return $sum;
+	}
+
+	/**
+	 * Rough cost of translating text that has not been translated yet, as a range: per source
+	 * byte about 0.25 to 0.55 input tokens (the text plus the instructions sent with every
+	 * request) and 0.2 to 0.5 output tokens (languages differ a lot).
+	 *
+	 * @param int     $bytes Source bytes still to translate.
+	 * @param float[] $price [input, output].
+	 * @return float[] [low, high] USD.
+	 */
+	public static function estimate_cost( $bytes, array $price ) {
+		$bytes = max( 0, (int) $bytes );
+		$low   = ( $bytes * 0.25 * $price[0] + $bytes * 0.2 * $price[1] ) / 1000000;
+		$high  = ( $bytes * 0.55 * $price[0] + $bytes * 0.5 * $price[1] ) / 1000000;
+		return array( $low, $high );
+	}
+
+	/**
+	 * Dollars for the home page: two decimals, more for small amounts, "< 0.01" below a cent.
+	 *
+	 * @param float $usd Amount.
+	 * @return string
+	 */
+	public static function usd( $usd ) {
+		$usd = (float) $usd;
+		if ( $usd <= 0 ) {
+			return '0';
+		}
+		if ( $usd < 0.01 ) {
+			return '< 0.01';
+		}
+		return number_format( $usd, $usd < 10 ? 2 : ( $usd < 1000 ? 1 : 0 ), '.', ',' );
+	}
+
+	/**
+	 * Hours in the largest whole unit the home page uses.
+	 *
+	 * @param float $hours Hours.
+	 * @return array{0:int,1:string} [amount, minutes|hours|days].
+	 */
+	public static function duration( $hours ) {
+		$hours = max( 0, (float) $hours );
+		if ( $hours < 1 ) {
+			return array( max( 1, (int) ceil( $hours * 60 ) ), 'minutes' );
+		}
+		if ( $hours < 36 ) {
+			return array( (int) ceil( $hours ), 'hours' );
+		}
+		return array( (int) ceil( $hours / 24 ), 'days' );
+	}
+
 	/**
 	 * Keys that differ between what was written and what was read back (switching back, D02).
 	 *

@@ -566,7 +566,103 @@ final class AITP_Admin_Home {
 	/** @param array $f Facts. */
 	private static function render_step_done( array $f ) {
 		echo '<p class="aitp-big">' . esc_html__( 'All set. When visitors open a page in another language, it is translated automatically.', 'ai-translator-for-translatepress' ) . '</p>';
+		$n = self::numbers();
+		echo '<div class="aitp-optional"><p><strong>' . esc_html__( 'Optional: translate the whole site now', 'ai-translator-for-translatepress' ) . '</strong></p><p>' . esc_html( self::fill_summary( $n ) ) . ' ' . esc_html__( 'You can also skip this: pages are translated when visitors open them.', 'ai-translator-for-translatepress' ) . '</p>';
+		if ( $f['loopback_ok'] !== false ) {
+			self::action_button( 'fill', __( 'Translate the whole site now', 'ai-translator-for-translatepress' ), 'button' );
+		}
+		echo '</div>';
 		self::action_button( 'onboarding_done', __( 'Go to the home page', 'ai-translator-for-translatepress' ), 'button button-primary' );
+	}
+
+	/**
+	 * Figures of the normal home page, read from what already exists (no table of its own).
+	 *
+	 * @return array
+	 */
+	public static function numbers() {
+		global $wpdb;
+		$s     = AITP_Settings::get();
+		$since = gmdate( 'Y-m-d H:i:s', ( new DateTime( 'today', wp_timezone() ) )->getTimestamp() );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows  = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT data FROM ' . AITP_Schema::table( 'log' ) . " WHERE event = 'call' AND created_at >= %s ORDER BY id DESC LIMIT 20000", $since ) );
+		$today = 0;
+		foreach ( $rows as $json ) {
+			$d      = json_decode( (string) $json, true );
+			$today += is_array( $d ) && isset( $d['translated'] ) ? (int) $d['translated'] : 0;
+		}
+		$price = AITP_Home_Logic::price_for( (string) $s['model'], AITP_Home_Logic::parse_prices( (string) $s['prices'] )['prices'] );
+		$all   = get_option( AITP_WP_Usage::OPTION, array() );
+		$month = AITP_Home_Logic::month_usage( is_array( $all ) ? $all : array(), gmdate( 'Y-m' ) );
+		$est   = AITP_Queue::estimate();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$open  = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . AITP_Schema::table( 'review' ) . " WHERE status = 'open'" );
+		return array(
+			'today'   => $today,
+			'price'   => $price,
+			'month'   => $price ? AITP_Home_Logic::cost( $month, $price ) : null,
+			'listed'  => (bool) AITP_Queue::progress(),
+			'listing' => AITP_Queue::sync_state() !== null,
+			'left'    => (int) $est['left'],
+			'hours'   => (float) $est['hours'],
+			'cost'    => $price && $est['avg'] > 0 ? AITP_Home_Logic::estimate_cost( (int) $est['left'] * (int) $est['avg'], $price ) : null,
+			'queue'   => AITP_Queue::state(),
+			'review'  => $open,
+		);
+	}
+
+	/**
+	 * @param float $hours Hours.
+	 * @return string "about 3 h".
+	 */
+	private static function duration_text( $hours ) {
+		list( $n, $unit ) = AITP_Home_Logic::duration( $hours );
+		$n = number_format_i18n( $n );
+		if ( $unit === 'minutes' ) {
+			/* translators: %s: number of minutes */
+			return sprintf( __( 'about %s min', 'ai-translator-for-translatepress' ), $n );
+		}
+		if ( $unit === 'hours' ) {
+			/* translators: %s: number of hours */
+			return sprintf( __( 'about %s h', 'ai-translator-for-translatepress' ), $n );
+		}
+		/* translators: %s: number of days */
+		return sprintf( __( 'about %s days', 'ai-translator-for-translatepress' ), $n );
+	}
+
+	/**
+	 * @param float[] $range [low, high] USD.
+	 * @return string "US$ 0.20 – 0.60".
+	 */
+	private static function usd_range( array $range ) {
+		$lo = AITP_Home_Logic::usd( $range[0] );
+		$hi = AITP_Home_Logic::usd( $range[1] );
+		/* translators: 1: low amount, 2: high amount (US dollars) */
+		return $lo === $hi ? sprintf( __( 'about US$ %s', 'ai-translator-for-translatepress' ), $lo ) : sprintf( __( 'about US$ %1$s – %2$s', 'ai-translator-for-translatepress' ), $lo, $hi );
+	}
+
+	/**
+	 * One sentence: how much is left and what finishing it takes.
+	 *
+	 * @param array $n numbers().
+	 * @return string
+	 */
+	private static function fill_summary( array $n ) {
+		if ( $n['listing'] ) {
+			return __( 'The pages of the site are being counted; the time and cost show here when that is done.', 'ai-translator-for-translatepress' );
+		}
+		if ( ! $n['listed'] ) {
+			return __( 'The pages of the site have not been counted yet; that happens first.', 'ai-translator-for-translatepress' );
+		}
+		if ( ! $n['left'] ) {
+			return __( 'Every page has been translated.', 'ai-translator-for-translatepress' );
+		}
+		if ( $n['cost'] ) {
+			/* translators: 1: number of pages, 2: time, 3: amount */
+			return sprintf( __( '%1$s pages in other languages are not finished; translating them takes %2$s and costs %3$s.', 'ai-translator-for-translatepress' ), number_format_i18n( $n['left'] ), self::duration_text( $n['hours'] ), self::usd_range( $n['cost'] ) );
+		}
+		/* translators: 1: number of pages, 2: time */
+		return sprintf( __( '%1$s pages in other languages are not finished; translating them takes %2$s. The cost can be estimated once a few pages are done.', 'ai-translator-for-translatepress' ), number_format_i18n( $n['left'] ), self::duration_text( $n['hours'] ) );
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -581,8 +677,64 @@ final class AITP_Admin_Home {
 			echo '</div>';
 		}
 		$ok = $f['mt_on'] && $f['breaker'] === 'closed';
-		echo '<div class="aitp-card aitp-status ' . ( $ok ? 'is-ok' : 'is-warn' ) . '"><p class="aitp-big">' . esc_html( $ok ? __( 'Translation is working.', 'ai-translator-for-translatepress' ) : __( 'Translation needs a look (see above).', 'ai-translator-for-translatepress' ) ) . '</p></div>';
+		echo '<div class="aitp-card aitp-status ' . ( $ok ? 'is-ok' : 'is-warn' ) . '"><p class="aitp-big">' . esc_html( $ok ? __( 'Translation is working.', 'ai-translator-for-translatepress' ) : __( 'Translation needs a look (see above).', 'ai-translator-for-translatepress' ) ) . '</p>';
+		$n = self::numbers();
+		self::render_numbers( $f, $n );
+		if ( $n['review'] > 0 ) {
+			/* translators: %s: number of translations */
+			echo '<p>' . esc_html( sprintf( __( '%s translations the AI was not sure about.', 'ai-translator-for-translatepress' ), number_format_i18n( $n['review'] ) ) ) . ' <a href="' . esc_url( AITP_Admin::url( 'review' ) ) . '">' . esc_html__( 'Have a look', 'ai-translator-for-translatepress' ) . '</a></p>';
+		}
+		echo '</div>';
 		self::render_check_card( $f );
+	}
+
+	/**
+	 * Three figures, each with a way to go further.
+	 *
+	 * @param array $f Facts.
+	 * @param array $n numbers().
+	 */
+	private static function render_numbers( array $f, array $n ) {
+		echo '<div class="aitp-tiles">';
+		// Today.
+		echo '<div class="aitp-tile"><p class="aitp-tile-label">' . esc_html__( 'Translated today', 'ai-translator-for-translatepress' ) . '</p><p class="aitp-tile-number">' . esc_html( number_format_i18n( $n['today'] ) ) . '</p><p class="aitp-muted">' . esc_html__( 'pieces of text', 'ai-translator-for-translatepress' ) . ' · <a href="' . esc_url( AITP_Admin::url( 'status' ) ) . '">' . esc_html__( 'Details', 'ai-translator-for-translatepress' ) . '</a></p></div>';
+		// This month.
+		echo '<div class="aitp-tile"><p class="aitp-tile-label">' . esc_html__( 'Spent this month', 'ai-translator-for-translatepress' ) . '</p>';
+		if ( $n['month'] !== null ) {
+			/* translators: %s: amount in US dollars */
+			echo '<p class="aitp-tile-number">' . esc_html( sprintf( __( 'about US$ %s', 'ai-translator-for-translatepress' ), AITP_Home_Logic::usd( $n['month'] ) ) ) . '</p><p class="aitp-muted">' . esc_html__( 'estimated from the service\'s prices', 'ai-translator-for-translatepress' ) . ' · <a href="' . esc_url( AITP_Admin::url( 'status' ) ) . '">' . esc_html__( 'Details', 'ai-translator-for-translatepress' ) . '</a></p>';
+		} else {
+			echo '<p class="aitp-tile-number">—</p><p class="aitp-muted">' . esc_html__( 'The price of this model is not known.', 'ai-translator-for-translatepress' ) . ' <a href="' . esc_url( AITP_Admin::url( 'settings' ) . '#aitp-prices-heading' ) . '">' . esc_html__( 'Enter it', 'ai-translator-for-translatepress' ) . '</a></p>';
+		}
+		echo '</div>';
+		// Not finished.
+		echo '<div class="aitp-tile"><p class="aitp-tile-label">' . esc_html__( 'Pages in other languages not finished', 'ai-translator-for-translatepress' ) . '</p>';
+		$q = $n['queue'];
+		if ( $n['listing'] ) {
+			echo '<p class="aitp-tile-number">…</p><p class="aitp-muted">' . esc_html__( 'Counting the pages of the site…', 'ai-translator-for-translatepress' ) . '</p>';
+		} elseif ( ! $n['listed'] ) {
+			echo '<p class="aitp-tile-number">?</p><p class="aitp-muted">' . esc_html__( 'Not counted yet.', 'ai-translator-for-translatepress' ) . '</p>';
+			self::action_button( 'count', __( 'Count them', 'ai-translator-for-translatepress' ), 'button button-small' );
+		} elseif ( ! $n['left'] ) {
+			echo '<p class="aitp-tile-number">0</p><p class="aitp-muted">' . esc_html__( 'Every page has been translated.', 'ai-translator-for-translatepress' ) . '</p>';
+			self::action_button( 'count', __( 'Count again', 'ai-translator-for-translatepress' ), 'button button-small' );
+		} else {
+			echo '<p class="aitp-tile-number">' . esc_html( number_format_i18n( $n['left'] ) ) . '</p>';
+			if ( $q['status'] === 'running' && in_array( $q['wait_reason'], array( 'tp_limit', 'queue_cap' ), true ) ) {
+				echo '<p class="aitp-muted">' . esc_html__( 'Today\'s allowance is used up; translating goes on tomorrow.', 'ai-translator-for-translatepress' ) . '</p>';
+				self::action_button( 'pause_fill', __( 'Pause', 'ai-translator-for-translatepress' ), 'button button-small' );
+			} elseif ( $q['status'] === 'running' ) {
+				/* translators: %s: time */
+				echo '<p class="aitp-muted">' . esc_html( sprintf( __( 'Being translated in the background; done in %s.', 'ai-translator-for-translatepress' ), self::duration_text( $n['hours'] ) ) ) . '</p>';
+				self::action_button( 'pause_fill', __( 'Pause', 'ai-translator-for-translatepress' ), 'button button-small' );
+			} else {
+				echo '<p class="aitp-muted">' . esc_html( self::fill_summary( $n ) ) . '</p>';
+				if ( $f['loopback_ok'] !== false ) {
+					self::action_button( 'fill', __( 'Finish them now', 'ai-translator-for-translatepress' ), 'button button-small' );
+				}
+			}
+		}
+		echo '</div></div>';
 	}
 
 	/**
@@ -702,6 +854,21 @@ final class AITP_Admin_Home {
 			case 'start':
 				self::start();
 				break;
+			case 'fill':
+				self::fill();
+				break;
+			case 'pause_fill':
+				AITP_Queue::pause();
+				self::set_flash( 'success', __( 'Paused. Pages are still translated when visitors open them.', 'ai-translator-for-translatepress' ) );
+				break;
+			case 'count':
+				if ( ! AITP_Queue::sync_state() ) {
+					AITP_Queue::sync_start();
+				}
+				$r = AITP_Queue::sync_step( 20 );
+				/* translators: 1: pages, 2: pages in other languages */
+				self::set_flash( 'success', $r['done'] ? sprintf( __( 'Counted: %1$s pages, %2$s pages in other languages.', 'ai-translator-for-translatepress' ), number_format_i18n( $r['pages'] ), number_format_i18n( $r['rows'] ) ) : __( 'Counting goes on in the background; the figure shows when it is done.', 'ai-translator-for-translatepress' ) );
+				break;
 			case 'switch_back':
 				self::switch_back();
 				break;
@@ -739,7 +906,32 @@ final class AITP_Admin_Home {
 			return;
 		}
 		update_option( 'aitp_onboarding', 'done', false );
+		if ( ! AITP_Queue::progress() && ! AITP_Queue::sync_state() ) {
+			// Count the pages now, so step 3 can say what translating the whole site would take.
+			AITP_Queue::sync_start();
+			AITP_Queue::sync_step( 5 );
+		}
 		self::set_flash( 'success', __( 'Started: the site now translates with AI Translator.', 'ai-translator-for-translatepress' ) );
+	}
+
+	/** "Translate the whole site now": the backfill queue, for the whole site. */
+	private static function fill() {
+		if ( ! AITP_Plugin::engine_selected() || ! AITP_Settings::provider() ) {
+			self::set_flash( 'error', __( 'Start using AI Translator first (step 2).', 'ai-translator-for-translatepress' ) );
+			return;
+		}
+		$t = AITP_Queue::loopback_test();
+		if ( ! $t['ok'] ) {
+			self::set_flash( 'error', __( 'Not started: the site cannot open its own pages. Pages are still translated when visitors open them. Pro tools → Backfill queue shows how to fix it.', 'ai-translator-for-translatepress' ) );
+			return;
+		}
+		if ( ! AITP_Queue::progress() && ! AITP_Queue::sync_state() ) {
+			AITP_Queue::sync_start();
+			AITP_Queue::sync_step( 20 );
+		}
+		AITP_Queue::start();
+		delete_option( 'aitp_onboarding' );
+		self::set_flash( 'success', __( 'Translating the whole site in the background, page by page. You can close this page; the figures here show how far it is.', 'ai-translator-for-translatepress' ) );
 	}
 
 	/** Footer link: back to the engine before the switch. */
