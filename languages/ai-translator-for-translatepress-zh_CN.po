@@ -3880,3 +3880,9 @@ msgstr "后台任务还没排上。过一分钟再打开这一页看看；一直
 
 msgid "Background tasks are scheduled; the next one is at %s."
 msgstr "后台任务已经排好，下一次在 %s。"
+
+msgid "M j, Y H:i"
+msgstr "Y年n月j日 H:i"
+
+msgid "M j, Y"
+msgstr "Y年n月j日"

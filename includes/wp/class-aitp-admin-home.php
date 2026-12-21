@@ -404,14 +404,43 @@ final class AITP_Admin_Home {
 	}
 
 	/**
+	 * The language this page is shown in: the one switch_to_locale() chose (WP-CLI, AJAX), else the
+	 * admin's own. Not get_locale(): TranslatePress filters it to the site language (found on the
+	 * hosted test site, 2026-12-20).
+	 *
+	 * @return string
+	 */
+	public static function page_locale() {
+		if ( function_exists( 'is_locale_switched' ) && is_locale_switched() && isset( $GLOBALS['wp_locale_switcher'] ) && method_exists( $GLOBALS['wp_locale_switcher'], 'get_switched_locale' ) ) {
+			$l = $GLOBALS['wp_locale_switcher']->get_switched_locale();
+			if ( is_string( $l ) && $l !== '' ) {
+				return $l;
+			}
+		}
+		return function_exists( 'determine_locale' ) ? determine_locale() : get_user_locale();
+	}
+
+	/**
+	 * A date and time written the way the reader's language writes it ("2026年12月21日 03:25").
+	 *
+	 * @param int  $ts        Timestamp.
+	 * @param bool $with_time Add the time.
+	 * @return string
+	 */
+	public static function when( $ts, $with_time = true ) {
+		/* translators: PHP date format of a date with time, see https://www.php.net/manual/datetime.format.php */
+		$f = $with_time ? __( 'M j, Y H:i', 'ai-translator-for-translatepress' ) : __( 'M j, Y', 'ai-translator-for-translatepress' );
+		return wp_date( $f, (int) $ts );
+	}
+
+	/**
 	 * Language names in the admin's language ("French", "法语"), never codes.
 	 *
 	 * @param string[] $codes TranslatePress language codes.
 	 * @return string[] Same order.
 	 */
 	public static function language_names( array $codes ) {
-		// The language the page is shown in: the admin's own, or the one switched to (AJAX, WP-CLI).
-		$ui   = is_locale_switched() ? get_locale() : ( function_exists( 'determine_locale' ) ? determine_locale() : get_user_locale() );
+		$ui   = self::page_locale();
 		$tp   = array();
 		$out  = array();
 		$base = array();
@@ -780,7 +809,7 @@ final class AITP_Admin_Home {
 		$c = AITP_Home_Logic::check_counts( $r['items'] );
 		if ( $c['red'] + $c['warn'] ) {
 			/* translators: 1: date, 2: number of items */
-			echo '<p>' . esc_html( sprintf( __( 'Pre-launch check of %1$s: %2$s things to know.', 'ai-translator-for-translatepress' ), wp_date( get_option( 'date_format' ), (int) $r['at'] ), number_format_i18n( $c['red'] + $c['warn'] ) ) ) . ' <a href="' . esc_url( self::url( array( 'check' => 1 ) ) . '#aitp-check' ) . '">' . esc_html__( 'Look', 'ai-translator-for-translatepress' ) . '</a></p>';
+			echo '<p>' . esc_html( sprintf( __( 'Pre-launch check of %1$s: %2$s things to know.', 'ai-translator-for-translatepress' ), self::when( (int) $r['at'], false ), number_format_i18n( $c['red'] + $c['warn'] ) ) ) . ' <a href="' . esc_url( self::url( array( 'check' => 1 ) ) . '#aitp-check' ) . '">' . esc_html__( 'Look', 'ai-translator-for-translatepress' ) . '</a></p>';
 		}
 	}
 

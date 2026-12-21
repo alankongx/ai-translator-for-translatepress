@@ -1139,5 +1139,7 @@ return array (
     'It translates one sentence into each language as a test; that costs less than US$ 0.01.' => '会把一句话翻成每种语言试一下，费用不到 0.01 美元。',
     'Background tasks are not scheduled yet. Open this page again in a minute; if this stays, the site\'s scheduler is blocked.' => '后台任务还没排上。过一分钟再打开这一页看看；一直这样的话，说明网站的定时任务被挡住了。',
     'Background tasks are scheduled; the next one is at %s.' => '后台任务已经排好，下一次在 %s。',
+    'M j, Y H:i' => 'Y年n月j日 H:i',
+    'M j, Y' => 'Y年n月j日',
   ),
 );

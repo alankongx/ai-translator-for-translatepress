@@ -306,7 +306,7 @@ final class AITP_Selfcheck {
 					return self::item( 'warn', __( 'Background tasks are not scheduled yet. Open this page again in a minute; if this stays, the site\'s scheduler is blocked.', 'ai-translator-for-translatepress' ) );
 				}
 				/* translators: %s: date and time */
-				return self::item( 'ok', sprintf( __( 'Background tasks are scheduled; the next one is at %s.', 'ai-translator-for-translatepress' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $next ) ) );
+				return self::item( 'ok', sprintf( __( 'Background tasks are scheduled; the next one is at %s.', 'ai-translator-for-translatepress' ), AITP_Admin_Home::when( (int) $next ) ) );
 			case 'rtl':
 				return self::check_rtl();
 			case 'langpack':

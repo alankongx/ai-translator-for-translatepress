@@ -2349,16 +2349,18 @@ const S = {
 			const other = await at( 'edit.php' );
 			const mine = await page( '&edit=service' );
 			const pointer = ( h ) => /notice-info[^>]*><p>AI 多语言助手已装好，还没开始用/.test( h ) && h.includes( 'options-general.php?page=aitp"' );
-			// The command-line container's ICU has no Chinese data, so compare with what ICU itself gives
-			// for the language the page is in; the Chinese names are checked on the web page below.
-			const names = ev( 'add_filter("determine_locale", function () { return "zh_CN"; }, PHP_INT_MAX); echo wp_json_encode(array("n" => array_values((array) AITP_Admin_Home::language_names(array("ar", "fr_FR"))), "want" => array(Locale::getDisplayLanguage("ar", "zh_CN"), Locale::getDisplayLanguage("fr_FR", "zh_CN"))), JSON_UNESCAPED_UNICODE);' );
+// What the hosted test site showed: after switch_to_locale('zh_CN') TranslatePress keeps
+			// get_locale() at the site language. Same here (a fresh switcher that knows zh_CN, and a
+			// "locale" filter like TranslatePress'); the page language must still be zh_CN.
+			const names = ev( 'add_filter("get_available_languages", function ($l) { $l[] = "zh_CN"; return $l; }); $GLOBALS["wp_locale_switcher"] = new WP_Locale_Switcher(); $GLOBALS["wp_locale_switcher"]->init(); add_filter("locale", function () { return "en_US"; }, PHP_INT_MAX); $ok = switch_to_locale("zh_CN"); echo wp_json_encode(array("ok" => $ok, "page" => AITP_Admin_Home::page_locale(), "get" => get_locale(), "when" => AITP_Admin_Home::when(1797825600)), JSON_UNESCAPED_UNICODE);' );
 			const cron = ev( 'wp_clear_scheduled_hook("aitp_daily"); wp_schedule_event(time() + HOUR_IN_SECONDS, "daily", "aitp_daily"); echo wp_json_encode(AITP_Selfcheck::run("cron")); delete_option("aitp_selfcheck");' );
 			setEngine( 'aitp' );
 			record( 'home: what the hosted test site showed is fixed', { names, cron }, {
 				pointer_on_plugins_and_dashboard: pointer( plugins ) && pointer( dash ),
 				not_on_other_pages_or_its_own: ! pointer( other ) && ! /notice-info[^>]*><p>AI 多语言助手已装好/.test( mine.html ),
 				never_says_deactivate: ! /仍在用|再停用|still translating|then deactivate/.test( plugins + dash + mine.html ),
-				names_follow_the_page_language: JSON.stringify( names.n ) === JSON.stringify( names.want ),
+				page_language_survives_translatepress: names.ok === true && names.get === 'en_US' && names.page === 'zh_CN',
+				dates_written_the_chinese_way: /^2026年12月2\d日 \d\d:\d\d$/.test( names.when ),
 				names_in_chinese_on_the_page: mine.html.includes( '阿拉伯语' ) && mine.html.includes( '法语' ),
 				scheduler_says_next_run: cron.level === 'ok' && /^Background tasks are scheduled; the next one is at .+\.$/.test( cron.text ),
 				save_and_test_says_cost: mine.html.includes( '会把一句话翻成每种语言试一下，费用不到 0.01 美元。' ),
