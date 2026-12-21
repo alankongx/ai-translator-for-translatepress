@@ -259,6 +259,7 @@
 - **停用 / 启用**：停用本插件时如果 TP 正用它自动翻译，就把 TP 的自动翻译关掉并记 `aitp_mt_paused`；再启用时恢复（多站点逐个站点做）。
 - **数字从哪来（不新建表）**：今天翻译了 = 当天 `aitp_log` 里 `call` 事件的 `translated` 之和；本月花费 = `aitp_usage` 本月用量 × 设置里的价格表；没翻完的外语页面 = `AITP_Queue::estimate()`；AI 拿不准 = `aitp_review` 里 open 的条数；修旧译文 = `aitp_audit` 里 open、tier a、页面正文、没被自动修复试过的。
 - **性能**：首页在测试站 28 毫秒；JS 12.5 KB。
+- **测试站试装后改的 4 处**（Codex 在 Hostinger 测试站上试装 0.7.0，2026-12-20）：① `AITP_Admin::notices()` 不再显示「HHG 仍在用、去换引擎再停用 HHG」的红色提示（OKAY 的阿语方向靠 HHG，照做会出事），改成本插件没在用时只在插件列表和仪表盘显示一条蓝色提示指向首页；② `AITP_Admin_Home::language_names()` 按当前界面语言取名（`is_locale_switched()` 时用 `get_locale()`，否则 `determine_locale()`）；③ 上线前检查的定时任务一项写出下一次时间、没排上时提醒；④「保存并测试」下面说明会试翻一句、费用不到 0.01 美元。语言名靠 PHP 的 intl（ICU 数据要全，Alpine 一类精简镜像只有英文），没有时退回 TranslatePress 的英文名。
 
 ## 8. 站点地图同步（2026-12-19 并入，方案见 `docs/站点地图并入方案.md`）
 

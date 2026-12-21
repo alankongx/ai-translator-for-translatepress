@@ -217,14 +217,12 @@ final class AITP_Admin {
 			echo '<div class="notice notice-error"><p>' . esc_html( sprintf( __( 'AI Translator needs TranslatePress %1$s or newer (installed: %2$s). The engine is not offered until TranslatePress is updated.', 'ai-translator-for-translatepress' ), AITP_Plugin::MIN_TP, defined( 'TRP_PLUGIN_VERSION' ) ? (string) TRP_PLUGIN_VERSION : '?' ) ) . '</p></div>';
 			return;
 		}
-		$hhg = defined( 'HHGFOTR_PLUGIN_DIR' ) || class_exists( 'HHGFOTR_TranslatePress' ) || class_exists( 'HHGFOTR_Plugin' ) || class_exists( 'TRP_HHGFOTR_Gemini_Machine_Translator' );
-		$mt  = get_option( 'trp_machine_translation_settings', array() );
-		$eng = is_array( $mt ) && isset( $mt['translation-engine'] ) ? (string) $mt['translation-engine'] : '';
-		if ( $hhg && strpos( $eng, 'hhgfotr_' ) === 0 ) {
-			/* translators: %s: engine id */
-			echo '<div class="notice notice-error"><p>' . esc_html( sprintf( __( 'TranslatePress is still translating with the HHG engine (%s). AI Translator is installed but not in use: choose "AI Translator" under TranslatePress → Automatic Translation, then deactivate HHG.', 'ai-translator-for-translatepress' ), $eng ) ) . '</p></div>';
-		} elseif ( $hhg ) {
-			echo '<div class="notice notice-warning"><p>' . esc_html__( 'The plugin "HHG for TranslatePress" is also active. Only one translation engine is used at a time (TranslatePress → Automatic Translation → engine). Deactivate HHG after switching to AI Translator to avoid confusion.', 'ai-translator-for-translatepress' ) . '</p></div>';
+		// Not in use yet: one calm pointer to the home page, only where people look after installing
+		// (plugin list, dashboard). Never "deactivate the old plugin": it may still do things the
+		// site needs (on OKAY it sets right-to-left for Arabic); the pre-launch check says what.
+		global $pagenow;
+		if ( ! AITP_Plugin::engine_selected() && in_array( $pagenow, array( 'plugins.php', 'index.php' ), true ) ) {
+			echo '<div class="notice notice-info"><p>' . esc_html__( 'AI Translator is installed but not in use yet. Its home page takes you through three steps; it checks the site first and tells you what the old translation plugin still does.', 'ai-translator-for-translatepress' ) . ' <a href="' . esc_url( AITP_Admin_Home::url() ) . '">' . esc_html__( 'Open AI Translator', 'ai-translator-for-translatepress' ) . '</a></p></div>';
 		}
 		if ( AITP_Settings::key_unreadable() ) {
 			echo '<div class="notice notice-error"><p>' . esc_html__( 'AI Translator: the saved API key can no longer be read (the site\'s secret keys in wp-config.php changed). Please enter the API key again.', 'ai-translator-for-translatepress' ) . ' <a href="' . esc_url( AITP_Admin_Home::url( array( 'edit' => 'service' ) ) . '#aitp-service' ) . '">' . esc_html__( 'Open settings', 'ai-translator-for-translatepress' ) . '</a></p></div>';

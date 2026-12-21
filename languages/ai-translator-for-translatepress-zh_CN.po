@@ -3865,3 +3865,18 @@ msgstr "开始了：先修一小部分试一下。"
 
 msgid "The update could not be put into the plugin's folder. Nothing was changed; download the zip from GitHub and upload it under Plugins → Add New."
 msgstr "更新没能放进插件原来的文件夹，什么都没改。请到 GitHub 下载安装包，在「插件 → 安装插件 → 上传插件」里上传。"
+
+msgid "AI Translator is installed but not in use yet. Its home page takes you through three steps; it checks the site first and tells you what the old translation plugin still does."
+msgstr "AI 多语言助手已装好，还没开始用。它的首页会带你走 3 步：先检查网站，原来的翻译插件还在做哪些事也会告诉你。"
+
+msgid "Open AI Translator"
+msgstr "打开 AI 多语言助手"
+
+msgid "It translates one sentence into each language as a test; that costs less than US$ 0.01."
+msgstr "会把一句话翻成每种语言试一下，费用不到 0.01 美元。"
+
+msgid "Background tasks are not scheduled yet. Open this page again in a minute; if this stays, the site's scheduler is blocked."
+msgstr "后台任务还没排上。过一分钟再打开这一页看看；一直这样的话，说明网站的定时任务被挡住了。"
+
+msgid "Background tasks are scheduled; the next one is at %s."
+msgstr "后台任务已经排好，下一次在 %s。"

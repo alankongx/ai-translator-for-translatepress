@@ -302,7 +302,11 @@ final class AITP_Selfcheck {
 				if ( $next && $next < time() - HOUR_IN_SECONDS ) {
 					return self::item( 'warn', __( 'Background tasks are running late: the site has few visitors or its scheduler is blocked. Translating the whole site may move on slowly.', 'ai-translator-for-translatepress' ) );
 				}
-				return self::item( 'ok', __( 'Background tasks run on time.', 'ai-translator-for-translatepress' ) );
+				if ( ! $next ) {
+					return self::item( 'warn', __( 'Background tasks are not scheduled yet. Open this page again in a minute; if this stays, the site\'s scheduler is blocked.', 'ai-translator-for-translatepress' ) );
+				}
+				/* translators: %s: date and time */
+				return self::item( 'ok', sprintf( __( 'Background tasks are scheduled; the next one is at %s.', 'ai-translator-for-translatepress' ), wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), (int) $next ) ) );
 			case 'rtl':
 				return self::check_rtl();
 			case 'langpack':

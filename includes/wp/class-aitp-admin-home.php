@@ -363,7 +363,7 @@ final class AITP_Admin_Home {
 		if ( self::editing() ) {
 			echo ' <a class="button" href="' . esc_url( self::url() ) . '">' . esc_html__( 'Cancel', 'ai-translator-for-translatepress' ) . '</a>';
 		}
-		echo '</p><div class="aitp-test-out" aria-live="polite">';
+		echo '</p><p class="aitp-muted">' . esc_html__( 'It translates one sentence into each language as a test; that costs less than US$ 0.01.', 'ai-translator-for-translatepress' ) . '</p><div class="aitp-test-out" aria-live="polite">';
 		self::render_test_rows();
 		echo '</div></form>';
 	}
@@ -410,7 +410,8 @@ final class AITP_Admin_Home {
 	 * @return string[] Same order.
 	 */
 	public static function language_names( array $codes ) {
-		$ui   = function_exists( 'get_user_locale' ) ? get_user_locale() : get_locale();
+		// The language the page is shown in: the admin's own, or the one switched to (AJAX, WP-CLI).
+		$ui   = is_locale_switched() ? get_locale() : ( function_exists( 'determine_locale' ) ? determine_locale() : get_user_locale() );
 		$tp   = array();
 		$out  = array();
 		$base = array();

@@ -2338,6 +2338,33 @@ const S = {
 			} );
 		}
 
+		// 14. Found on the hosted test site (Codex, 2026-12-20): the old red notice told people to
+		// deactivate the old plugin, language names came out in English, the scheduler line said
+		// more than was checked, and "Save and test" did not say it costs anything.
+		{
+			setEngine( 'demo_old' );
+			const at = async ( path ) => { const r = await fetchRetry( ADMIN + path, { headers: { cookie } } ); return r.text(); };
+			const plugins = await at( 'plugins.php' );
+			const dash = await at( 'index.php' );
+			const other = await at( 'edit.php' );
+			const mine = await page( '&edit=service' );
+			const pointer = ( h ) => /notice-info[^>]*><p>AI 多语言助手已装好，还没开始用/.test( h ) && h.includes( 'options-general.php?page=aitp"' );
+			// The command-line container's ICU has no Chinese data, so compare with what ICU itself gives
+			// for the language the page is in; the Chinese names are checked on the web page below.
+			const names = ev( 'add_filter("determine_locale", function () { return "zh_CN"; }, PHP_INT_MAX); echo wp_json_encode(array("n" => array_values((array) AITP_Admin_Home::language_names(array("ar", "fr_FR"))), "want" => array(Locale::getDisplayLanguage("ar", "zh_CN"), Locale::getDisplayLanguage("fr_FR", "zh_CN"))), JSON_UNESCAPED_UNICODE);' );
+			const cron = ev( 'wp_clear_scheduled_hook("aitp_daily"); wp_schedule_event(time() + HOUR_IN_SECONDS, "daily", "aitp_daily"); echo wp_json_encode(AITP_Selfcheck::run("cron")); delete_option("aitp_selfcheck");' );
+			setEngine( 'aitp' );
+			record( 'home: what the hosted test site showed is fixed', { names, cron }, {
+				pointer_on_plugins_and_dashboard: pointer( plugins ) && pointer( dash ),
+				not_on_other_pages_or_its_own: ! pointer( other ) && ! /notice-info[^>]*><p>AI 多语言助手已装好/.test( mine.html ),
+				never_says_deactivate: ! /仍在用|再停用|still translating|then deactivate/.test( plugins + dash + mine.html ),
+				names_follow_the_page_language: JSON.stringify( names.n ) === JSON.stringify( names.want ),
+				names_in_chinese_on_the_page: mine.html.includes( '阿拉伯语' ) && mine.html.includes( '法语' ),
+				scheduler_says_next_run: cron.level === 'ok' && /^Background tasks are scheduled; the next one is at .+\.$/.test( cron.text ),
+				save_and_test_says_cost: mine.html.includes( '会把一句话翻成每种语言试一下，费用不到 0.01 美元。' ),
+			} );
+		}
+
 		// Leave the site as the other scenarios expect it.
 		tryWp( 'plugin', 'deactivate', 'demo-old-engine' );
 		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused", "aitp_fixall") as $o) delete_option($o); echo "{}";' );

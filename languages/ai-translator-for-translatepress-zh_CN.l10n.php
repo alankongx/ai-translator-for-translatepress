@@ -1134,5 +1134,10 @@ return array (
     'First up to %s are fixed as a trial; if that goes well, the rest follow. It stops by itself when more than 5%% of what it fixed is still wrong. A backup is made first; translations a person changed or accepted are not touched; you can undo it.' => '会先修最多 %s 段试一下，没问题再接着修完。修过的里面仍然不对的超过 5%%，会自己停下。修之前先备份；人工改过或确认过的译文不会动；随时能撤销。',
     'Started: first a few are fixed as a trial.' => '开始了：先修一小部分试一下。',
     'The update could not be put into the plugin\'s folder. Nothing was changed; download the zip from GitHub and upload it under Plugins → Add New.' => '更新没能放进插件原来的文件夹，什么都没改。请到 GitHub 下载安装包，在「插件 → 安装插件 → 上传插件」里上传。',
+    'AI Translator is installed but not in use yet. Its home page takes you through three steps; it checks the site first and tells you what the old translation plugin still does.' => 'AI 多语言助手已装好，还没开始用。它的首页会带你走 3 步：先检查网站，原来的翻译插件还在做哪些事也会告诉你。',
+    'Open AI Translator' => '打开 AI 多语言助手',
+    'It translates one sentence into each language as a test; that costs less than US$ 0.01.' => '会把一句话翻成每种语言试一下，费用不到 0.01 美元。',
+    'Background tasks are not scheduled yet. Open this page again in a minute; if this stays, the site\'s scheduler is blocked.' => '后台任务还没排上。过一分钟再打开这一页看看；一直这样的话，说明网站的定时任务被挡住了。',
+    'Background tasks are scheduled; the next one is at %s.' => '后台任务已经排好，下一次在 %s。',
   ),
 );
