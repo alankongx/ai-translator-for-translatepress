@@ -232,8 +232,26 @@
 		form.querySelectorAll( '.aitp-help-one' ).forEach( function ( el ) {
 			el.hidden = el.getAttribute( 'data-service' ) !== v;
 		} );
+		// One "Model" drop-down per service: only the chosen service's is shown and sent.
+		form.querySelectorAll( '.aitp-model-one' ).forEach( function ( el ) {
+			var on = el.getAttribute( 'data-service' ) === v;
+			var pick = el.querySelector( 'select' );
+			var own = el.querySelector( '.aitp-model-own' );
+			el.hidden = ! on;
+			pick.disabled = ! on;
+			own.disabled = ! on;
+			own.hidden = pick.value !== 'own';
+		} );
 	}
 	select.addEventListener( 'change', sync );
+	form.addEventListener( 'change', function ( e ) {
+		if ( e.target.name === 'model_pick' ) {
+			sync();
+			if ( e.target.value === 'own' ) {
+				e.target.parentNode.querySelector( '.aitp-model-own' ).focus();
+			}
+		}
+	} );
 	sync();
 
 	function post( data ) {

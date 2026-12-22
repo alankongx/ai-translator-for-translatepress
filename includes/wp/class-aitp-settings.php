@@ -55,6 +55,9 @@ final class AITP_Settings {
 		if ( self::$cache === null ) {
 			$v           = get_option( self::OPTION, array() );
 			self::$cache = array_merge( self::defaults(), is_array( $v ) ? $v : array() );
+			if ( trim( (string) self::$cache['prices'] ) === AITP_Home_Logic::old_default_prices() ) {
+				self::$cache['prices'] = AITP_Home_Logic::default_prices(); // Never changed by the owner: the newer list.
+			}
 		}
 		return self::$cache;
 	}

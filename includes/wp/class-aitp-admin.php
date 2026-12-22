@@ -130,8 +130,13 @@ final class AITP_Admin {
 		if ( $hook !== 'settings_page_' . self::PAGE ) {
 			return;
 		}
-		wp_enqueue_style( 'aitp-admin', AITP_URL . 'admin/assets/admin.css', array(), AITP_VERSION );
-		wp_enqueue_script( 'aitp-admin', AITP_URL . 'admin/assets/admin.js', array(), AITP_VERSION, true );
+		// The file's time in the version: a new build under the same version number is not served from the browser cache.
+		$ver = function ( $f ) {
+			$t = @filemtime( AITP_DIR . $f ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			return AITP_VERSION . ( $t ? '.' . $t : '' );
+		};
+		wp_enqueue_style( 'aitp-admin', AITP_URL . 'admin/assets/admin.css', array(), $ver( 'admin/assets/admin.css' ) );
+		wp_enqueue_script( 'aitp-admin', AITP_URL . 'admin/assets/admin.js', array(), $ver( 'admin/assets/admin.js' ), true );
 		$presets = array();
 		foreach ( AITP_Provider_OpenAI::presets() as $k => $p ) {
 			$presets[ $k ] = array( 'base_url' => $p['base_url'], 'model' => $p['model'] );
@@ -412,7 +417,7 @@ final class AITP_Admin {
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row"><label for="aitp-model">' . esc_html__( 'Model', 'ai-translator-for-translatepress' ) . '</label></th><td><input type="text" class="regular-text code" id="aitp-model" name="' . esc_attr( $name ) . '[model]" value="' . esc_attr( $s['model'] ) . '">';
-		echo '<p class="description">' . esc_html__( 'Model name exactly as the provider writes it, e.g. gemini-3.8-flash, gpt-4.1-mini, deepseek-flash.', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
+		echo '<p class="description">' . esc_html__( 'Model name exactly as the provider writes it, e.g. gemini-3.8-flash, gpt-6.1-terra, deepseek-flash.', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
 
 		echo '<tr><th scope="row">' . esc_html__( 'Thinking', 'ai-translator-for-translatepress' ) . '</th><td><select name="' . esc_attr( $name ) . '[thinking]">';
 		foreach ( array( 'off' => __( 'As little as possible (fastest, recommended)', 'ai-translator-for-translatepress' ), 'low' => __( 'Low', 'ai-translator-for-translatepress' ), 'auto' => __( 'Model default', 'ai-translator-for-translatepress' ) ) as $v => $l ) {

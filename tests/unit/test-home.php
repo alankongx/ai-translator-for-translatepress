@@ -188,12 +188,14 @@ test( 'switching back: keys read back differently are named', function () {
 test( 'prices: default list, reading lines, matching the model', function () {
 	$p = AITP_Home_Logic::parse_prices( AITP_Home_Logic::default_prices() );
 	eq( array(), $p['errors'] );
-	eq( array( 0.75, 3.75 ), $p['prices']['gemini-3.8-flash'] );
+	eq( array( 1.5, 7.5 ), $p['prices']['gemini-3.8-flash'], 'the 2027 price (0.75 / 3.75 only until 2026-12-31)' );
 	$q = AITP_Home_Logic::parse_prices( "# comment\nMy-Model = $1.5 / $6\nbad line\nother=0.1,0.4\n\n" );
 	eq( array( 'bad line' ), $q['errors'] );
 	eq( array( 1.5, 6.0 ), AITP_Home_Logic::price_for( 'my-model', $q['prices'] ), 'case ignored, $ allowed' );
 	eq( array( 0.1, 0.4 ), AITP_Home_Logic::price_for( 'other', $q['prices'] ), 'comma between the two' );
-	eq( array( 0.75, 3.75 ), AITP_Home_Logic::price_for( 'google/gemini-3.8-flash', $p['prices'] ), 'OpenRouter name' );
+	eq( array( 1.5, 7.5 ), AITP_Home_Logic::price_for( 'google/gemini-3.8-flash', $p['prices'] ), 'OpenRouter name' );
+	eq( array(), AITP_Home_Logic::parse_prices( AITP_Home_Logic::old_default_prices() )['errors'] );
+	eq( false, AITP_Home_Logic::old_default_prices() === AITP_Home_Logic::default_prices() );
 	eq( null, AITP_Home_Logic::price_for( 'gpt-unknown', $p['prices'] ) );
 } );
 
@@ -237,4 +239,48 @@ test( 'spreadsheet cells are never formulas', function () {
 	eq( "'@x", AITP_Home_Logic::csv_cell( '@x' ) );
 	eq( 'Bonjour', AITP_Home_Logic::csv_cell( 'Bonjour' ) );
 	eq( '', AITP_Home_Logic::csv_cell( '' ) );
+} );
+
+test( 'home model drop-down: choices, the recommended one is the preset, prices known', function () {
+	$c = AITP_Home_Logic::model_choices();
+	$p = AITP_Provider_OpenAI::presets();
+	$prices = AITP_Home_Logic::parse_prices( AITP_Home_Logic::default_prices() )['prices'];
+	foreach ( $c as $service => $list ) {
+		eq( 'recommended', reset( $list ), $service . ': recommended first' );
+		eq( 1, count( array_keys( $list, 'recommended', true ) ), $service . ': one recommended' );
+		$first = (string) key( $list );
+		eq( $service === 'gemini' ? 'gemini-3.8-flash' : (string) $p[ $service ]['model'], $first, $service . ': same as the preset' );
+		foreach ( $list as $m => $tag ) {
+			eq( $m, AITP_Home_Logic::clean_model( $m ), $m . ' is a valid name' );
+			if ( $service !== 'hunyuan' ) {
+				eq( true, AITP_Home_Logic::price_for( $m, $prices ) !== null, $m . ': price known' );
+			}
+		}
+	}
+	preg_match( "~const GEMINI_MODEL = '([^']+)'~", (string) file_get_contents( dirname( __DIR__, 2 ) . '/includes/wp/class-aitp-settings.php' ), $m );
+	eq( (string) key( $c['gemini'] ), $m[1], 'Gemini: same as AITP_Settings::GEMINI_MODEL' );
+} );
+
+test( 'home model drop-down: what was picked or typed', function () {
+	eq( 'gpt-6-luna', AITP_Home_Logic::picked_model( 'openai', 'gpt-6-luna', '' ) );
+	eq( '', AITP_Home_Logic::picked_model( 'deepseek', 'gpt-6-luna', '' ), 'a model of another service: nothing picked' );
+	eq( 'my-model:free', AITP_Home_Logic::picked_model( 'openrouter', 'own', '  my-model:free ' ) );
+	eq( null, AITP_Home_Logic::picked_model( 'gemini', 'own', '' ), 'own without a name' );
+	eq( null, AITP_Home_Logic::picked_model( 'gemini', 'own', 'gpt 6; drop' ), 'own with spaces' );
+	eq( '', AITP_Home_Logic::clean_model( str_repeat( 'a', 121 ) ) );
+	eq( '', AITP_Home_Logic::clean_model( array( 'x' ) ) );
+	$p   = AITP_Provider_OpenAI::presets();
+	$ds  = array( 'provider' => 'openai', 'preset' => 'deepseek', 'base_url' => '', 'model' => 'deepseek-chat' );
+	eq( 'deepseek-v4-pro', AITP_Home_Logic::service_settings( 'deepseek', $ds, array( 'model' => 'deepseek-v4-pro' ), $p, 'x' )['model'], 'picked model wins over the kept one' );
+	eq( 'gemini-4-neon', AITP_Home_Logic::service_settings( 'gemini', $ds, array( 'model' => 'gemini-4-neon' ), $p, 'gemini-3.8-flash' )['model'] );
+	eq( 'gpt-6.1-terra', AITP_Home_Logic::service_settings( 'openai', $ds, array( 'model' => 'bad name!' ), $p, 'x' )['model'], 'an unusable name: the recommended one' );
+	eq( 'm1', AITP_Home_Logic::service_settings( 'custom', $ds, array( 'base_url' => 'https://r.example/v1', 'model' => 'm1' ), $p, 'x' )['model'], 'custom unchanged' );
+} );
+
+test( 'home model drop-down: price against the recommended one', function () {
+	eq( array( 'accurate', 2 ), AITP_Home_Logic::model_tag( 'accurate', array( 3.0, 15.0 ), array( 1.5, 7.5 ) ) );
+	eq( array( 'cheapest', 3 ), AITP_Home_Logic::model_tag( 'cheapest', array( 0.3, 2.5 ), array( 1.5, 7.5 ) ) );
+	eq( array( 'cheapest', 0 ), AITP_Home_Logic::model_tag( 'cheapest', array( 1.2, 6.0 ), array( 1.5, 7.5 ) ), 'not much cheaper: no figure' );
+	eq( array( 'accurate', 0 ), AITP_Home_Logic::model_tag( 'accurate', null, array( 1.5, 7.5 ) ), 'price unknown' );
+	eq( array( 'recommended', 0 ), AITP_Home_Logic::model_tag( 'recommended', array( 1.5, 7.5 ), array( 1.5, 7.5 ) ) );
 } );

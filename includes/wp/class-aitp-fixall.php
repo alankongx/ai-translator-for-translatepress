@@ -144,6 +144,36 @@ class AITP_Fixall {
 		update_option( self::OPTION, $f, false );
 	}
 
+	/**
+	 * What the card shows: get(), plus the batch a pause or stop left unjudged. Its rows are
+	 * already changed, but they are only counted when the batch is judged, so a pause between
+	 * the two showed "fixed 0" (hosted test site, 2026-12-20). Counted here for the card only;
+	 * the batch is judged and counted for real when fixing goes on.
+	 *
+	 * @return array|null
+	 */
+	public static function shown() {
+		static $memo = false;
+		if ( $memo !== false ) {
+			return $memo;
+		}
+		$f = self::get();
+		$a = AITP_Autofix::state();
+		if ( $f && empty( $f['undone'] ) && $a['status'] !== 'running' && ! empty( $a['batch']['id'] ) && (int) floor( (int) $a['batch']['id'] / 1000 ) >= (int) $f['since'] ) {
+			$judged = false;
+			foreach ( (array) $a['history'] as $e ) {
+				$judged = $judged || ( isset( $e['batch'] ) && (int) $e['batch'] === (int) $a['batch']['id'] );
+			}
+			if ( ! $judged ) {
+				$c          = AITP_Audit::batch_check( (int) $a['batch']['id'], true, false, false );
+				$f['fixed'] = (int) $f['fixed'] + (int) $c['ok'];
+				$f['still'] = (int) $f['still'] + (int) $c['wrong'] + (int) $c['english'] + (int) $c['refused'];
+			}
+		}
+		$memo = $f;
+		return $f;
+	}
+
 	/** @return string trial | rest | paused | stopped | done | undone | '' (no run). */
 	public static function stage() {
 		$f = self::get();

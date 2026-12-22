@@ -90,6 +90,7 @@
 .aitp-home .aitp-tag-wait { background: #f0f0f1; color: #50575e; }
 .aitp-home .aitp-field { margin: 10px 0; }
 .aitp-home .aitp-field label { display: block; font-weight: 600; margin-bottom: 4px; }
+.aitp-home .aitp-model-own { margin-top: 6px; }
 .aitp-home .aitp-field input[type=password], .aitp-home .aitp-field input[type=text], .aitp-home .aitp-field input[type=url], .aitp-home .aitp-field select { width: 100%; max-width: 420px; }
 .aitp-home .aitp-progress { width: 100%; max-width: 420px; height: 12px; }
 .aitp-home details.aitp-help > summary { cursor: pointer; color: #2271b1; }

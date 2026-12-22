@@ -2303,6 +2303,44 @@ const S = {
 				undo_as_one: s2.stage === 'undone' && s2.batches === 0 && fixedRows.every( ( r ) => after[ k( r ) ].is_bad ) && /上一次修复已撤销/.test( v3 ),
 				plain_words: jargon( v1 + ' ' + v2 + ' ' + v3 ).length === 0,
 			} );
+
+			// 11b. Found on the hosted test site: a pause between writing a batch and judging it
+			//      showed "fixed 0"; a stop for too many failures left no way to go on.
+			{
+				const f4 = await page();
+				await post( formNonce( f4.html ), { do: 'scan' } );
+				let live2 = true;
+				let steps2 = 0;
+				while ( live2 && steps2 < 60 ) {
+					const r = await ajax( nonce, { do: 'fix_step' } );
+					steps2++;
+					live2 = !! ( r.success && /data-live="1"/.test( r.data.html ) );
+				}
+				await post( formNonce( ( await page() ).html ), { do: 'fixall' } );
+				json( wp( 'aitp', 'autofix', 'run', '--ignore-rate', '--minutes=15' ) );
+				const s7 = ev( 'echo wp_json_encode(array("stage" => AITP_Fixall::stage(), "fixed" => (int) AITP_Fixall::get()["fixed"], "ok" => array_sum(array_map(function ($e) { return (int) $e["ok"]; }, array_filter((array) AITP_Autofix::state()["history"], function ($e) { return (int) floor((int) $e["batch"] / 1000) >= (int) AITP_Fixall::get()["since"]; })))));' );
+				// Put the last batch back to "written, not yet judged", as a pause at the wrong moment left it.
+				const open = ev( '$s = get_option("aitp_autofix_state"); $f = get_option("aitp_fixall"); $e = array_shift($s["history"]); $f["fixed"] -= (int) $e["ok"]; $f["still"] -= (int) $e["wrong"] + (int) $e["english"] + (int) $e["refused"]; $s["batch"] = array("id" => (int) $e["batch"]); $s["status"] = "stopped"; $s["reason"] = "manual"; update_option("aitp_autofix_state", $s); update_option("aitp_fixall", $f); echo wp_json_encode(array("open" => 1, "ok" => (int) $e["ok"], "stored" => (int) $f["fixed"]));' );
+				const p6 = await page();
+				const v6 = visible( p6.html );
+				const shown = ev( 'echo wp_json_encode(array("shown" => (int) AITP_Fixall::shown()["fixed"], "stored" => (int) AITP_Fixall::get()["fixed"], "stage" => AITP_Fixall::stage()));' );
+				// A stop for too many failures (as 3 of 50 would be): the card offers to go on.
+				ev( '$s = get_option("aitp_autofix_state"); $s["status"] = "stopped"; $s["reason"] = "too_many_failures"; update_option("aitp_autofix_state", $s); echo "{}";' );
+				const p8 = await page();
+				const v8 = visible( p8.html );
+				ev( '$s = get_option("aitp_autofix_state"); $s["status"] = "stopped"; $s["reason"] = "english_saved"; update_option("aitp_autofix_state", $s); echo "{}";' );
+				const p9 = await page();
+				ev( '$s = get_option("aitp_autofix_state"); $s["status"] = "done"; $s["reason"] = ""; update_option("aitp_autofix_state", $s); echo "{}";' );
+				await post( formNonce( p9.html ), { do: 'fix_undo' } );
+				const m = v6.match( /修好了 ([\d,]+) \/ ([\d,]+) 段/ );
+				record( 'home: fix old translations: a pause counts what was already fixed; going on after a stop', { open, shown, s7, paused_text: m ? m[0] : v6.slice( 0, 120 ) }, {
+					run_counts_each_batch_once: s7.stage === 'done' && s7.fixed === s7.ok && s7.fixed > 0,
+					paused_card_counts_the_unjudged_batch: shown.stage === 'paused' && open.ok > 0 && shown.stored === s7.fixed - open.ok && shown.shown === s7.fixed && !! m && +m[1].replace( /,/g, '' ) === shown.shown,
+					go_on_after_too_many: /name="do" value="fix_resume"/.test( p8.html ) && /先看看这些/.test( v8 ),
+					no_going_on_after_english_saved: ! /name="do" value="fix_resume"/.test( p9.html ),
+					plain_words: jargon( v6 + ' ' + v8 ).length === 0,
+				} );
+			}
 		}
 
 		// 12. The sitemap card: only with Yoast SEO and the SEO Pack of TranslatePress; one switch.
@@ -2364,6 +2402,38 @@ const S = {
 				names_in_chinese_on_the_page: mine.html.includes( '阿拉伯语' ) && mine.html.includes( '法语' ),
 				scheduler_says_next_run: cron.level === 'ok' && /^Background tasks are scheduled; the next one is at .+\.$/.test( cron.text ),
 				save_and_test_says_cost: mine.html.includes( '会把一句话翻成每种语言试一下，费用不到 0.01 美元。' ),
+			} );
+		}
+
+		// 16. Step 1: a "Model" drop-down for each service (Alan, 2026-12-21).
+		{
+			const keepM = ev( 'echo wp_json_encode(array("settings" => get_option("aitp_settings"), "test" => get_option("aitp_home_test")));' );
+			const pm = await page( '&edit=service' );
+			const html = unesc( pm.html );
+			const picks = pm.html.match( /<select id="aitp-h-pick-[a-z]+" name="model_pick"[^>]*>/g ) || [];
+			const enabled = picks.filter( ( x ) => ! / disabled/.test( x ) );
+			const ids = ( pm.html.match( / id="([^"]+)"/g ) || [] );
+			const nm = ajaxNonce( pm.html );
+			const r1 = await ajax( nm, { do: 'save', service: 'gemini', key: '', model_pick: 'gemini-4-neon' } );
+			const ln = r1.success ? r1.data.languages : [];
+			for ( let i = 0; i < ln.length; i++ ) await ajax( nm, { do: 'test', lang: ln[ i ].code, first: i === 0 ? '1' : '' } );
+			const pd = await page();
+			const m1 = ev( 'AITP_Settings::flush(); $s = AITP_Settings::get(); echo wp_json_encode(array("model" => $s["model"], "base" => $s["base_url"]));' );
+			const r2 = await ajax( nm, { do: 'save', service: 'gemini', key: '', model_pick: 'own', model_own: 'bad name!' } );
+			const m2 = ev( 'AITP_Settings::flush(); echo wp_json_encode(array("model" => AITP_Settings::get()["model"]));' );
+			const r3 = await ajax( nm, { do: 'save', service: 'deepseek', key: '', model_pick: 'gemini-4-neon' } );
+			const m3 = ev( 'AITP_Settings::flush(); echo wp_json_encode(array("model" => AITP_Settings::get()["model"]));' );
+			ev( 'update_option("aitp_settings", $in["settings"]); if ($in["test"]) update_option("aitp_home_test", $in["test"]); else delete_option("aitp_home_test"); echo "{}";', keepM );
+			record( 'home: step 1 has a model drop-down for each service', { picks: picks.length, enabled: enabled.length, m1, m2, m3, r2: r2.data && r2.data.message }, {
+				one_per_service_only_the_chosen_one_sent: picks.length === 6 && enabled.length === 1 && /aitp-h-pick-gemini/.test( enabled[ 0 ] || '' ),
+				no_duplicate_ids: new Set( ids ).size === ids.length,
+				labels_say_what_each_costs: html.includes( 'gemini-3.8-flash（推荐：快、便宜）' ) && html.includes( 'gemini-3.5-flash-lite（最便宜，价钱约为推荐的 1/3）' ) && html.includes( 'gemini-4-neon（更准，价钱约为推荐的 2 倍）' ) && html.includes( 'glm-5.4（更准，价钱约为推荐的 10 倍）' ),
+				model_not_in_list_kept_as_typed: /<option value="own" selected/.test( ( pm.html.split( 'id="aitp-h-pick-gemini"' )[ 1 ] || '' ).split( '</select>' )[ 0 ] ) && /id="aitp-h-own-gemini" name="model_own" value="gemini-3.5-flash"/.test( pm.html ),
+				picked_model_saved: r1.success === true && m1.model === 'gemini-4-neon' && m1.base === 'http://mock:8080/v1beta',
+				bad_name_refused: r2.success === false && /照 AI 服务网站上的写法/.test( r2.data.message ) && m2.model === 'gemini-4-neon',
+				other_service_gets_its_own: r3.success === true && m3.model === 'deepseek-flash',
+				home_names_the_model: /AI 服务：Google Gemini，模型 gemini-4-neon/.test( unesc( pd.html ) ) || /模型 gemini-4-neon，试翻过/.test( unesc( pd.html ) ),
+				plain_words: jargon( visible( pm.html ) ).length === 0,
 			} );
 		}
 

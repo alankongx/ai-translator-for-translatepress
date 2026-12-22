@@ -142,13 +142,15 @@ final class AITP_Home_Logic {
 	 */
 	public static function service_settings( $service, array $old, array $fields, array $presets, $gemini_model ) {
 		$old_service = self::service_of( $old );
+		// A model picked in the form (its drop-down, or typed in); otherwise as before.
+		$picked = $service === 'custom' ? '' : self::clean_model( isset( $fields['model'] ) ? $fields['model'] : '' );
 		if ( $service === 'gemini' ) {
 			$keep = $old_service === 'gemini' && stripos( (string) $old['model'], 'gemini' ) !== false;
 			return array(
 				'provider' => 'gemini',
 				'preset'   => isset( $old['preset'] ) ? (string) $old['preset'] : 'openai',
 				'base_url' => $old_service === 'gemini' && isset( $old['base_url'] ) ? (string) $old['base_url'] : '',
-				'model'    => $keep ? (string) $old['model'] : (string) $gemini_model,
+				'model'    => $picked !== '' ? $picked : ( $keep ? (string) $old['model'] : (string) $gemini_model ),
 			);
 		}
 		if ( ! isset( $presets[ $service ] ) ) {
@@ -167,8 +169,73 @@ final class AITP_Home_Logic {
 			'provider' => 'openai',
 			'preset'   => $service,
 			'base_url' => $old_service === $service && isset( $old['base_url'] ) ? (string) $old['base_url'] : '',
-			'model'    => $keep ? (string) $old['model'] : (string) $presets[ $service ]['model'],
+			'model'    => $picked !== '' ? $picked : ( $keep ? (string) $old['model'] : (string) $presets[ $service ]['model'] ),
 		);
+	}
+
+	/**
+	 * Models offered in the home page's drop-down, per service: model => recommended | cheapest |
+	 * accurate. The first is the recommended one and the same as the service's preset (unit test).
+	 * Checked on the providers' own pages 2026-12-21; "Another model" lets the owner type any other.
+	 *
+	 * @return array<string,array<string,string>>
+	 */
+	public static function model_choices() {
+		return array(
+			'gemini'     => array( 'gemini-3.8-flash' => 'recommended', 'gemini-3.5-flash-lite' => 'cheapest', 'gemini-4-neon' => 'accurate' ),
+			'openai'     => array( 'gpt-6.1-terra' => 'recommended', 'gpt-6-luna' => 'cheapest', 'gpt-6.2-sol' => 'accurate' ),
+			'deepseek'   => array( 'deepseek-flash' => 'recommended', 'deepseek-v4-pro' => 'accurate' ),
+			'zhipu'      => array( 'glm-5.3-flash' => 'recommended', 'glm-5.4' => 'accurate' ),
+			'openrouter' => array( 'google/gemini-3.8-flash' => 'recommended', 'deepseek/deepseek-v4.1-flash' => 'cheapest' ),
+			'hunyuan'    => array( 'hunyuan-turbos-latest' => 'recommended' ),
+		);
+	}
+
+	/**
+	 * A model name as typed: letters, digits and . _ - / : @ +, at most 120 characters.
+	 *
+	 * @param mixed $m Input.
+	 * @return string The name, or '' when it is not one.
+	 */
+	public static function clean_model( $m ) {
+		$m = trim( is_scalar( $m ) ? (string) $m : '' );
+		return strlen( $m ) <= 120 && preg_match( '~^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$~', $m ) ? $m : '';
+	}
+
+	/**
+	 * The model chosen in the form: one of the service's choices, or the one typed in ("own").
+	 *
+	 * @param string $service Service key.
+	 * @param string $pick    Option value: a model of model_choices(), or "own".
+	 * @param string $own     The typed model name.
+	 * @return string|null The model; '' nothing picked (keep as before); null "own" without a usable name.
+	 */
+	public static function picked_model( $service, $pick, $own ) {
+		$pick = (string) $pick;
+		if ( $pick === 'own' ) {
+			$m = self::clean_model( $own );
+			return $m !== '' ? $m : null;
+		}
+		$c = self::model_choices();
+		return isset( $c[ $service ][ $pick ] ) ? $pick : '';
+	}
+
+	/**
+	 * How a model is described in the drop-down, against the recommended one's price.
+	 *
+	 * @param string $tag    recommended | cheapest | accurate.
+	 * @param float[]|null $price       [input, output] of this model.
+	 * @param float[]|null $recommended [input, output] of the recommended model.
+	 * @return array{0:string,1:int} Kind, and how many times (accurate) or what fraction 1/n (cheapest) the price is; 0 unknown.
+	 */
+	public static function model_tag( $tag, $price, $recommended ) {
+		$n = 0;
+		if ( $price && $recommended && ( $price[0] + $price[1] ) > 0 && ( $recommended[0] + $recommended[1] ) > 0 ) {
+			$r = ( $price[0] + $price[1] ) / ( $recommended[0] + $recommended[1] );
+			$n = $tag === 'cheapest' ? (int) round( 1 / $r ) : (int) round( $r );
+			$n = $n >= 2 ? $n : 0;
+		}
+		return array( $tag, $tag === 'recommended' ? 0 : $n );
 	}
 
 	/**
@@ -366,12 +433,25 @@ final class AITP_Home_Logic {
 	 * ----------------------------------------------------------------------------------- */
 
 	/**
-	 * Prices filled in for the recommended models (checked 2026-12-19; the providers' price
-	 * pages are authoritative, the owner can change them in all settings).
+	 * Prices of the models in the drop-down (checked on the providers' own pages 2026-12-21; they
+	 * are authoritative, the owner can change these in all settings). Where a price changes soon or
+	 * by the hour the higher one is used, so estimates are not too low: Gemini 3.8 Flash costs
+	 * 0.75 / 3.75 until 2026-12-31, DeepSeek half the peak price off-peak. Zhipu's prices are in
+	 * yuan; converted at 7.1.
 	 *
 	 * @return string One "model = input / output" per line.
 	 */
 	public static function default_prices() {
+		return "gemini-3.8-flash = 1.50 / 7.50\ngemini-3.5-flash-lite = 0.30 / 2.50\ngemini-4-neon = 3.00 / 15.00\ngemini-3.5-flash = 1.50 / 9.00\ngpt-6.1-terra = 1.00 / 5.00\ngpt-6-luna = 0.10 / 0.50\ngpt-6.2-sol = 2.00 / 10.00\ndeepseek-flash = 0.30 / 1.20\ndeepseek-v4-pro = 1.32 / 3.96\ndeepseek-v4.1-flash = 0.13 / 0.59\nglm-5.3-flash = 0.12 / 0.40\nglm-5.4 = 1.13 / 3.95";
+	}
+
+	/**
+	 * The price list shipped before 0.7.0's final build; a site that still has it unchanged gets the
+	 * new one (AITP_Settings::get()).
+	 *
+	 * @return string
+	 */
+	public static function old_default_prices() {
 		return "gemini-3.8-flash = 0.75 / 3.75\ngemini-3.5-flash = 1.50 / 9.00\ngemini-3.5-flash-lite = 0.30 / 2.50\ndeepseek-flash = 0.15 / 0.60";
 	}
 

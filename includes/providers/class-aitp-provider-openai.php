@@ -22,10 +22,10 @@ class AITP_Provider_OpenAI extends AITP_Provider {
 	 */
 	public static function presets() {
 		return array(
-			'openai'     => array( 'label' => 'OpenAI (ChatGPT)', 'base_url' => 'https://api.openai.com/v1', 'model' => 'gpt-4.1-mini' ),
+			'openai'     => array( 'label' => 'OpenAI (ChatGPT)', 'base_url' => 'https://api.openai.com/v1', 'model' => 'gpt-6.1-terra' ),
 			'deepseek'   => array( 'label' => 'DeepSeek', 'base_url' => 'https://api.deepseek.com/v1', 'model' => 'deepseek-flash' ),
-			'zhipu'      => array( 'label' => 'Zhipu GLM (智谱)', 'base_url' => 'https://open.bigmodel.cn/api/paas/v4', 'model' => 'glm-4-flash' ),
-			'openrouter' => array( 'label' => 'OpenRouter', 'base_url' => 'https://openrouter.ai/api/v1', 'model' => 'google/gemini-2.5-flash' ),
+			'zhipu'      => array( 'label' => 'Zhipu GLM (智谱)', 'base_url' => 'https://open.bigmodel.cn/api/paas/v4', 'model' => 'glm-5.3-flash' ),
+			'openrouter' => array( 'label' => 'OpenRouter', 'base_url' => 'https://openrouter.ai/api/v1', 'model' => 'google/gemini-3.8-flash' ),
 			'hunyuan'    => array( 'label' => 'Tencent Hunyuan (混元)', 'base_url' => 'https://api.hunyuan.cloud.tencent.com/v1', 'model' => 'hunyuan-turbos-latest' ),
 			'groq'       => array( 'label' => 'Groq', 'base_url' => 'https://api.groq.com/openai/v1', 'model' => 'llama-3.3-70b-versatile' ),
 			'custom'     => array( 'label' => 'Custom / relay', 'base_url' => '', 'model' => '' ),

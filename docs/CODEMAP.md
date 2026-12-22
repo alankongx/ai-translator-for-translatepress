@@ -11,7 +11,7 @@
 - `includes/providers/`：接口适配。3 个文件：基类、Gemini 原生、OpenAI 兼容。
 - `includes/wp/`：WP 集成。33 个文件，含 TP 引擎、存储、传输、队列、页面映射、清缓存、体检/修复/回滚/自动修复/测试记录、站点地图同步（6 个 + 1 个兼容函数文件）、后台页、命令行、更新器、schema。
 - `admin/assets/`：`admin.js`（接口类型/服务联动，五个「从本页立即推进」轮询，第五个是读子地图；0.7.0 第 4 批加首页的保存并测试、逐项检查、「修旧译文」每秒推进、复制网址；共 12.5 KB，上限 20 KB）、`admin.css`。
-- `languages/`：`.pot` 和 zh_CN 的 `.po/.mo/.l10n.php`（1125 条，全部已译；`php dev/tools/i18n.php missing` 查漏、`build` 生成 .mo 和 .l10n.php，`.pot` 用 `wp i18n make-pot` 生成）。
+- `languages/`：`.pot` 和 zh_CN 的 `.po/.mo/.l10n.php`（1144 条，全部已译；`php dev/tools/i18n.php missing` 查漏、`build` 生成 .mo 和 .l10n.php，`.pot` 用 `wp i18n make-pot` 生成）。
 - `tests/`：`run.php`、`bootstrap.php`、`results.json`、`lib/{harness,fakes}.php`、`fixtures/private`、`unit/` 下 15 个：already-target / audit / autofix / breaker / home / protocol / providers / queue / segmenter / sitemap / translator / v070-interfaces / v070-queue / v070-repair / validator（`test-home` 是首页：价格、花费、时间、CDN、表格单元格、首页文字不带术语）。
 - `dev/`：`build-zip.sh`、`mock-llm/server.js`、`e2e/`（docker 本机 WP+TP 3.3.9）、`tools/`（okay-scan、okay-audit-scan、okay-bad-scan、build-okay-fixtures.py、okay-build-phase4.py）。
 - `docs/`：架构与维护.md、开发计划.md、测试报告-第一/二/三期、CODEMAP.md（本文件）。
@@ -260,6 +260,23 @@
 - **数字从哪来（不新建表）**：今天翻译了 = 当天 `aitp_log` 里 `call` 事件的 `translated` 之和；本月花费 = `aitp_usage` 本月用量 × 设置里的价格表；没翻完的外语页面 = `AITP_Queue::estimate()`；AI 拿不准 = `aitp_review` 里 open 的条数；修旧译文 = `aitp_audit` 里 open、tier a、页面正文、没被自动修复试过的。
 - **性能**：首页在测试站 28 毫秒；JS 12.5 KB。
 - **测试站试装后改的 4 处**（Codex 在 Hostinger 测试站上试装 0.7.0，2026-12-20）：① `AITP_Admin::notices()` 不再显示「HHG 仍在用、去换引擎再停用 HHG」的红色提示（OKAY 的阿语方向靠 HHG，照做会出事），改成本插件没在用时只在插件列表和仪表盘显示一条蓝色提示指向首页；② `AITP_Admin_Home::language_names()` 按当前界面语言取名，语言由 `AITP_Admin_Home::page_locale()` 决定：切换过语言时取 `$wp_locale_switcher->get_switched_locale()`，否则取 `determine_locale()`。**不用 `get_locale()`**：TranslatePress 会把它过滤回站点语言，测试站复看时就是这样露出来的。日期一律用 `AITP_Admin_Home::when()`，按界面语言的写法，中文是「2026年12月21日 03:25」；③ 上线前检查的定时任务一项写出下一次时间、没排上时提醒；④「保存并测试」下面说明会试翻一句、费用不到 0.01 美元。语言名靠 PHP 的 intl（ICU 数据要全，Alpine 一类精简镜像只有英文），没有时退回 TranslatePress 的英文名。
+- **测试站真密钥一轮后改的（2026-12-21）**：
+  1. **模型下拉**：第 1 步每家 AI 服务都有一个「模型」下拉。
+     - 可选的型号在 `AITP_Home_Logic::model_choices()` 里，第一个是推荐的，必须和 `AITP_Provider_OpenAI::presets()`、`AITP_Settings::GEMINI_MODEL` 一致，有单元测试管着。
+     - 最后一项「其他模型」可以自己填型号：填的名字用 `clean_model()` 检查，选的是哪个由 `picked_model()` 判断。
+     - 下拉里会写明价钱约为推荐型号的几倍（`model_tag()`），价格取自价格表。
+  2. **推荐型号更新**：ChatGPT 改用 gpt-6.1-terra，智谱改用 glm-5.3-flash，OpenRouter 改用 google/gemini-3.8-flash。
+  3. **价格表**：`default_prices()` 按 12-21 各家官网的价格重写。
+     - Gemini 3.8 Flash 写的是 2027 年的价钱（1.50 / 7.50），年底前实际只收一半。
+     - DeepSeek 写的是高峰价。
+     - 站点上的价格表如果还是旧的默认值、没人改过，`AITP_Settings::get()` 会自动换成新的。
+  4. **暂停时的计数**：已经写进去、还没记账的那一批也算进「修好了」（`AITP_Fixall::shown()`，只用于显示）。
+  5. **停下后能接着修**：试修因为失败太多（`too_many_failures`、`many_left`）停下时，卡片上给「接着修」；因为把英文存成了译文（`english_saved`）而停下的不给。
+
+  6. **看得到模型**：首页底部写「AI 服务：Google Gemini，模型 gemini-3.8-flash」；第 1 步做完后那一行也带上模型名。
+  7. **脚本不吃缓存**：后台的 admin.js、admin.css 版本号带上文件修改时间（`AITP_Admin::assets()`），同一个版本号下换了新文件，浏览器不会再用缓存里的旧文件。
+
+  以上由 e2e 首页组第 11b 条、第 16 条管着。
 
 ## 8. 站点地图同步（2026-12-19 并入，方案见 `docs/站点地图并入方案.md`）
 

@@ -294,7 +294,8 @@ final class AITP_Admin_Home {
 		$st    = AITP_Connection_Test::state();
 		$names = self::language_names( $st['passed'] );
 		/* translators: 1: service name, 2: list of languages */
-		echo '<p class="aitp-ok">' . esc_html( sprintf( __( 'Connected to %1$s. Tried in: %2$s.', 'ai-translator-for-translatepress' ), self::service_label(), implode( __( ', ', 'ai-translator-for-translatepress' ), $names ) ) ) . ' <a href="' . esc_url( self::url( array( 'edit' => 'service' ) ) . '#aitp-service' ) . '">' . esc_html__( 'Change', 'ai-translator-for-translatepress' ) . '</a></p>';
+		/* translators: 1: AI service, 2: model, 3: languages */
+		echo '<p class="aitp-ok">' . esc_html( sprintf( __( 'Connected to %1$s, model %2$s. Tried in: %3$s.', 'ai-translator-for-translatepress' ), self::service_label(), (string) AITP_Settings::get()['model'], implode( __( ', ', 'ai-translator-for-translatepress' ), $names ) ) ) . ' <a href="' . esc_url( self::url( array( 'edit' => 'service' ) ) . '#aitp-service' ) . '">' . esc_html__( 'Change', 'ai-translator-for-translatepress' ) . '</a></p>';
 	}
 
 	/**
@@ -334,6 +335,7 @@ final class AITP_Admin_Home {
 			echo '<option value="' . esc_attr( $k ) . '"' . selected( $cur, $k, false ) . '>' . esc_html( $sv['label'] ) . '</option>';
 		}
 		echo '</select></div>';
+		self::render_model_fields( $services, $cur, $s );
 		$custom = $cur === 'custom';
 		echo '<div class="aitp-field aitp-custom-only"' . ( $custom ? '' : ' hidden' ) . '><label for="aitp-h-base">' . esc_html__( 'Service address', 'ai-translator-for-translatepress' ) . '</label><input type="url" id="aitp-h-base" name="base_url" value="' . esc_attr( $custom ? (string) $s['base_url'] : '' ) . '" placeholder="https://…/v1"></div>';
 		echo '<div class="aitp-field aitp-custom-only"' . ( $custom ? '' : ' hidden' ) . '><label for="aitp-h-model">' . esc_html__( 'Model name', 'ai-translator-for-translatepress' ) . '</label><input type="text" id="aitp-h-model" name="model" value="' . esc_attr( $custom ? (string) $s['model'] : '' ) . '"></div>';
@@ -366,6 +368,65 @@ final class AITP_Admin_Home {
 		echo '</p><p class="aitp-muted">' . esc_html__( 'It translates one sentence into each language as a test; that costs less than US$ 0.01.', 'ai-translator-for-translatepress' ) . '</p><div class="aitp-test-out" aria-live="polite">';
 		self::render_test_rows();
 		echo '</div></form>';
+	}
+
+	/**
+	 * One "Model" drop-down per service, only the chosen service's shown and sent: the
+	 * recommended model first, then cheaper or more accurate ones with their price against it,
+	 * last "Another model" with a box to type its name.
+	 *
+	 * @param array  $services services().
+	 * @param string $cur      Service in use.
+	 * @param array  $s        Settings.
+	 */
+	private static function render_model_fields( array $services, $cur, array $s ) {
+		$choices = AITP_Home_Logic::model_choices();
+		$presets = AITP_Provider_OpenAI::presets();
+		$prices  = AITP_Home_Logic::parse_prices( (string) $s['prices'] )['prices'];
+		foreach ( $services as $k => $sv ) {
+			if ( $k === 'custom' ) {
+				continue;
+			}
+			$list = isset( $choices[ $k ] ) ? $choices[ $k ] : array();
+			if ( ! $list && isset( $presets[ $k ] ) && $presets[ $k ]['model'] !== '' ) {
+				$list = array( (string) $presets[ $k ]['model'] => 'recommended' );
+			}
+			$on    = $k === $cur;
+			$model = $on ? trim( (string) $s['model'] ) : '';
+			$own   = $model !== '' && ! isset( $list[ $model ] );
+			$rec   = AITP_Home_Logic::price_for( (string) key( $list ), $prices );
+			$id    = 'aitp-h-pick-' . $k;
+			echo '<div class="aitp-field aitp-model-one" data-service="' . esc_attr( $k ) . '"' . ( $on ? '' : ' hidden' ) . '><label for="' . esc_attr( $id ) . '">' . esc_html__( 'Model', 'ai-translator-for-translatepress' ) . '</label>';
+			echo '<select id="' . esc_attr( $id ) . '" name="model_pick"' . ( $on ? '' : ' disabled' ) . '>';
+			$first = true;
+			foreach ( $list as $m => $tag ) {
+				$sel = $on && ! $own ? ( $model === $m || ( $model === '' && $first ) ) : ( ! $on && $first );
+				echo '<option value="' . esc_attr( $m ) . '"' . selected( $sel, true, false ) . '>' . esc_html( self::model_option_label( $m, AITP_Home_Logic::model_tag( $tag, AITP_Home_Logic::price_for( $m, $prices ), $rec ) ) ) . '</option>';
+				$first = false;
+			}
+			echo '<option value="own"' . selected( $own, true, false ) . '>' . esc_html__( 'Another model (type its name)', 'ai-translator-for-translatepress' ) . '</option></select>';
+			echo '<input type="text" class="aitp-model-own" id="aitp-h-own-' . esc_attr( $k ) . '" name="model_own" value="' . esc_attr( $own ? $model : '' ) . '" aria-label="' . esc_attr__( 'Model name', 'ai-translator-for-translatepress' ) . '" placeholder="' . esc_attr__( 'Model name exactly as the AI service writes it', 'ai-translator-for-translatepress' ) . '" spellcheck="false"' . ( $own ? '' : ' hidden' ) . ( $on ? '' : ' disabled' ) . '>';
+			echo '</div>';
+		}
+	}
+
+	/**
+	 * @param string $model Model.
+	 * @param array  $tag   AITP_Home_Logic::model_tag().
+	 * @return string
+	 */
+	private static function model_option_label( $model, array $tag ) {
+		list( $kind, $n ) = $tag;
+		if ( $kind === 'recommended' ) {
+			/* translators: %s: model name */
+			return sprintf( __( '%s (recommended: fast, low cost)', 'ai-translator-for-translatepress' ), $model );
+		}
+		if ( $kind === 'cheapest' ) {
+			/* translators: 1: model name, 2: n in "1/n of the price" */
+			return $n ? sprintf( __( '%1$s (lowest cost, about 1/%2$s of the price)', 'ai-translator-for-translatepress' ), $model, number_format_i18n( $n ) ) : sprintf( __( '%s (lowest cost)', 'ai-translator-for-translatepress' ), $model );
+		}
+		/* translators: 1: model name, 2: how many times the price */
+		return $n ? sprintf( __( '%1$s (more accurate, about %2$s times the price)', 'ai-translator-for-translatepress' ), $model, number_format_i18n( $n ) ) : sprintf( __( '%s (more accurate, costs more)', 'ai-translator-for-translatepress' ), $model );
 	}
 
 	/** Results of the stored test of the current settings, one line per language. */
@@ -477,7 +538,14 @@ final class AITP_Admin_Home {
 	public static function save_service( array $in ) {
 		$service = isset( $in['service'] ) ? sanitize_key( $in['service'] ) : '';
 		$old     = AITP_Settings::get();
-		$set     = AITP_Home_Logic::service_settings( $service, $old, array( 'base_url' => isset( $in['base_url'] ) ? (string) $in['base_url'] : '', 'model' => isset( $in['model'] ) ? (string) $in['model'] : '' ), AITP_Provider_OpenAI::presets(), AITP_Settings::GEMINI_MODEL );
+		$model   = isset( $in['model'] ) ? (string) $in['model'] : '';
+		if ( $service !== 'custom' && isset( $in['model_pick'] ) ) {
+			$model = AITP_Home_Logic::picked_model( $service, (string) $in['model_pick'], isset( $in['model_own'] ) ? (string) $in['model_own'] : '' );
+			if ( $model === null ) {
+				return array( __( 'Type the model name exactly as the AI service writes it (letters, digits, dots and dashes).', 'ai-translator-for-translatepress' ) );
+			}
+		}
+		$set = AITP_Home_Logic::service_settings( $service, $old, array( 'base_url' => isset( $in['base_url'] ) ? (string) $in['base_url'] : '', 'model' => $model ), AITP_Provider_OpenAI::presets(), AITP_Settings::GEMINI_MODEL );
 		if ( $set === null ) {
 			return array( __( 'Choose an AI service.', 'ai-translator-for-translatepress' ) );
 		}
@@ -836,7 +904,7 @@ final class AITP_Admin_Home {
 	private static function render_fix_card() {
 		$a     = AITP_Audit::state();
 		$stage = AITP_Fixall::stage();
-		$fx    = AITP_Fixall::get();
+		$fx    = AITP_Fixall::shown();
 		$live  = '';
 		$say   = '';
 		ob_start();
@@ -896,8 +964,13 @@ final class AITP_Admin_Home {
 				echo '<textarea class="large-text code aitp-fix-urls" rows="4" readonly aria-label="' . esc_attr__( 'Addresses of the pages that changed', 'ai-translator-for-translatepress' ) . '">' . esc_textarea( implode( "\n", $urls ) ) . '</textarea>';
 				echo '<p><button type="button" class="button aitp-copy" data-done="' . esc_attr__( 'Copied.', 'ai-translator-for-translatepress' ) . '">' . esc_html__( 'Copy these addresses', 'ai-translator-for-translatepress' ) . '</button></p>';
 			}
+			// Stopped because too many came out wrong: the owner looks at the list, then may go on.
+			$may_go_on = $stage === 'stopped' && in_array( (string) AITP_Autofix::state()['reason'], array( 'too_many_failures', 'many_left' ), true );
+			if ( $may_go_on ) {
+				echo '<p>' . esc_html__( 'It stopped so you can look at these first. If they are acceptable, go on; it stops again if the next ones are no better.', 'ai-translator-for-translatepress' ) . '</p>';
+			}
 			echo '<p>';
-			if ( $stage === 'paused' ) {
+			if ( $stage === 'paused' || $may_go_on ) {
 				self::action_button( 'fix_resume', __( 'Go on fixing', 'ai-translator-for-translatepress' ), 'button button-primary' );
 				echo ' ';
 			}
@@ -1039,8 +1112,8 @@ final class AITP_Admin_Home {
 	private static function render_footer( array $f ) {
 		$parts = array();
 		if ( $f['configured'] ) {
-			/* translators: %s: service name */
-			$parts[] = esc_html( sprintf( __( 'AI service: %s', 'ai-translator-for-translatepress' ), self::service_label() ) ) . ' <a href="' . esc_url( self::url( array( 'edit' => 'service' ) ) . '#aitp-service' ) . '">' . esc_html__( 'Change', 'ai-translator-for-translatepress' ) . '</a>';
+			/* translators: 1: service name, 2: model */
+			$parts[] = esc_html( sprintf( __( 'AI service: %1$s, model %2$s', 'ai-translator-for-translatepress' ), self::service_label(), (string) AITP_Settings::get()['model'] ) ) . ' <a href="' . esc_url( self::url( array( 'edit' => 'service' ) ) . '#aitp-service' ) . '">' . esc_html__( 'Change', 'ai-translator-for-translatepress' ) . '</a>';
 		}
 		if ( $f['engine_selected'] ) {
 			$parts[] = self::switch_back_link();
