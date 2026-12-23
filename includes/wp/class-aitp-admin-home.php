@@ -83,6 +83,8 @@ final class AITP_Admin_Home {
 	public static function render() {
 		$f    = self::facts();
 		$view = AITP_Home_Logic::view( $f );
+		// Where the monthly limit form is on this page: the tile of the normal view, or the step in progress.
+		self::$cap_here = self::cap_on_home( $f );
 		echo '<div class="wrap aitp-wrap aitp-home"><h1>' . esc_html__( 'AI Translator', 'ai-translator-for-translatepress' ) . '</h1>';
 		self::flash();
 		if ( $view === 'no_tp' || $view === 'old_tp' ) {
@@ -103,6 +105,30 @@ final class AITP_Admin_Home {
 	/** @var string A message about the monthly limit, shown next to its field: on a phone the top of the page is out of sight. */
 	private static $cap_error = '';
 
+	/** @var string What was typed there, so that the message is about what the field shows. */
+	private static $cap_typed = '';
+
+	/** @var bool Whether this page shows the monthly limit form (else it is in Pro tools → All settings). */
+	private static $cap_here = false;
+
+	/**
+	 * @param array $f Facts.
+	 * @return bool Whether the home page shows the monthly limit form: the tile of the normal view, or the step in progress.
+	 */
+	private static function cap_on_home( array $f ) {
+		$view = AITP_Home_Logic::view( $f );
+		if ( $view !== 'setup' ) {
+			return $view === 'normal';
+		}
+		$steps = AITP_Home_Logic::steps( $f );
+		return $steps[2] === 'current' || $steps[3] === 'current';
+	}
+
+	/** @return string Where the monthly limit can be changed now (for notices on other pages). */
+	public static function cap_url() {
+		return self::cap_on_home( self::facts() ) ? self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' : AITP_Admin::url( 'settings' ) . '#aitp_month_cap';
+	}
+
 	/** One-time message after a form on this page. */
 	private static function flash() {
 		$key   = 'aitp_home_flash_' . get_current_user_id();
@@ -111,8 +137,9 @@ final class AITP_Admin_Home {
 			return;
 		}
 		delete_transient( $key );
-		if ( ! empty( $flash['at'] ) && $flash['at'] === 'cap' ) {
+		if ( ! empty( $flash['at'] ) && $flash['at'] === 'cap' && self::$cap_here ) {
 			self::$cap_error = (string) $flash['message'];
+			self::$cap_typed = isset( $flash['typed'] ) ? (string) $flash['typed'] : '';
 			return;
 		}
 		echo '<div class="notice notice-' . esc_attr( $flash['type'] ) . ' inline aitp-home-flash" role="status"><p>' . esc_html( $flash['message'] ) . '</p></div>';
@@ -122,9 +149,10 @@ final class AITP_Admin_Home {
 	 * @param string $type    success|error|warning|info.
 	 * @param string $message Message.
 	 * @param string $at      '' = top of the page, 'cap' = in the monthly limit form.
+	 * @param string $typed   With 'cap': what was typed into the field.
 	 */
-	private static function set_flash( $type, $message, $at = '' ) {
-		set_transient( 'aitp_home_flash_' . get_current_user_id(), array( 'type' => $type, 'message' => $message, 'at' => $at ), 120 );
+	private static function set_flash( $type, $message, $at = '', $typed = '' ) {
+		set_transient( 'aitp_home_flash_' . get_current_user_id(), array( 'type' => $type, 'message' => $message, 'at' => $at, 'typed' => $typed ), 120 );
 	}
 
 	/** @param string $view no_tp | old_tp. */
@@ -163,7 +191,7 @@ final class AITP_Admin_Home {
 				return array( 'level' => 'red', 'text' => __( 'The AI service refused the requests (it may not offer the chosen model). New content is not translated for now; translations already made are still shown.', 'ai-translator-for-translatepress' ), 'button' => __( 'Change the settings', 'ai-translator-for-translatepress' ), 'href' => $edit, 'do' => '' );
 			case 'month_cap':
 				/* translators: %s: amount in US dollars */
-				return array( 'level' => 'yellow', 'text' => sprintf( __( 'This month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ), 'button' => __( 'Raise the monthly limit', 'ai-translator-for-translatepress' ), 'href' => self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap', 'do' => '' );
+				return array( 'level' => 'yellow', 'text' => sprintf( __( 'This month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ), 'button' => __( 'Raise the monthly limit', 'ai-translator-for-translatepress' ), 'href' => self::$cap_here ? self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' : AITP_Admin::url( 'settings' ) . '#aitp_month_cap', 'do' => '' );
 			case 'cap_unpriced':
 				return array( 'level' => 'yellow', 'text' => __( 'The price of the model in use is not known. For the monthly limit it is counted at the highest price in the list, so the limit may be reached early.', 'ai-translator-for-translatepress' ), 'button' => __( 'Enter the price', 'ai-translator-for-translatepress' ), 'href' => AITP_Admin::url( 'settings' ) . '#aitp-prices-heading', 'do' => '' );
 			case 'quota_full':
@@ -848,7 +876,7 @@ final class AITP_Admin_Home {
 		}
 		echo '</summary><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '"><input type="hidden" name="do" value="cap">';
 		self::nonce_field();
-		echo '<p><label for="aitp-cap-usd">' . esc_html__( 'Spend at most this much a month (US dollars)', 'ai-translator-for-translatepress' ) . '</label><br><input type="text" inputmode="decimal" id="aitp-cap-usd" name="month_cap" value="' . esc_attr( $cap ) . '" size="8" aria-describedby="' . ( $err !== '' ? 'aitp-cap-error ' : '' ) . 'aitp-cap-help"' . ( $err !== '' ? ' aria-invalid="true"' : '' ) . '> <button type="submit" class="button" data-busy="' . esc_attr__( 'Working…', 'ai-translator-for-translatepress' ) . '">' . esc_html__( 'Save', 'ai-translator-for-translatepress' ) . '</button></p>';
+		echo '<p><label for="aitp-cap-usd">' . esc_html__( 'Spend at most this much a month (US dollars)', 'ai-translator-for-translatepress' ) . '</label><br><input type="text" inputmode="decimal" id="aitp-cap-usd" name="month_cap" value="' . esc_attr( $err !== '' ? self::$cap_typed : $cap ) . '" size="8" aria-describedby="' . ( $err !== '' ? 'aitp-cap-error ' : '' ) . 'aitp-cap-help"' . ( $err !== '' ? ' aria-invalid="true"' : '' ) . ' data-saved="' . esc_attr( $cap ) . '"> <button type="submit" class="button" data-busy="' . esc_attr__( 'Working…', 'ai-translator-for-translatepress' ) . '">' . esc_html__( 'Save', 'ai-translator-for-translatepress' ) . '</button></p>';
 		if ( $err !== '' ) {
 			echo '<p class="aitp-field-error" id="aitp-cap-error" role="alert">' . esc_html( $err ) . '</p>';
 		}
@@ -1279,9 +1307,11 @@ final class AITP_Admin_Home {
 			case 'check':
 				break; // Without JavaScript nothing is run; the page shows the button again.
 			case 'start':
+				self::cap_along();
 				self::set_flash( ...self::start() );
 				break;
 			case 'fill':
+				self::cap_along();
 				self::fill();
 				break;
 			case 'pause_fill':
@@ -1346,16 +1376,7 @@ final class AITP_Admin_Home {
 				AITP_Fixall::send_list();
 				break;
 			case 'cap':
-				$cap = AITP_Spend_Logic::clean_cap( isset( $_POST['month_cap'] ) ? sanitize_text_field( wp_unslash( $_POST['month_cap'] ) ) : '' );
-				if ( $cap === null ) {
-					self::set_flash( 'error', __( 'Enter the monthly limit as a number of US dollars, for example 20. It was not changed.', 'ai-translator-for-translatepress' ), 'cap' );
-					wp_safe_redirect( self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' );
-					exit;
-				}
-				$s              = AITP_Settings::get();
-				$s['month_cap'] = $cap;
-				update_option( AITP_Settings::OPTION, $s );
-				AITP_Settings::flush();
+				$cap = self::save_cap();
 				/* translators: %s: amount in US dollars */
 				self::set_flash( 'success', $cap === '' ? __( 'There is no monthly limit now.', 'ai-translator-for-translatepress' ) : sprintf( __( 'Saved: at most US$ %s a month.', 'ai-translator-for-translatepress' ), $cap ) );
 				wp_safe_redirect( self::url() );
@@ -1381,6 +1402,39 @@ final class AITP_Admin_Home {
 		$back = (string) wp_get_referer();
 		wp_safe_redirect( strpos( $back, 'check=1' ) !== false ? self::url( array( 'check' => 1 ) ) . '#aitp-check' : self::url() );
 		exit;
+	}
+
+	/**
+	 * Saves the monthly limit that came with the form. Not a number: says so next to the field,
+	 * goes back to it and does nothing else.
+	 *
+	 * @return string The limit now ('' = none).
+	 */
+	private static function save_cap() {
+		$typed = isset( $_POST['month_cap'] ) ? sanitize_text_field( wp_unslash( $_POST['month_cap'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in handle().
+		$cap   = AITP_Spend_Logic::clean_cap( $typed );
+		if ( $cap === null ) {
+			self::set_flash( 'error', __( 'Enter the monthly limit as a number of US dollars, for example 20. It was not changed.', 'ai-translator-for-translatepress' ), 'cap', substr( $typed, 0, 40 ) );
+			wp_safe_redirect( self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' );
+			exit;
+		}
+		$s = AITP_Settings::get();
+		if ( (string) $s['month_cap'] !== $cap ) {
+			$s['month_cap'] = $cap;
+			update_option( AITP_Settings::OPTION, $s );
+			AITP_Settings::flush();
+		}
+		return $cap;
+	}
+
+	/**
+	 * A limit typed into the field but not saved comes along with "Start using it" and "Translate the
+	 * whole site now" (the script adds it): it is saved first, so that nothing starts without it.
+	 */
+	private static function cap_along() {
+		if ( isset( $_POST['month_cap'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in handle().
+			self::save_cap();
+		}
 	}
 
 	/**

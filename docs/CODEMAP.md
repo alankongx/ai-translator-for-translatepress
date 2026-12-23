@@ -85,7 +85,7 @@
 | wp/class-aitp-sitemap-scan.php | 163 | 「读一遍全部子地图」：服务器自己请求地图索引和每张子地图（只限本站地址），分步、有进度 | `start()`、`step()`、`run()`、`state()`、`text()` |
 | wp/class-aitp-admin-sitemap.php | 741 | 「站点地图同步」页签：状态卡、三步引导、没登记上的、最近批次、更多；修复记录表里的「站点地图」一格；老地址跳转 | `render()`、`handle()`、`download()`、`ajax_read()`、`batch_cell()`、`old_address()` |
 | wp/aitp-sitemap-compat.php | 29 | 老函数 `amss_record_verified_changes()`，只在独立插件的文件不在站上时加载（老命令 `wp amss` 不受这条限制，独立插件没启用就有） | — |
-| wp/class-aitp-admin-home.php | 1532 | 首页（0.7.0 第 4 批）：没设置时 3 步（连上 AI 服务 → 开始使用 → 完成，可选「现在把全站翻好」）；平时三块数字（今天翻译了、本月花费、没翻完的外语页面）、「AI 拿不准」一行、修旧译文卡片（没检查 / 检查中 / 结果 / 修复中 / 修好了）、站点地图卡片（一个开关）、上线前检查、页脚（修改、换回原来的翻译服务、专业工具）；`tab=` 其它值照旧进专业工具 | `render()`、`facts()`、`numbers()`、`handle()`（admin-post `aitp_home`，`do=` save / start / check / fill / pause_fill / count / scan / fixall / fix_pause / fix_resume / fix_undo / fix_list / sitemap_on / sitemap_off / switch_back / rtl_on / rtl_off / resume / mt_on / onboarding_done）、`ajax()`（AJAX `aitp_home`，`do=` save / test / check / fix_step）、`action_button()`、`language_names()`、`write_tp_settings()` |
+| wp/class-aitp-admin-home.php | 1611 | 首页（0.7.0 第 4 批）：没设置时 3 步（连上 AI 服务 → 开始使用 → 完成，可选「现在把全站翻好」）；平时三块数字（今天翻译了、本月花费、没翻完的外语页面）、「AI 拿不准」一行、修旧译文卡片（没检查 / 检查中 / 结果 / 修复中 / 修好了）、站点地图卡片（一个开关）、上线前检查、页脚（修改、换回原来的翻译服务、专业工具）；`tab=` 其它值照旧进专业工具 | `render()`、`facts()`、`numbers()`、`handle()`（admin-post `aitp_home`，`do=` save / start / check / fill / pause_fill / count / scan / fixall / fix_pause / fix_resume / fix_undo / fix_list / sitemap_on / sitemap_off / switch_back / rtl_on / rtl_off / resume / mt_on / onboarding_done）、`ajax()`（AJAX `aitp_home`，`do=` save / test / check / fix_step）、`action_button()`、`language_names()`、`write_tp_settings()` |
 | wp/class-aitp-connection-test.php | 136 | 第 1 步「保存并测试」：每种语言试翻一句，结果按设置指纹存（`aitp_home_test`），换设置就作废 | `run()`、`state()`、`record()`、`forget()`、`fingerprint()`、`problem_text()` |
 | wp/class-aitp-selfcheck.php | 432 | 上线前检查（只看不改，每项一个 AJAX）：TranslatePress、AI 服务、环境、内部访问、定时任务、从右到左、语言文件、旧翻译插件还在做的事、限额；从右到左修正（设置 `rtl_fallback`） | `boot()`、`items()`、`run()`、`result()`、`has_red()`、`old_engine()`、`page_hooks()`、`rtl_locale()`、`rtl_html()` |
 | wp/class-aitp-switch.php | 185 | 开始使用 / 换回原来的翻译服务：切换前存 TP 设置快照（最近 3 份），切换一次写完并核对；停用本插件时暂停自动翻译、再启用时恢复 | `switch_to()`、`switch_back()`、`backups()`、`latest()`、`backup_engine()`、`backup_label()`、`backup_available()`、`on_deactivate()`、`on_activate()` |
@@ -282,7 +282,11 @@
 
   以上由 e2e 首页组第 11b 条、第 16 条管着。
 - **收尾一批（2026-12-22，Alan：「直到这个专题的所有问题都开发完成」）**：
-  1. **每月花费上限**：首页「本月花费」里设（也在专业工具 → 全部设置）；设置向导的第 2、3 步也有同一个表单（`render_cap_in_setup()`，2026-12-22 测试站 v5 复验后补：站点还在用旧翻译服务时首页只有向导，而换过去之前就该能设上限）。填错时提示写在输入框下面（`set_flash( …, 'cap' )`），手机上不用往上翻。每次要发请求前看一次：访客翻译（`AITP_Translator`）、AI 复核（`AITP_Pair_Checker`）、补翻队列（`budget_block()` 的 `month_cap`）、自动修复和「全部修好」。到了就不发新请求，翻好的照常显示，下月 1 号（UTC）或调高上限后接着做。修到一半碰到上限时，没翻的行放回原来的译文，不会留英文。花费按请求当时的价格记进 `aitp_usage`，以后改价格表不影响已经记下的。
+  1. **每月花费上限**：首页「本月花费」里设（也在专业工具 → 全部设置）；设置向导的第 2、3 步也有同一个表单（`render_cap_in_setup()`，2026-12-22 测试站 v5 复验后补：站点还在用旧翻译服务时首页只有向导，而换过去之前就该能设上限）。填错时提示写在输入框下面（`set_flash( …, 'cap' )`），手机上不用往上翻。这一页有没有这个表单由 `cap_on_home()` 判断：没有时（例如正在用本插件、密钥却没了，向导退回第 1 步），到上限的横条按钮和仪表盘上的提示（`cap_url()`）改去「全部设置」里的同一个字段。
+     独立审查后补上的（2026-12-22 晚）：
+     - **填了没保存也算数**：上限框里填了数字、没点旁边的「保存」就点「开始使用」或「现在把全站翻好」，脚本把这个数字一起提交，服务器先保存再开始（`cap_along()` → `save_cap()`）；不是数字就不开始，回到输入框报错。没有脚本时和以前一样，要先点「保存」。
+     - 上线前检查进行中，上限表单先锁住，免得保存把检查打断。
+     - 填错后框里留着刚才填的内容，摘要那一行仍是原来的上限。每次要发请求前看一次：访客翻译（`AITP_Translator`）、AI 复核（`AITP_Pair_Checker`）、补翻队列（`budget_block()` 的 `month_cap`）、自动修复和「全部修好」。到了就不发新请求，翻好的照常显示，下月 1 号（UTC）或调高上限后接着做。修到一半碰到上限时，没翻的行放回原来的译文，不会留英文。花费按请求当时的价格记进 `aitp_usage`，以后改价格表不影响已经记下的。
      独立审查后补上的（2026-12-22）：
      - 手动重置也先看上限：剩下的钱不够翻选中的行就不重置（`AITP_Audit::repair_blocker( 行数 )`）。上限到了时，手动重置过、还没人访问到的行，由一次性任务 `aitp_month_cut`（`AITP_Audit::month_cut()`）从新到旧逐批放回；人暂停在半路的自动修复也一样（`AITP_Autofix::month_cut()`）。
      - 等不到回答的请求按估算计费（`AITP_Spend_Logic::unanswered()`）：多数服务商照样收钱。
@@ -294,7 +298,7 @@
   5. **后台列表**：语言写「法语 (fr_FR)」；待复核列表带「在编辑器里打开」「看这一页」（`AITP_Audit::page_of_texts()`）；测出来的模型能力写成人话；密钥不能加密、地址在内网时提醒；每个输入框都有名字，页面里没有重复 id；手机宽度下每个页签都不撑出屏幕（日志、待复核在手机上一条一块）。
   6. **没有 curl 并行的服务器**：一次发一个请求，每发一个先看时间（`AITP_WP_Transport`）。
 
-  由 e2e 的 `spend`（4 条）、`spend2`（4 条）、`tools`（7 条）三组、`home` 组第 3b、4b 条和 `test-spend.php`、`test-log.php` 管着。
+  由 e2e 的 `spend`（4 条）、`spend2`（4 条）、`tools`（7 条）三组、`home` 组第 3b、3c、4、4b 条和 `test-spend.php`、`test-log.php` 管着。
 
 ## 8. 站点地图同步（2026-12-19 并入，方案见 `docs/站点地图并入方案.md`）
 
@@ -306,4 +310,4 @@
 - **不会同时生效**：桥接只在 `owner()` 为真时干活；独立插件在 plugins_loaded@30 注册，本插件在 @31 才判断。老函数 `amss_record_verified_changes()` 只在独立插件的文件不在站上时才由本插件定义（否则以后再启用独立插件会因函数重名启用失败）。
 - **数据**：不改 `amss_*` 的表名、列和含义，随时可以换回独立插件。`AITP_Schema::VERSION` 没动。
 - **自动登记只算什么**：页面正文（词典）里的行、复查结果是 `ok`、TP 自己记在这篇文章正文里的页面（`post_parent_id`，不算页面映射见到的；同一段文字在 20 篇以上文章的正文里出现算共用文字，不登记）、正文指纹前后不同。证据写 `aitp-batch-<批次号>`，时间是复查通过的那一刻（重试沿用第一次的时间）。
-- **真实 SEO Pack**：2026-12-19 Codex 在装了真 SEO Pack 的 OKAY 隔离副本上验过（120 份地图逐字节对照通过）。它查出的三处已改：没开 SEO Pack 也启用（补了检查）；独立插件文件还在时 `wp amss` 用不了（和老函数脱钩）；大子图超时（`scan()` 快读）。改完要请它再验一遍。
+- **真实 SEO Pack**：2026-12-19 Codex 在装了真 SEO Pack 的 OKAY 隔离副本上验过（120 份地图逐字节对照通过）。它查出的三处已改：没开 SEO Pack 也启用（补了检查）；独立插件文件还在时 `wp amss` 用不了（和老函数脱钩）；大子图超时（`scan()` 快读）。改完后同一天它复验过（`Codex回复_3`）：三处都通过；网址清单要重写的那一次请求约 209～236 毫秒，Alan 定这一次另算、上限 250 毫秒（见 `docs/站点地图并入方案.md` 末尾）；**修复后自动登记还没在真 SEO Pack 上验过**，留到测试站完整演练时一起看。

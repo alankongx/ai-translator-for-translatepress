@@ -128,6 +128,30 @@
 // Home page: buttons say "Working…" and cannot be pressed twice; forms with data-confirm ask first.
 ( function () {
 	'use strict';
+	// A monthly limit typed in but not saved goes along with "Start using it" and "Translate the
+	// whole site now", so that neither starts without it.
+	document.addEventListener( 'submit', function ( e ) {
+		var f = e.target;
+		var cap = document.getElementById( 'aitp-cap-usd' );
+		var d = f.elements && f.elements.do ? f.elements.do.value : '';
+		if ( ! cap || cap.form === f || ( d !== 'start' && d !== 'fill' ) ) {
+			return;
+		}
+		var h = f.querySelector( 'input[name=month_cap]' );
+		if ( cap.value === ( cap.getAttribute( 'data-saved' ) || '' ) ) { // Not defaultValue: after a mistake the field shows what was typed.
+			if ( h ) {
+				f.removeChild( h );
+			}
+			return;
+		}
+		if ( ! h ) {
+			h = document.createElement( 'input' );
+			h.type = 'hidden';
+			h.name = 'month_cap';
+			f.appendChild( h );
+		}
+		h.value = cap.value;
+	}, true );
 	// Delegated: the repair card is redrawn while it runs.
 	document.addEventListener( 'submit', function ( e ) {
 		var f = e.target;
@@ -377,6 +401,14 @@
 			}
 			going = true;
 			var label = button.textContent;
+			var capForm = document.querySelector( '#aitp-cap form' );
+			var lock = function ( on ) {
+				if ( capForm ) {
+					capForm.querySelector( 'button' ).disabled = on;
+					capForm.querySelector( 'input[name=month_cap]' ).readOnly = on;
+				}
+			};
+			lock( true );
 			button.disabled = true;
 			button.textContent = cfg.checking;
 			out.textContent = '';
@@ -394,6 +426,7 @@
 				if ( i >= items.length ) {
 					if ( red ) {
 						say( cfg.checkRed );
+						lock( false );
 						button.disabled = false;
 						button.textContent = label;
 						going = false;

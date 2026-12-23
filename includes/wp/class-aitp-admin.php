@@ -270,7 +270,7 @@ final class AITP_Admin {
 			$b = AITP_Plugin::breaker()->state();
 			if ( AITP_Spend::cap() > 0 && in_array( $pagenow, array( 'plugins.php', 'index.php' ), true ) && AITP_Spend::reached() ) {
 				/* translators: %s: amount in US dollars */
-				echo '<div class="notice notice-warning"><p>' . esc_html( sprintf( __( 'AI Translator: this month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ) ) . ' <a href="' . esc_url( AITP_Admin_Home::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' ) . '">' . esc_html__( 'Raise the monthly limit', 'ai-translator-for-translatepress' ) . '</a></p></div>';
+				echo '<div class="notice notice-warning"><p>' . esc_html( sprintf( __( 'AI Translator: this month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ) ) . ' <a href="' . esc_url( AITP_Admin_Home::cap_url() ) . '">' . esc_html__( 'Raise the monthly limit', 'ai-translator-for-translatepress' ) . '</a></p></div>';
 			}
 			if ( $b['status'] === 'paused' ) {
 				echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'AI Translator has paused automatic translation.', 'ai-translator-for-translatepress' ) . '</strong> ' . esc_html( self::reason_text( $b['reason'] ) ) . ' <a href="' . esc_url( self::url( 'status' ) ) . '">' . esc_html__( 'Details', 'ai-translator-for-translatepress' ) . '</a></p></div>';

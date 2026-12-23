@@ -2183,20 +2183,31 @@ const S = {
 			offered_once_in_step2: boxes( c0.html ) === 1 && inStep( c0.html, 2 ).includes( '没设每月上限（去设）' ) && inStep( c0.html, 2 ).includes( '想控制花费，可以先设每月上限。' ) && ! /id="aitp-cap" open/.test( c0.html ),
 			not_in_the_other_steps: ! inStep( c0.html, 1 ).includes( 'aitp-cap' ) && ! inStep( c0.html, 3 ).includes( 'aitp-cap' ),
 			saved_and_shown: v1 === '20' && c1.html.includes( '已保存：每月最多花 20 美元。' ) && inStep( c1.html, 2 ).includes( '上限：每月 20 美元（改）' ) && ! inStep( c1.html, 2 ).includes( '想控制花费' ),
-			nonsense_refused_and_form_open: v2 === '20' && /edit=cap/.test( bad ) && /id="aitp-cap-error" role="alert">每月上限要填美元数字/.test( inStep( c2.html, 2 ) ) && /aria-invalid="true"/.test( inStep( c2.html, 2 ) ) && /id="aitp-cap" open/.test( inStep( c2.html, 2 ) ),
+			nonsense_refused_and_form_open: v2 === '20' && /edit=cap/.test( bad ) && /id="aitp-cap-error" role="alert">每月上限要填美元数字/.test( inStep( c2.html, 2 ) ) && /aria-invalid="true"/.test( inStep( c2.html, 2 ) ) && /name="month_cap" value="abc"/.test( inStep( c2.html, 2 ) ) && inStep( c2.html, 2 ).includes( '上限：每月 20 美元（改）' ) && /id="aitp-cap" open/.test( inStep( c2.html, 2 ) ),
 			error_said_once: ( c2.html.match( /每月上限要填美元数字/g ) || [] ).length === 1,
 			empty_removes_it: v3 === '',
 			nothing_else_changed: tp().engine === 'demo_old' && /aitp-step is-current" id="aitp-step-2"/.test( c2.html ),
 			plain_words: jargon( visible( c0.html ) + ' ' + visible( c2.html ) ).length === 0,
 		} );
 
-		// 4. Start using it: snapshot, then the switch.
-		const st = await post( formNonce( p2.html ), { do: 'start' } );
+		// 3c. A limit typed in but not saved comes along with "Start using it": nonsense stops the start.
+		const l5 = await goto( p2.html, { do: 'start', month_cap: 'abc' } );
+		const c5 = await page( '&edit=cap' );
+		record( 'home: a limit that is not a number stops "Start using it"', { engine: tp().engine, cap: capNow() }, {
+			not_started: tp().engine === 'demo_old' && /edit=cap/.test( l5 ) && capNow() === '',
+			said_at_the_field: /id="aitp-cap-error" role="alert">每月上限要填美元数字/.test( inStep( c5.html, 2 ) ) && /name="month_cap" value="abc"[^>]* data-saved=""/.test( inStep( c5.html, 2 ) ),
+		} );
+
+		// 4. Start using it: snapshot, then the switch. The limit that came along is saved first.
+		const st = await post( formNonce( p2.html ), { do: 'start', month_cap: '15' } );
 		const s4 = tp();
 		const p4 = await page();
+		const cap4 = capNow();
+		ev( '$s = get_option("aitp_settings"); $s["month_cap"] = ""; update_option("aitp_settings", $s); echo "{}";' );
 		record( 'home: start using it', { http: st, ...s4 }, {
 			redirected: st === 302,
 			switched: s4.engine === 'aitp' && s4.mt === 'yes',
+			limit_came_along: cap4 === '15',
 			snapshot_kept: s4.backups === 1,
 			step3_shown: s4.onboarding === 'done' && /id="aitp-step-3"/.test( p4.html ) && /value="onboarding_done"/.test( p4.html ),
 			switch_back_offered: /value="switch_back"/.test( p4.html ) && /data-confirm="[^"]*Demo Old Translator/.test( p4.html ),
@@ -2205,13 +2216,23 @@ const S = {
 
 		// 4b. Step 3 offers to translate the whole site, so the limit is there too; once it is
 		//     reached, the banner's button leads to a form that is on the page.
-		const usageKeep = ev( '$u = get_option("aitp_usage", array()); $s = get_option("aitp_settings"); $s["month_cap"] = "5"; update_option("aitp_settings", $s); update_option("aitp_usage", array(gmdate("Y-m-d") => array("fr_FR" => array("input" => 0, "output" => 0, "thinking" => 0, "requests" => 1, "usd" => 6, "pin" => 0, "pout" => 0)))); echo wp_json_encode($u);' );
+		const usageKeep = ev( '$u = array("usage" => get_option("aitp_usage", array())); $s = get_option("aitp_settings"); $s["month_cap"] = "5"; update_option("aitp_settings", $s); update_option("aitp_usage", array(gmdate("Y-m-d") => array("fr_FR" => array("input" => 0, "output" => 0, "thinking" => 0, "requests" => 1, "usd" => 6, "pin" => 0, "pout" => 0)))); echo wp_json_encode($u);' );
 		const r3 = await page( '&edit=cap' );
 		record( 'home: the monthly limit is in step 3 as well', { boxes: boxes( p4.html ), reached: boxes( r3.html ) }, {
-			offered_once_in_step3: boxes( p4.html ) === 1 && inStep( p4.html, 3 ).includes( '没设每月上限（去设）' ),
+			offered_once_in_step3: boxes( p4.html ) === 1 && inStep( p4.html, 3 ).includes( '上限：每月 15 美元（改）' ),
 			banner_leads_to_the_form: /data-banner="month_cap"/.test( r3.html ) && /edit=cap#aitp-cap/.test( r3.html ) && boxes( r3.html ) === 1 && /id="aitp-cap" open/.test( inStep( r3.html, 3 ) ),
 		} );
-		ev( 'update_option("aitp_usage", $in["usage"]); $s = get_option("aitp_settings"); $s["month_cap"] = $in["cap"]; update_option("aitp_settings", $s); echo "{}";', { usage: usageKeep, cap: capKeep } );
+		const keyKeep = ev( '$s = get_option("aitp_settings"); $k = array("enc" => $s["api_key_enc"], "onb" => get_option("aitp_onboarding")); $s["api_key_enc"] = ""; update_option("aitp_settings", $s); delete_option("aitp_onboarding"); echo wp_json_encode($k);' );
+		const r4 = await page();
+		const b4 = ( plain( r4.html ).match( /data-banner="month_cap">[\s\S]*?<\/div>/ ) || [ '' ] )[ 0 ];
+		const d4 = await ( await fetchRetry( ADMIN + 'index.php', { headers: { cookie } } ) ).text();
+		record( 'home: where the limit form is not on the page, the banner leads to the settings', { boxes: boxes( r4.html ) }, {
+			step1_again_without_form: /aitp-step is-current" id="aitp-step-1"/.test( r4.html ) && boxes( r4.html ) === 0,
+			button_goes_to_all_settings: /tab=settings#aitp_month_cap/.test( b4 ) && ! /edit=cap/.test( b4 ),
+			dashboard_notice_too: /本月花费到了你设的上限[^<]*<a href="[^"]*tab=settings#aitp_month_cap"/.test( d4 ),
+		} );
+		ev( '$s = get_option("aitp_settings"); $s["api_key_enc"] = $in["enc"]; update_option("aitp_settings", $s); if ($in["onb"]) update_option("aitp_onboarding", $in["onb"], false); echo "{}";', keyKeep );
+		ev( 'update_option("aitp_usage", $in["usage"]); $s = get_option("aitp_settings"); $s["month_cap"] = $in["cap"]; update_option("aitp_settings", $s); echo "{}";', { usage: usageKeep.usage, cap: capKeep } );
 
 		// 5. Switch back: the snapshot is written back and read again key by key.
 		const sb = await post( formNonce( p4.html ), { do: 'switch_back' } );
@@ -2556,7 +2577,7 @@ const S = {
 		record( 'spend: the monthly limit is set on the home page', { c1, c2, c3 }, {
 			none_by_default: h0.includes( '没设每月上限（去设）' ) && ! /id="aitp-cap" open/.test( h0 ),
 			saved_and_shown: c1 === '12.5' && h1.includes( '已保存：每月最多花 12.5 美元。' ) && h1.includes( '上限：每月 12.5 美元（改）' ),
-			nonsense_refused_and_form_open: c2 === '12.5' && /edit=cap/.test( l2 ) && /id="aitp-cap-error" role="alert">每月上限要填美元数字/.test( h2 ) && /id="aitp-cap" open/.test( h2 ),
+			nonsense_refused_and_form_open: c2 === '12.5' && /edit=cap/.test( l2 ) && /id="aitp-cap-error" role="alert">每月上限要填美元数字/.test( h2 ) && /name="month_cap" value="about ten"/.test( h2 ) && /id="aitp-cap" open/.test( h2 ),
 			also_in_the_settings_tab: /id="aitp_month_cap"[^>]* value="12\.5"/.test( tab ),
 			empty_removes_it: c3 === '',
 		} );
@@ -2582,7 +2603,7 @@ const S = {
 			earlier_translations_stay: v2.status1 === v1.status1 && v1.status1 > 0,
 			not_held_against_the_text: ev( 'global $wpdb; echo wp_json_encode(array("n" => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}aitp_failures")));' ).n === 0 && ( st2.breaker.status || 'closed' ) === 'closed',
 			home_says_so_with_a_way_on: /data-banner="month_cap"/.test( h3 ) && h3.includes( '本月花费到了你设的上限（5 美元）' ) && h3.includes( '调高上限' ),
-			dashboard_says_so: dash.includes( 'AI 多语言助手：本月花费到了你设的上限（5 美元）' ),
+			dashboard_says_so: dash.includes( 'AI 多语言助手：本月花费到了你设的上限（5 美元）' ) && /本月花费到了你设的上限[^<]*<a href="[^"]*edit=cap#aitp-cap"/.test( dash ),
 			plain_words: jargon( ( h3.match( /data-banner="month_cap">[\s\S]*?<\/div>/ ) || [ '' ] )[ 0 ].replace( /<[^>]+>/g, ' ' ) + ( h3.match( /<details class="aitp-cap"[\s\S]*?<\/details>/ ) || [ '' ] )[ 0 ].replace( /<[^>]+>/g, ' ' ) ).length === 0,
 		} );
 

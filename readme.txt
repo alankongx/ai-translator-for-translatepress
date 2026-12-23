@@ -110,7 +110,7 @@ Sites that used another AI engine often have pages that were never translated an
 1. Make a full backup (at least the database).
 2. Install and configure AI Translator (steps above), run the connection test.
 3. Choose "AI Translator" as the engine in TranslatePress → Automatic Translation.
-4. Deactivate the other engine plugin. Do not delete it yet, so you can switch back quickly; delete it once everything runs well. Until the engine is switched, the backfill queue does not run and repair is refused, and the admin shows a notice.
+4. Do not deactivate the other engine plugin right away: the pre-launch check lists what it still does besides translating (for example right-to-left for Arabic, or extra page code). Deactivate it once those are covered and the site has run well for a while, and do not delete it yet, so you can switch back quickly. Until the engine is switched, the backfill queue does not run and repair is refused; the plugin list and the dashboard point to the home page.
 5. Settings → AI Translator → Backfill queue → "Build page list and start" to translate pages nobody has visited yet.
 6. Settings → AI Translator → Audit & repair → "Start check". The check is read-only and costs nothing.
 7. If you have translations people already reviewed, add them to the accepted list first; they are never repaired.
