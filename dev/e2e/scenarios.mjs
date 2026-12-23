@@ -3097,7 +3097,7 @@ const S = {
 
 		await reset();
 		ev( CLEAR );
-		ev( 'update_option("aitp_onboarding", array("configured" => time(), "tested" => time(), "switched" => time()), false); echo "{}";' );
+		ev( 'delete_option("aitp_onboarding"); echo "{}";' );
 		for ( const l of [ 'ja', 'fr_FR' ] ) for ( const p of [ 'okay-article', 'okay-home' ] ) await visit( l, p );
 		const seed = seedc( 'seed' ).rows;
 		// After the check one row is edited by somebody, and one is put on the accepted list.

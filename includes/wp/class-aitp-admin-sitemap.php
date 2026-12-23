@@ -23,6 +23,7 @@ final class AITP_Admin_Sitemap {
 		add_action( 'admin_post_aitp_sitemap_download', array( __CLASS__, 'download' ) );
 		add_action( 'wp_ajax_aitp_sitemap_read', array( __CLASS__, 'ajax_read' ) );
 		add_action( 'admin_page_access_denied', array( __CLASS__, 'old_address' ) );
+		add_action( 'wp_admin_page_not_found', array( __CLASS__, 'old_address' ) ); // WordPress 7.2: a page that does not exist gets here instead.
 	}
 
 	/**

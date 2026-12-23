@@ -21,7 +21,7 @@ TranslatePress 的 AI 翻译引擎，支持 **Google Gemini 原生接口**和**�
 
 在 [Releases](https://github.com/alankongx/ai-translator-for-translatepress/releases) 下载附件 `ai-translator-for-translatepress.zip`。之后的新版本会在 WordPress 后台自动提示更新。
 
-**不要用仓库页面的「Code → Download ZIP」安装**：那个包的文件夹名会变成 `ai-translator-for-translatepress-main`，还带着测试和开发文件，不是安装包。还没有 Release 时，用 `dev/build-zip.sh` 自己打包（生成在 `dist/`）。
+**不要用仓库页面的「Code → Download ZIP」安装**：那个包的文件夹名会变成 `ai-translator-for-translatepress-main`，还带着测试和开发文件，不是安装包。想用还没发布的代码，用 `dev/build-zip.sh` 自己打包（生成在 `dist/`）。
 
 ## 使用顺序
 
