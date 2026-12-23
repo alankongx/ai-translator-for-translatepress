@@ -34,6 +34,8 @@ final class AITP_Autofix {
 	const CRON     = 'aitp_autofix_tick';
 	const HISTORY  = 50;
 	const MIN_ROWS = 20; // Smallest batch the monthly limit may shrink one to.
+	const BATCH    = array( 'id' => 0, 'lang' => '', 'reset' => 0, 'urls' => array(), 'ui' => 0, 'pass' => 1, 'before' => 0, 'stalls' => 0, 'secs' => 0, 'next_at' => 0, 'started' => 0, 'chars' => 0, 'fails' => 0, 'wide' => false );
+	const GONE_MAX = 5;  // Deleted pages tried before a batch, until the language counts as not loading.
 
 	/** Hooks. */
 	public static function boot() {
@@ -89,6 +91,10 @@ final class AITP_Autofix {
 			),
 			is_array( $s ) ? $s : array()
 		);
+		if ( $s['batch'] !== null ) {
+			// An incomplete record must not break the pages that show it, nor the next step.
+			$s['batch'] = is_array( $s['batch'] ) && ! empty( $s['batch']['id'] ) ? array_merge( self::BATCH, $s['batch'] ) : null;
+		}
 		if ( $s['day'] !== gmdate( 'Y-m-d' ) ) {
 			$s['day']       = gmdate( 'Y-m-d' );
 			$s['day_chars'] = 0;
@@ -193,7 +199,10 @@ final class AITP_Autofix {
 		if ( $audit['status'] !== 'done' ) {
 			return 'no_scan';
 		}
-		$s                = self::state();
+		$s = self::state();
+		if ( $s['batch'] && ! empty( AITP_Batches::get( (int) $s['batch']['id'] )['rolled_back'] ) ) {
+			$s['batch'] = null; // The owner put that batch back: nothing of it is left to go on with.
+		}
 		$s['status']      = 'running';
 		$s['reason']      = '';
 		$s['started']     = $s['batch'] ? $s['started'] : time();
@@ -664,16 +673,23 @@ final class AITP_Autofix {
 	 */
 	private static function visit_check( $lang ) {
 		global $wpdb;
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$url = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT url FROM ' . AITP_Schema::table( 'pagemap' ) . ' WHERE lang = %s AND http BETWEEN 200 AND 299 ORDER BY mapped_at DESC LIMIT 1', $lang ) );
-		if ( $url === '' ) {
+		$gone = 0;
+		do {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$url = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT url FROM ' . AITP_Schema::table( 'queue' ) . ' WHERE lang = %s ORDER BY id LIMIT 1', $lang ) );
-		}
-		if ( $url === '' ) {
-			return ''; // Nothing known to load; the batch's own visits are checked as before.
-		}
-		$v = AITP_Queue::visit( $url, $lang, AITP_Queue::page_seconds(), true );
+			$url = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT url FROM ' . AITP_Schema::table( 'pagemap' ) . ' WHERE lang = %s AND http BETWEEN 200 AND 299 ORDER BY mapped_at DESC LIMIT 1', $lang ) );
+			if ( $url === '' ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				$url = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT url FROM ' . AITP_Schema::table( 'queue' ) . ' WHERE lang = %s ORDER BY id LIMIT 1 OFFSET %d', $lang, $gone ) );
+			}
+			if ( $url === '' ) {
+				return ''; // Nothing known to load; the batch's own visits are checked as before.
+			}
+			$v = AITP_Queue::visit( $url, $lang, AITP_Queue::page_seconds(), true );
+			if ( ! AITP_Pagemap::is_gone( $v ) ) {
+				break;
+			}
+			AITP_Pagemap::mark_gone( $url, $lang, $v['http'] ); // Deleted since it was mapped: says nothing about the site, try another.
+		} while ( ++$gone < self::GONE_MAX );
 		if ( $v['sig'] !== '' ) {
 			return 'visit_signature';
 		}
@@ -711,7 +727,9 @@ final class AITP_Autofix {
 			return 'stopped';
 		}
 		$ok_page               = $v['http'] >= 200 && $v['http'] < 300 && ! empty( $v['report'] );
-		if ( ! $ok_page ) {
+		if ( AITP_Pagemap::is_gone( $v ) ) {
+			AITP_Pagemap::mark_gone( $item['url'], $item['lang'], $v['http'] ); // Deleted meanwhile: the site itself is fine.
+		} elseif ( ! $ok_page ) {
 			$s['batch']['fails']++;
 		}
 		if ( (int) $v['translated'] > 0 ) {

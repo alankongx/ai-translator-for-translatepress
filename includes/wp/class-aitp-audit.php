@@ -1720,7 +1720,7 @@ final class AITP_Audit {
 			return $cache[ $k ];
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$q = $wpdb->get_row( $wpdb->prepare( 'SELECT source_url, url FROM ' . AITP_Schema::table( 'queue' ) . " WHERE lang = %s AND object_type = 'post' AND object_id = %d LIMIT 1", $lang, (int) $post_id ), ARRAY_A );
+		$q = $wpdb->get_row( $wpdb->prepare( 'SELECT q.source_url, q.url FROM ' . AITP_Schema::table( 'queue' ) . " q JOIN {$wpdb->posts} p ON p.ID = q.object_id AND p.post_status = 'publish' WHERE q.lang = %s AND q.object_type = 'post' AND q.object_id = %d LIMIT 1", $lang, (int) $post_id ), ARRAY_A );
 		$p = null;
 		if ( $q ) {
 			$p = array( 'url' => (string) $q['url'], 'source_url' => (string) $q['source_url'], 'lang' => $lang, 'object_type' => 'post', 'object_id' => (int) $post_id );

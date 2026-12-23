@@ -428,6 +428,30 @@ final class AITP_Pagemap {
 	}
 
 	/**
+	 * Whether a visit shows that the page no longer exists: WordPress answered (this plugin
+	 * reported) and said so. A 404 without the report may come from a firewall or a cache.
+	 *
+	 * @param array $v Result of AITP_Queue::visit().
+	 * @return bool
+	 */
+	public static function is_gone( array $v ) {
+		return in_array( (int) $v['http'], array( 404, 410 ), true ) && ! empty( $v['report'] ) && $v['sig'] === '';
+	}
+
+	/**
+	 * Remember that a page no longer exists: repairs do not go there any more. Reading the page
+	 * map again brings it back should the page return.
+	 *
+	 * @param string $url  Address.
+	 * @param string $lang Language.
+	 * @param int    $http Answer (404 or 410).
+	 */
+	public static function mark_gone( $url, $lang, $http ) {
+		global $wpdb;
+		$wpdb->update( AITP_Schema::table( 'pagemap' ), array( 'http' => (int) $http, 'note' => 'http' ), array( 'ukey' => sha1( $lang . '|' . $url ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
 	 * Read one page now (read-only visit) and say how much of it is translated.
 	 *
 	 * @param array $item url, source_url, lang, object_type, object_id.
@@ -574,8 +598,9 @@ final class AITP_Pagemap {
 	}
 
 	/**
-	 * Mapped pages that show some rows of one language, at most ROW_PAGES per row. Pages are
-	 * counted first, so a footer line shown on 2,000 pages does not load 2,000 rows into memory.
+	 * Mapped pages that show some rows of one language, at most ROW_PAGES per row (pages that no
+	 * longer exist are left out). Pages are counted first, so a footer line shown on 2,000 pages
+	 * does not load 2,000 rows into memory.
 	 *
 	 * @param string $lang    Language.
 	 * @param int[]  $row_ids Dictionary row ids.
@@ -615,10 +640,10 @@ final class AITP_Pagemap {
 				}
 				$wide[ (int) $c['row_id'] ] = true;
 				// Pages of a post first (the post the text belongs to is usually among them), then the oldest mapped.
-				$add( (array) $wpdb->get_results( $wpdb->prepare( "SELECT $cols FROM $ps p JOIN $table m ON m.id = p.page_id WHERE p.lang = %s AND p.row_id = %d ORDER BY m.object_type = 'post' DESC, m.id LIMIT %d", $lang, (int) $c['row_id'], self::ROW_PAGES ), ARRAY_A ) );
+				$add( (array) $wpdb->get_results( $wpdb->prepare( "SELECT $cols FROM $ps p JOIN $table m ON m.id = p.page_id WHERE p.lang = %s AND p.row_id = %d AND m.http NOT IN (404,410) ORDER BY m.object_type = 'post' DESC, m.id LIMIT %d", $lang, (int) $c['row_id'], self::ROW_PAGES ), ARRAY_A ) );
 			}
 			if ( $few ) {
-				$add( (array) $wpdb->get_results( $wpdb->prepare( "SELECT $cols FROM $ps p JOIN $table m ON m.id = p.page_id WHERE p.lang = %s AND p.row_id IN (" . implode( ',', $few ) . ')', $lang ), ARRAY_A ) );
+				$add( (array) $wpdb->get_results( $wpdb->prepare( "SELECT $cols FROM $ps p JOIN $table m ON m.id = p.page_id WHERE p.lang = %s AND m.http NOT IN (404,410) AND p.row_id IN (" . implode( ',', $few ) . ')', $lang ), ARRAY_A ) );
 			}
 		}
 		// phpcs:enable

@@ -671,6 +671,30 @@ const S = {
 			rolled_back_exactly: rb3.restored > 0 && restored3.length === frErr.filter( ( r ) => fixed.includes( r ) ).length,
 		} );
 
+		// 6. Pages deleted since they were mapped (2026-12-22: one of them stopped every repair): the
+		//    next known page is tried, nothing is sent there any more; with only deleted pages it stops
+		//    before anything is reset.
+		const goneRows = frErr.filter( ( r ) => fixed.includes( r ) ).map( ( r ) => r.id );
+		wp( 'eval', `global $wpdb; foreach (array("cache","failures") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); delete_option("aitp_breaker"); for ($i = 1; $i <= 6; $i++) { $u = "http://localhost:8088/fr/aitp-deleted-$i/"; $wpdb->insert($wpdb->prefix . "aitp_pagemap", array("ukey" => sha1("${ frEntry.lang }|" . $u), "url" => $u, "source_url" => "http://localhost:8088/aitp-deleted-$i/", "lang" => "${ frEntry.lang }", "object_type" => "url", "object_id" => 0, "http" => 200, "note" => "", "mapped_at" => gmdate("Y-m-d H:i:s", time() + 100 - $i))); $id = $wpdb->insert_id; foreach (array(${ goneRows.join( ',' ) }) as $r) $wpdb->insert($wpdb->prefix . "aitp_pagestr", array("page_id" => $id, "lang" => "${ frEntry.lang }", "row_id" => $r)); } echo 1;` );
+		const n6 = Object.keys( batches() ).length;
+		afTry( 'start' );
+		const run6 = af( 'run', '--ignore-rate', '--minutes=2' );
+		const n7 = Object.keys( batches() ).length;
+		afTry( 'start' );
+		const run7 = af( 'run', '--ignore-rate', '--minutes=8' );
+		cur = byKey( seedc( 'check' ).rows );
+		const b7 = batches();
+		const sent = Object.keys( b7 ).slice( n6 ).flatMap( ( id ) => ( b7[ id ].urls || [] ).map( ( u ) => u.url ) );
+		const marks = json( wp( 'eval', 'global $wpdb; echo wp_json_encode(array("http" => array_map("intval", $wpdb->get_col("SELECT http FROM {$wpdb->prefix}aitp_pagemap WHERE url LIKE \'%aitp-deleted-%\' ORDER BY url"))));' ) ).http;
+		record( 'autofix: deleted pages do not stop it', { rows: goneRows.length, first: [ run6.state.status, run6.state.reason, n7 - n6 ], then: [ run7.state.status, run7.state.reason ], history: run7.state.history.slice( 0, 2 ).map( ( h ) => [ h.reset, h.ok, h.result ] ), marks, sent }, {
+			only_deleted_pages_stops_before_a_reset: run6.state.status === 'stopped' && run6.state.reason === 'visit_check' && n7 === n6,
+			next_page_is_tried: run7.state.status === 'done' || run7.state.reason === 'no_page',
+			rows_fixed: goneRows.length > 0 && frErr.filter( ( r ) => fixed.includes( r ) ).every( ( r ) => cur[ key( r.kind, r.lang, r.id ) ].is_good ),
+			marked_as_gone: marks.length === 6 && marks.every( ( x ) => x === 404 ),
+			nothing_sent_there: sent.length > 0 && ! sent.some( ( u ) => /aitp-deleted/.test( u ) ),
+		} );
+		wp( 'eval', 'global $wpdb; $wpdb->query("DELETE s FROM {$wpdb->prefix}aitp_pagestr s JOIN {$wpdb->prefix}aitp_pagemap m ON m.id = s.page_id WHERE m.url LIKE \'%aitp-deleted-%\'"); $wpdb->query("DELETE FROM {$wpdb->prefix}aitp_pagemap WHERE url LIKE \'%aitp-deleted-%\'"); echo 1;' );
+
 		af( 'settings', '--enabled=0' );
 		wp( 'eval', 'foreach (array("aitp_autofix_state","aitp_autofix_settings","aitp_audit_settings") as $o) delete_option($o); echo 1;' );
 		seedc( 'restore-gettext' );
@@ -1716,7 +1740,7 @@ const S = {
 		const wipe = () => wp( 'eval', 'global $wpdb; foreach (array("maps","routes","events","events_bak1") as $t) $wpdb->query("DROP TABLE IF EXISTS {$wpdb->prefix}amss_$t"); foreach (array("amss_schema","aitp_sitemap","aitp_sitemap_sources","aitp_sitemap_scan") as $o) delete_option($o); $wpdb->query("DELETE FROM {$wpdb->prefix}aitp_tasks WHERE job = \'sitemap\'"); delete_transient("aitp_sm_err"); delete_transient("aitp_sm_sweep"); echo 1;' );
 		const cookie = () => ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
 		const tab = async () => { const r = await fetchRetry( SITE + '/wp-admin/options-general.php?page=aitp&tab=sitemap', { headers: { cookie: cookie() } } ); return { status: r.status, html: await r.text() }; };
-		const clean = ( html ) => ! /(Fatal error|Warning|Notice|Deprecated)<\/b>:/.test( html );
+		const clean = ( html ) => ! /(Fatal error|Warning|Notice|Deprecated)<\/b>:|wp-die-message/.test( html );
 
 		const dc = ( ...x ) => execFileSync( 'docker', [ 'compose', ...x ], { cwd: DIR, encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'pipe' ] } );
 		const P = '/var/www/html/wp-content/plugins/alan-multilingual-sitemap-sync';
@@ -2071,7 +2095,7 @@ const S = {
 		const SITE = 'http://localhost:8088';
 		const ADMIN = SITE + '/wp-admin/';
 		const cookie = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
-		const clean = ( html ) => ! /(Fatal error|Warning|Notice|Deprecated)<\/b>:/.test( html );
+		const clean = ( html ) => ! /(Fatal error|Warning|Notice|Deprecated)<\/b>:|wp-die-message/.test( html );
 		const page = async ( q = '' ) => { const r = await fetchRetry( ADMIN + 'options-general.php?page=aitp' + q, { headers: { cookie } } ); return { status: r.status, html: await r.text() }; };
 		const ajax = async ( nonce, fields ) => ( await fetchRetry( ADMIN + 'admin-ajax.php', { method: 'POST', headers: { cookie }, body: new URLSearchParams( { action: 'aitp_home', _ajax_nonce: nonce, ...fields } ) } ) ).json();
 		const post = async ( nonce, fields ) => ( await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _wpnonce: nonce, ...fields } ) } ) ).status;
@@ -2339,6 +2363,7 @@ const S = {
 				const p9 = await page();
 				ev( '$s = get_option("aitp_autofix_state"); $s["status"] = "done"; $s["reason"] = ""; update_option("aitp_autofix_state", $s); echo "{}";' );
 				await post( formNonce( p9.html ), { do: 'fix_undo' } );
+				ev( 'foreach (array("aitp_autofix_state", "aitp_autofix_settings", "aitp_fixall") as $o) delete_option($o); echo "{}";' ); // The batch record above is made up.
 				const m = v6.match( /修好了 ([\d,]+) \/ ([\d,]+) 段/ );
 				record( 'home: fix old translations: a pause counts what was already fixed; going on after a stop', { open, shown, s7, paused_text: m ? m[0] : v6.slice( 0, 120 ) }, {
 					run_counts_each_batch_once: s7.stage === 'done' && s7.fixed === s7.ok && s7.fixed > 0,
@@ -2784,7 +2809,7 @@ const S = {
 				fields: [ ...body.matchAll( / name="([a-z_]+)"/g ) ].map( ( m ) => m[ 1 ] ).filter( ( x, i, l ) => l.indexOf( x ) === i ),
 				dup: ids.filter( ( x, i ) => ids.indexOf( x ) !== i ),
 				unnamed: bare.filter( ( x ) => ! /type=["'](hidden|submit)["']/.test( x ) && ! /aria-label/.test( x ) && ! fors.includes( ( x.match( / id="([^"]+)"/ ) || [] )[ 1 ] ) ).map( ( x ) => x.slice( 0, 90 ) ),
-				errors: /Fatal error|<b>(Warning|Notice|Deprecated)<\/b>/.test( h ),
+				errors: /Fatal error|wp-die-message|<b>(Warning|Notice|Deprecated)<\/b>/.test( h ),
 			};
 		}
 		record( 'tools: the review list leads to the page; every field has a name', { editor, status: ed.status, tabs }, {
