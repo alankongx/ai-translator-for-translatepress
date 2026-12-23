@@ -161,10 +161,17 @@ final class AITP_Admin_Queue {
 			self::kv( __( 'Estimated time to finish', 'ai-translator-for-translatepress' ), $text );
 		}
 		$caches = AITP_Cache_Purge::detected();
+		$ctext  = array();
 		if ( $caches['per_url'] ) {
 			/* translators: %s: cache plugin names */
-			$ctext = sprintf( __( 'cleared page by page after translating: %s', 'ai-translator-for-translatepress' ), implode( ', ', $caches['per_url'] ) );
-		} else {
+			$ctext[] = sprintf( __( 'cleared page by page after translating: %s', 'ai-translator-for-translatepress' ), implode( ', ', $caches['per_url'] ) );
+		}
+		if ( $caches['whole'] ) {
+			/* translators: %s: cache names */
+			$ctext[] = sprintf( __( 'cleared as a whole, once translating pauses: %s', 'ai-translator-for-translatepress' ), implode( ', ', $caches['whole'] ) );
+		}
+		$ctext = implode( ' — ', $ctext );
+		if ( $ctext === '' ) {
 			$ctext = __( 'no page cache found that can be cleared page by page; if the site has a cache (host, CDN), clear it after translating', 'ai-translator-for-translatepress' );
 		}
 		if ( $caches['whole_only'] ) {
@@ -219,7 +226,7 @@ final class AITP_Admin_Queue {
 			echo '<th>' . esc_html__( 'Total', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 			ksort( $prog );
 			foreach ( $prog as $lang => $by ) {
-				echo '<tr><td>' . esc_html( $lang ) . '</td>';
+				echo '<tr><td>' . esc_html( AITP_Admin::language_label( $lang ) ) . '</td>';
 				foreach ( array_keys( $heads ) as $k ) {
 					echo '<td>' . esc_html( number_format_i18n( isset( $by[ $k ] ) ? $by[ $k ] : 0 ) ) . '</td>';
 				}
@@ -234,7 +241,7 @@ final class AITP_Admin_Queue {
 		if ( $rows ) {
 			echo '<h2>' . esc_html__( 'Pages needing attention', 'ai-translator-for-translatepress' ) . '</h2><div style="overflow-x:auto;"><table class="widefat striped"><thead><tr><th>' . esc_html__( 'Page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'State', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Reason', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Next attempt', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 			foreach ( $rows as $r ) {
-				echo '<tr><td><a href="' . esc_url( $r['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $r['url'] ) . '</a></td><td>' . esc_html( $r['lang'] ) . '</td><td>' . esc_html( $r['status'] === 'failed' ? __( 'Failed', 'ai-translator-for-translatepress' ) : __( 'Partly done', 'ai-translator-for-translatepress' ) ) . '</td><td>' . esc_html( self::note_label( $r['note'] ) ) . '</td><td>' . esc_html( (int) $r['next_at'] ? wp_date( 'Y-m-d H:i', (int) $r['next_at'] ) : '' ) . '</td></tr>';
+				echo '<tr><td><a href="' . esc_url( $r['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $r['url'] ) . '</a></td><td>' . esc_html( AITP_Admin::language_label( $r['lang'] ) ) . '</td><td>' . esc_html( $r['status'] === 'failed' ? __( 'Failed', 'ai-translator-for-translatepress' ) : __( 'Partly done', 'ai-translator-for-translatepress' ) ) . '</td><td>' . esc_html( self::note_label( $r['note'] ) ) . '</td><td>' . esc_html( (int) $r['next_at'] ? wp_date( 'Y-m-d H:i', (int) $r['next_at'] ) : '' ) . '</td></tr>';
 			}
 			echo '</tbody></table></div><p class="description">' . esc_html__( 'Strings that fail are listed under Status & log with their reasons.', 'ai-translator-for-translatepress' ) . '</p>';
 		}
@@ -248,11 +255,11 @@ final class AITP_Admin_Queue {
 		echo '<h2 id="aitp-pages">' . esc_html__( 'Check or translate chosen pages', 'ai-translator-for-translatepress' ) . '</h2>';
 		echo '<p class="description" style="max-width:820px;">' . esc_html__( 'A long page is not translated in one go: what is left is translated on the next visit (a visit answered from a page cache does not count). Check how much of a page is still untranslated and why, or have the plugin visit chosen pages now until they are done, without waiting for visitors.', 'ai-translator-for-translatepress' ) . '</p>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_queue">';
-		wp_nonce_field( 'aitp_queue' );
+		AITP_Admin::nonce_field( 'aitp_queue' );
 		echo '<p><label for="aitp-pages-urls">' . esc_html__( 'Page addresses (default language, one per line)', 'ai-translator-for-translatepress' ) . '</label><br><textarea id="aitp-pages-urls" class="large-text code" rows="3" name="urls"></textarea></p>';
 		echo '<p><label for="aitp-pages-lang">' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</label> <select id="aitp-pages-lang" name="lang"><option value="">' . esc_html__( 'All published languages', 'ai-translator-for-translatepress' ) . '</option>';
 		foreach ( $pub as $l ) {
-			echo '<option value="' . esc_attr( $l ) . '">' . esc_html( $l ) . '</option>';
+			echo '<option value="' . esc_attr( $l ) . '">' . esc_html( AITP_Admin::language_label( $l ) ) . '</option>';
 		}
 		echo '</select></p><p>';
 		echo '<button type="submit" class="button" name="do" value="check">' . esc_html__( 'Check the first page', 'ai-translator-for-translatepress' ) . '</button> ';
@@ -263,7 +270,7 @@ final class AITP_Admin_Queue {
 		if ( is_array( $res ) && ! empty( $res['pages'] ) ) {
 			echo '<h3>' . esc_html__( 'Page check', 'ai-translator-for-translatepress' ) . '</h3><div style="overflow-x:auto;"><table class="widefat striped" style="max-width:980px;"><thead><tr><th>' . esc_html__( 'Page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Texts on the page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Machine translated', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Manually translated', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Not translated', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Not in TranslatePress yet', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 			foreach ( $res['pages'] as $p ) {
-				echo '<tr><td><a href="' . esc_url( $p['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $p['url'] ) . '</a></td><td>' . esc_html( $p['lang'] ) . '</td>';
+				echo '<tr><td><a href="' . esc_url( $p['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $p['url'] ) . '</a></td><td>' . esc_html( AITP_Admin::language_label( $p['lang'] ) ) . '</td>';
 				if ( ! $p['ok'] ) {
 					/* translators: %s: problem */
 					echo '<td colspan="5">' . esc_html( sprintf( __( 'Could not read the page: %s', 'ai-translator-for-translatepress' ), self::loopback_hint( $p['code'], '' ) ) ) . '</td></tr>';
@@ -296,7 +303,7 @@ final class AITP_Admin_Queue {
 			);
 			echo '<h3>' . esc_html__( 'Chosen pages', 'ai-translator-for-translatepress' ) . '</h3><div style="overflow-x:auto;"><table class="widefat striped" style="max-width:980px;"><thead><tr><th>' . esc_html__( 'Page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'State', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Strings translated', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Note', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 			foreach ( $targets as $r ) {
-				echo '<tr><td><a href="' . esc_url( $r['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $r['url'] ) . '</a></td><td>' . esc_html( $r['lang'] ) . '</td><td>' . esc_html( isset( $labels[ $r['status'] ] ) ? $labels[ $r['status'] ] : $r['status'] ) . '</td><td>' . esc_html( number_format_i18n( (int) $r['translated'] ) ) . '</td><td>' . esc_html( self::note_label( (string) $r['note'] ) ) . '</td></tr>';
+				echo '<tr><td><a href="' . esc_url( $r['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $r['url'] ) . '</a></td><td>' . esc_html( AITP_Admin::language_label( $r['lang'] ) ) . '</td><td>' . esc_html( isset( $labels[ $r['status'] ] ) ? $labels[ $r['status'] ] : $r['status'] ) . '</td><td>' . esc_html( number_format_i18n( (int) $r['translated'] ) ) . '</td><td>' . esc_html( self::note_label( (string) $r['note'] ) ) . '</td></tr>';
 			}
 			echo '</tbody></table></div><p class="description">' . esc_html__( 'The list keeps the pages until you forget them. Done pages are part of the normal queue again after that.', 'ai-translator-for-translatepress' ) . '</p><p>';
 			self::button( 'clear_targets', __( 'Forget these pages', 'ai-translator-for-translatepress' ), 'secondary' );
@@ -310,13 +317,13 @@ final class AITP_Admin_Queue {
 		$pub   = AITP_Queue::published_languages();
 		echo '<h2>' . esc_html__( 'What to translate', 'ai-translator-for-translatepress' ) . '</h2>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_queue"><input type="hidden" name="do" value="save">';
-		wp_nonce_field( 'aitp_queue' );
+		AITP_Admin::nonce_field( 'aitp_queue' );
 		echo '<table class="form-table" role="presentation"><tbody>';
 
 		echo '<tr><th scope="row">' . esc_html__( 'Languages', 'ai-translator-for-translatepress' ) . '</th><td>';
 		foreach ( $langs as $l ) {
 			$off = ! in_array( $l, $pub, true );
-			echo '<label style="margin-right:14px;' . ( $off ? 'color:#646970;' : '' ) . '"><input type="checkbox" name="q[languages][]" value="' . esc_attr( $l ) . '"' . checked( ! $off && ( ! $set['languages'] || in_array( $l, $set['languages'], true ) ), true, false ) . disabled( $off, true, false ) . '> ' . esc_html( $l ) . ( $off ? ' (' . esc_html__( 'not published', 'ai-translator-for-translatepress' ) . ')' : '' ) . '</label>';
+			echo '<label style="margin-right:14px;' . ( $off ? 'color:#646970;' : '' ) . '"><input type="checkbox" name="q[languages][]" value="' . esc_attr( $l ) . '"' . checked( ! $off && ( ! $set['languages'] || in_array( $l, $set['languages'], true ) ), true, false ) . disabled( $off, true, false ) . '> ' . esc_html( AITP_Admin::language_label( $l ) ) . ( $off ? ' (' . esc_html__( 'not published', 'ai-translator-for-translatepress' ) . ')' : '' ) . '</label>';
 		}
 		echo '<p class="description">' . esc_html__( 'Languages configured in TranslatePress. Unpublished languages cannot be opened by visitors, so the background visits cannot translate them either; publish the language in TranslatePress first.', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
 
@@ -350,7 +357,7 @@ final class AITP_Admin_Queue {
 	 */
 	private static function button( $do, $label, $class, $confirm = '' ) {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin-right:6px;"' . ( $confirm !== '' ? ' onsubmit="return confirm(' . esc_attr( wp_json_encode( $confirm ) ) . ');"' : '' ) . '><input type="hidden" name="action" value="aitp_queue"><input type="hidden" name="do" value="' . esc_attr( $do ) . '">';
-		wp_nonce_field( 'aitp_queue' );
+		AITP_Admin::nonce_field( 'aitp_queue' );
 		echo '<button type="submit" class="button' . ( $class === 'primary' ? ' button-primary' : '' ) . ( $class === 'link-delete' ? ' aitp-button-delete' : '' ) . '">' . esc_html( $label ) . '</button></form>';
 	}
 

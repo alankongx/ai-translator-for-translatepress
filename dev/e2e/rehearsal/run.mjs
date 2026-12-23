@@ -54,7 +54,7 @@ function rec( step, name, data, checks = {} ) {
 /* ---------- HTTP like a browser, through the proxy ---------- */
 let COOKIE = '';
 function login() {
-	const r = json( wp( 'eval', '$u = get_user_by("login", "admin"); $e = time() + 14400; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ) );
+	const r = json( wp( 'eval', '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 14400; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ) );
 	COOKIE = r.c;
 }
 const toBase = ( u, base = BASE ) => u.replace( /^https?:\/\/(localhost|127\.0\.0\.1):8088/, base );

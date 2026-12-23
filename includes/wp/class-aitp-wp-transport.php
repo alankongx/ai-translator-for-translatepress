@@ -23,6 +23,11 @@ final class AITP_WP_Transport implements AITP_Transport {
 	 */
 	public function send( array $requests, $concurrency ) {
 		$out = array();
+		if ( ! function_exists( 'curl_multi_init' ) ) {
+			// Without curl the requests of a wave go out one after the other: waves of one, so each
+			// looks at the clock before it is sent.
+			$concurrency = 1;
+		}
 		foreach ( array_chunk( $requests, max( 1, (int) $concurrency ), true ) as $wave ) {
 			$now  = microtime( true );
 			$send = array();

@@ -107,6 +107,19 @@ final class AITP_Settings {
 		return hash( 'sha256', $material, true );
 	}
 
+	/** @return bool The server can encrypt the key before it is stored. */
+	public static function can_encrypt() {
+		return function_exists( 'sodium_crypto_secretbox' ) || function_exists( 'openssl_encrypt' );
+	}
+
+	/**
+	 * @param string $host Host name or address.
+	 * @return bool It is on this machine or in a private network (judged by its spelling, without asking DNS).
+	 */
+	public static function is_private_host( $host ) {
+		return AITP_Home_Logic::is_private_host( $host );
+	}
+
 	/**
 	 * @param string $plain Key.
 	 * @return string

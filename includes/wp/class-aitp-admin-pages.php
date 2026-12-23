@@ -117,12 +117,12 @@ final class AITP_Admin_Pages {
 		} else {
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_pages"><input type="hidden" name="do" value="map_start">';
 			AITP_Admin_Audit::once_field();
-			wp_nonce_field( 'aitp_pages' );
+			AITP_Admin::nonce_field( 'aitp_pages' );
 			echo '<table class="form-table" role="presentation"><tbody>';
-			echo '<tr><th>' . esc_html__( 'Page addresses', 'ai-translator-for-translatepress' ) . '</th><td><textarea name="urls" rows="5" class="large-text code" placeholder="' . esc_attr( home_url( '/' ) ) . '"></textarea><br><span class="description">' . esc_html__( 'Addresses in the default language, one per line. Empty = every page of the backfill queue\'s page list (generate it there first).', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
+			echo '<tr><th>' . esc_html__( 'Page addresses', 'ai-translator-for-translatepress' ) . '</th><td><textarea name="urls" aria-label="' . esc_attr__( 'Page addresses, one per line', 'ai-translator-for-translatepress' ) . '" rows="5" class="large-text code" placeholder="' . esc_attr( home_url( '/' ) ) . '"></textarea><br><span class="description">' . esc_html__( 'Addresses in the default language, one per line. Empty = every page of the backfill queue\'s page list (generate it there first).', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
 			echo '<tr><th>' . esc_html__( 'Languages', 'ai-translator-for-translatepress' ) . '</th><td>';
 			foreach ( $langs as $l ) {
-				echo '<label style="margin-right:12px;"><input type="checkbox" name="langs[]" value="' . esc_attr( $l ) . '"> ' . esc_html( $l ) . '</label>';
+				echo '<label style="margin-right:12px;"><input type="checkbox" name="langs[]" value="' . esc_attr( $l ) . '"> ' . esc_html( AITP_Admin::language_label( $l ) ) . '</label>';
 			}
 			echo '<br><span class="description">' . esc_html__( 'None ticked = all languages.', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
 			echo '</tbody></table><p><button class="button button-primary">' . esc_html__( 'Map these pages', 'ai-translator-for-translatepress' ) . '</button></p></form>';
@@ -135,25 +135,25 @@ final class AITP_Admin_Pages {
 		$res   = AITP_Pagemap::pages( array( 'lang' => $lang, 'q' => $q, 'page' => $paged, 'per_page' => 50 ) );
 		echo '<h3>' . esc_html__( 'Mapped pages', 'ai-translator-for-translatepress' ) . '</h3>';
 		echo '<form method="get" action="' . esc_url( admin_url( 'options-general.php' ) ) . '" class="aitp-filters"><input type="hidden" name="page" value="' . esc_attr( AITP_Admin::PAGE ) . '"><input type="hidden" name="tab" value="pages">';
-		echo '<select name="m_lang"><option value="">' . esc_html__( 'All languages', 'ai-translator-for-translatepress' ) . '</option>';
+		echo '<select name="m_lang" aria-label="' . esc_attr__( 'Language', 'ai-translator-for-translatepress' ) . '"><option value="">' . esc_html__( 'All languages', 'ai-translator-for-translatepress' ) . '</option>';
 		foreach ( $langs as $l ) {
-			echo '<option value="' . esc_attr( $l ) . '"' . selected( $lang, $l, false ) . '>' . esc_html( $l ) . '</option>';
+			echo '<option value="' . esc_attr( $l ) . '"' . selected( $lang, $l, false ) . '>' . esc_html( AITP_Admin::language_label( $l ) ) . '</option>';
 		}
-		echo '</select> <input type="text" name="m_q" value="' . esc_attr( $q ) . '" placeholder="' . esc_attr__( 'address contains', 'ai-translator-for-translatepress' ) . '"> <button class="button">' . esc_html__( 'Filter', 'ai-translator-for-translatepress' ) . '</button></form>';
+		echo '</select> <input type="text" name="m_q" aria-label="' . esc_attr__( 'Part of the address', 'ai-translator-for-translatepress' ) . '" value="' . esc_attr( $q ) . '" placeholder="' . esc_attr__( 'address contains', 'ai-translator-for-translatepress' ) . '"> <button class="button">' . esc_html__( 'Filter', 'ai-translator-for-translatepress' ) . '</button></form>';
 		/* translators: %s: number of pages */
 		echo '<p>' . esc_html( sprintf( __( '%s mapped pages match.', 'ai-translator-for-translatepress' ), number_format_i18n( $res['total'] ) ) ) . '</p>';
 		if ( ! $res['rows'] ) {
 			return;
 		}
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_pages_download"><input type="hidden" name="what" value="candidates">';
-		wp_nonce_field( 'aitp_pages_download' );
-		echo '<table class="widefat striped aitp-map"><thead><tr><td class="check-column"><input type="checkbox" onclick="document.querySelectorAll(\'.aitp-map input[name=\\\'pages[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"></td><th>' . esc_html__( 'Page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Linked by TranslatePress', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Found on the page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Machine / manual / not translated', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Text with no row', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Mapped', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
+		AITP_Admin::nonce_field( 'aitp_pages_download' );
+		echo '<table class="widefat striped aitp-map"><thead><tr><td class="check-column"><input type="checkbox" aria-label="' . esc_attr__( 'Select all', 'ai-translator-for-translatepress' ) . '" onclick="document.querySelectorAll(\'.aitp-map input[name=\\\'pages[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"></td><th>' . esc_html__( 'Page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Linked by TranslatePress', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Found on the page', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Machine / manual / not translated', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Text with no row', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Mapped', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 		foreach ( $res['rows'] as $r ) {
 			$cover = (int) $r['found'] === 0 ? ' <strong>' . esc_html__( 'not covered', 'ai-translator-for-translatepress' ) . '</strong>' : '';
 			$fail  = $r['note'] === 'signature' ? ' · ' . __( 'last visit failed: internal visit signature not accepted', 'ai-translator-for-translatepress' ) : ( $r['note'] !== '' ? ' · ' . sprintf( /* translators: %s: HTTP status */ __( 'last visit failed (HTTP %s)', 'ai-translator-for-translatepress' ), (int) $r['http'] ) : '' );
 			/* translators: %s: rows linked by TranslatePress that the page also shows */
 			$meta = $r['object_type'] === 'post' ? number_format_i18n( (int) $r['meta'] ) . ' <span class="description">(' . esc_html( sprintf( __( '%s of them on the page', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $r['meta_found'] ) ) ) . ')</span>' : '—';
-			echo '<tr><th class="check-column"><input type="checkbox" name="pages[]" value="' . (int) $r['id'] . '"></th><td><a href="' . esc_url( $r['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $r['url'] ) . '</a>' . $cover . '<br><span class="description">#' . (int) $r['id'] . esc_html( $fail ) . '</span></td><td>' . esc_html( $r['lang'] ) . '</td><td>' . $meta . '</td><td>' . esc_html( number_format_i18n( (int) $r['found'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $r['s1'] ) . ' / ' . number_format_i18n( (int) $r['s2'] ) . ' / ' . number_format_i18n( (int) $r['s0'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $r['unknown'] ) ) . '</td><td>' . esc_html( get_date_from_gmt( $r['mapped_at'], 'Y-m-d H:i' ) ) . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $meta and $cover are escaped above.
+			echo '<tr><th class="check-column"><input type="checkbox" name="pages[]" aria-label="' . esc_attr( $r['url'] ) . '" value="' . (int) $r['id'] . '"></th><td><a href="' . esc_url( $r['url'] ) . '" target="_blank" rel="noopener">' . esc_html( $r['url'] ) . '</a>' . $cover . '<br><span class="description">#' . (int) $r['id'] . esc_html( $fail ) . '</span></td><td>' . esc_html( AITP_Admin::language_label( $r['lang'] ) ) . '</td><td>' . $meta . '</td><td>' . esc_html( number_format_i18n( (int) $r['found'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $r['s1'] ) . ' / ' . number_format_i18n( (int) $r['s2'] ) . ' / ' . number_format_i18n( (int) $r['s0'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $r['unknown'] ) ) . '</td><td>' . esc_html( get_date_from_gmt( $r['mapped_at'], 'Y-m-d H:i' ) ) . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $meta and $cover are escaped above.
 		}
 		echo '</tbody></table>';
 		echo '<p><button class="button button-primary" name="scope" value="selected">' . esc_html__( 'Download candidate list of the selected pages', 'ai-translator-for-translatepress' ) . '</button> <button class="button" name="scope" value="all">' . esc_html__( 'Download candidate list of all mapped pages', 'ai-translator-for-translatepress' ) . '</button></p>';
@@ -167,7 +167,7 @@ final class AITP_Admin_Pages {
 			echo '</p>';
 		}
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="return confirm(this.dataset.q)" data-q="' . esc_attr__( 'Forget every mapped page? TranslatePress data is not touched; repairs then only know the pages TranslatePress links.', 'ai-translator-for-translatepress' ) . '"><input type="hidden" name="action" value="aitp_pages"><input type="hidden" name="do" value="map_clear">';
-		wp_nonce_field( 'aitp_pages' );
+		AITP_Admin::nonce_field( 'aitp_pages' );
 		echo '<button class="button button-link-delete">' . esc_html__( 'Clear the page map', 'ai-translator-for-translatepress' ) . '</button></form>';
 	}
 
@@ -188,7 +188,7 @@ final class AITP_Admin_Pages {
 			echo '<tr><th>' . esc_html__( 'Translations recorded', 'ai-translator-for-translatepress' ) . '</th><td>' . esc_html( $e ? implode( ', ', $e ) : '0' ) . '</td></tr>';
 			$n = array();
 			foreach ( $sum['new_rows'] as $r ) {
-				$n[] = $r['lang'] . ( $r['kind'] === 'gettext' ? ' · ' . __( 'interface', 'ai-translator-for-translatepress' ) : '' ) . ' · ' . self::row_status( $r['status'] ) . ': ' . number_format_i18n( $r['rows'] );
+				$n[] = AITP_Admin::language_label( $r['lang'] ) . ( $r['kind'] === 'gettext' ? ' · ' . __( 'interface', 'ai-translator-for-translatepress' ) : '' ) . ' · ' . self::row_status( $r['status'] ) . ': ' . number_format_i18n( $r['rows'] );
 			}
 			echo '<tr><th>' . esc_html__( 'Rows TranslatePress added since the start', 'ai-translator-for-translatepress' ) . '</th><td>' . esc_html( $n ? implode( '; ', $n ) : '0' ) . '</td></tr>';
 		}
@@ -198,13 +198,13 @@ final class AITP_Admin_Pages {
 		} else {
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin-right:6px;"' . ( $s['session'] ? ' onsubmit="return confirm(this.dataset.q)" data-q="' . esc_attr__( 'Start a new test? What the previous test recorded can then no longer be undone here.', 'ai-translator-for-translatepress' ) . '"' : '' ) . '><input type="hidden" name="action" value="aitp_pages"><input type="hidden" name="do" value="journal_start">';
 			AITP_Admin_Audit::once_field();
-			wp_nonce_field( 'aitp_pages' );
-			echo '<input type="text" name="label" maxlength="64" placeholder="' . esc_attr__( 'Name of the test', 'ai-translator-for-translatepress' ) . '"> <button class="button button-primary">' . esc_html__( 'Switch the journal on', 'ai-translator-for-translatepress' ) . '</button></form>';
+			AITP_Admin::nonce_field( 'aitp_pages' );
+			echo '<input type="text" name="label" maxlength="64" aria-label="' . esc_attr__( 'Name of the test', 'ai-translator-for-translatepress' ) . '" placeholder="' . esc_attr__( 'Name of the test', 'ai-translator-for-translatepress' ) . '"> <button class="button button-primary">' . esc_html__( 'Switch the journal on', 'ai-translator-for-translatepress' ) . '</button></form>';
 		}
 		if ( $s['session'] ) {
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin-right:6px;" onsubmit="return confirm(this.dataset.q)" data-q="' . esc_attr__( 'Put every row this engine translated during the test back to its state before? Roll back the repair batches of the test first. Rows changed since are kept.', 'ai-translator-for-translatepress' ) . '"><input type="hidden" name="action" value="aitp_pages"><input type="hidden" name="do" value="journal_undo">';
 			AITP_Admin_Audit::once_field();
-			wp_nonce_field( 'aitp_pages' );
+			AITP_Admin::nonce_field( 'aitp_pages' );
 			echo '<button class="button">' . esc_html__( 'Undo translations of the test', 'ai-translator-for-translatepress' ) . '</button></form>';
 			echo '<a class="button" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=aitp_pages_download&what=new_rows' ), 'aitp_pages_download' ) ) . '">' . esc_html__( 'Download the new rows', 'ai-translator-for-translatepress' ) . '</a>';
 		}
@@ -218,7 +218,7 @@ final class AITP_Admin_Pages {
 	 */
 	private static function button( $do, $label, $class ) {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin-right:6px;"><input type="hidden" name="action" value="aitp_pages"><input type="hidden" name="do" value="' . esc_attr( $do ) . '">';
-		wp_nonce_field( 'aitp_pages' );
+		AITP_Admin::nonce_field( 'aitp_pages' );
 		echo '<button type="submit" class="button' . ( $class === 'primary' ? ' button-primary' : '' ) . '">' . esc_html( $label ) . '</button></form>';
 	}
 

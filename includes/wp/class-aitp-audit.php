@@ -1552,6 +1552,36 @@ final class AITP_Audit {
 	}
 
 	/**
+	 * One page that shows each of some texts, for links in lists.
+	 *
+	 * @param string   $lang      Language.
+	 * @param string[] $originals Key => original text (at most a screenful).
+	 * @return array<int|string,string> Key => address of the translated page; texts on no known page are left out.
+	 */
+	public static function page_of_texts( $lang, array $originals ) {
+		$t = self::table_for( 'dictionary', $lang );
+		if ( ! $t || ! $originals ) {
+			return array();
+		}
+		$rows = array();
+		$keys = array();
+		foreach ( $originals as $k => $text ) {
+			foreach ( self::rows_by_original( $t, (string) $text ) as $r ) {
+				$rows[ (int) $r['id'] ]   = $r;
+				$keys[ (int) $r['id'] ][] = $k;
+			}
+		}
+		$out = array();
+		foreach ( self::row_pages( $t, $rows ) as $id => $pages ) {
+			$p = reset( $pages );
+			foreach ( $p ? $keys[ $id ] : array() as $k ) {
+				$out[ $k ] = $p['url'];
+			}
+		}
+		return $out;
+	}
+
+	/**
 	 * The pages whose own content holds each row: the posts TranslatePress links the text to.
 	 * Unlike row_pages() this leaves the page map out (it also knows the pages that merely show
 	 * the text: menus, footers), and a text in more posts than are kept counts for none.

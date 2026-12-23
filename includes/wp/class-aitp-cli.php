@@ -1,6 +1,7 @@
 <?php
 /**
- * WP-CLI: wp aitp queue <sync|start|pause|status|run|retry|clear|target|check|selftest>
+ * WP-CLI: wp aitp <status|test|doctor|switch|switch-back>
+ *         wp aitp queue <sync|start|pause|status|run|retry|clear|target|check|selftest>
  *         wp aitp audit <scan|status|list|repair|rollback|import|ai-check|dismiss>
  *         wp aitp autofix <status|settings|start|stop|run>
  *         wp aitp map <start|run|stop|status|list|export|clear>
@@ -17,6 +18,197 @@ if ( ! defined( 'ABSPATH' ) ) {
  * AI Translator for TranslatePress commands.
  */
 final class AITP_CLI {
+
+	/**
+	 * Everything at a glance: engine, service, limits, costs, queue, checks. Changes nothing.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp aitp status
+	 */
+	public function status() {
+		$s    = AITP_Settings::get();
+		$b    = AITP_Plugin::breaker()->state();
+		$usd  = AITP_Spend::month_shown(); // null: the price of the model is not known.
+		$q    = AITP_Queue::state();
+		$a    = AITP_Autofix::state();
+		$trp  = get_option( 'trp_settings', array() );
+		$out  = array(
+			'version'               => AITP_VERSION,
+			'engine_selected'       => AITP_Plugin::engine_selected(),
+			'automatic_translation' => AITP_Plugin::automatic_translation_on(),
+			'configured'            => AITP_Settings::is_configured(),
+			'service'               => $s['provider'] === 'gemini' ? 'gemini' : (string) wp_parse_url( AITP_Settings::effective_base_url(), PHP_URL_HOST ),
+			'model'                 => (string) $s['model'],
+			'test'                  => array_intersect_key( AITP_Connection_Test::state(), array_flip( array( 'passed', 'failed', 'untested' ) ) ),
+			'state'                 => array( 'status' => $b['status'], 'reason' => $b['reason'], 'until' => (int) $b['until'] ),
+			'default_language'      => is_array( $trp ) && isset( $trp['default-language'] ) ? $trp['default-language'] : '',
+			'languages'             => AITP_Queue::tp_languages(),
+			'today'                 => array( 'used' => AITP_TP_Quota::used_today(), 'limit' => AITP_TP_Quota::limit() ),
+			'month_usd'             => array( 'spent' => $usd === null ? null : round( $usd, 4 ), 'limit' => AITP_Spend::cap() ? AITP_Spend::cap() : null, 'reached' => AITP_Spend::reached() ),
+			'queue'                 => array( 'status' => $q['status'], 'wait_reason' => $q['wait_reason'], 'progress' => AITP_Queue::progress() ),
+			'audit'                 => array( 'status' => AITP_Audit::state()['status'], 'open' => AITP_Audit::counts()['open'] ),
+			'fix_all'               => AITP_Fixall::stage(),
+			'autofix'               => array( 'status' => $a['status'], 'reason' => $a['reason'], 'wait_reason' => $a['wait_reason'] ),
+			'sitemap'               => AITP_Sitemap::state(),
+			'can_switch_back'       => AITP_Switch::latest() ? AITP_Switch::backup_label() : '',
+		);
+		WP_CLI::log( wp_json_encode( $out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) );
+	}
+
+	/**
+	 * Translate one test sentence into every language (or one). Sends requests to the AI service;
+	 * nothing is saved to TranslatePress.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--lang=<lang>]
+	 * : One language only.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp aitp test
+	 *     wp aitp test --lang=fr_FR
+	 *
+	 * @param array $args  Positional.
+	 * @param array $assoc Named.
+	 */
+	public function test( $args, $assoc ) {
+		$langs = AITP_Queue::tp_languages();
+		if ( isset( $assoc['lang'] ) ) {
+			if ( ! in_array( (string) $assoc['lang'], $langs, true ) ) {
+				WP_CLI::error( 'Not a language of this site: ' . $assoc['lang'] . '. Languages: ' . implode( ', ', $langs ) );
+			}
+			$langs = array( (string) $assoc['lang'] );
+		}
+		if ( ! $langs ) {
+			WP_CLI::error( 'TranslatePress has no language to translate into.' );
+		}
+		$bad = 0;
+		foreach ( $langs as $i => $l ) {
+			$r = AITP_Connection_Test::run( $l, $i === 0 );
+			if ( $r['ok'] ) {
+				WP_CLI::log( sprintf( 'ok    %s  %s  (%d ms, %s)', $l, $r['text'], $r['ms'], $r['model'] ) );
+			} else {
+				++$bad;
+				WP_CLI::log( sprintf( 'FAIL  %s  %s', $l, AITP_Connection_Test::problem_text( $r['problem'] ) ) );
+			}
+		}
+		if ( $bad ) {
+			WP_CLI::error( $bad . ' of ' . count( $langs ) . ' languages failed.' );
+		}
+		WP_CLI::success( count( $langs ) . ' languages work.' );
+	}
+
+	/**
+	 * The pre-launch check of the home page: red = must be fixed first, warn = worth a look.
+	 * Changes nothing. Ends with an error when something is red.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp aitp doctor
+	 */
+	public function doctor() {
+		$first = true;
+		$n     = array( 'ok' => 0, 'warn' => 0, 'red' => 0 );
+		foreach ( AITP_Selfcheck::items() as $id ) {
+			$r     = AITP_Selfcheck::run( $id, $first );
+			$first = false;
+			++$n[ $r['level'] ];
+			WP_CLI::log( sprintf( '%-5s %-10s %s%s', $r['level'], $id, $r['text'], $r['href'] !== '' && $r['level'] !== 'ok' ? ' → ' . $r['href'] : '' ) );
+		}
+		$sum = sprintf( '%d ok, %d to look at, %d to fix first.', $n['ok'], $n['warn'], $n['red'] );
+		if ( $n['red'] ) {
+			WP_CLI::error( $sum );
+		}
+		WP_CLI::success( $sum );
+	}
+
+	/**
+	 * Start translating with this plugin, like "Start using it" on the home page: the check runs
+	 * first, and TranslatePress' settings are saved so they can be restored.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--yes]
+	 * : Do not ask (needed in scripts).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp aitp switch --yes
+	 *
+	 * @param array $args  Positional.
+	 * @param array $assoc Named.
+	 */
+	public function switch( $args, $assoc ) {
+		if ( AITP_Plugin::engine_selected() && AITP_Plugin::automatic_translation_on() ) {
+			WP_CLI::success( 'The site already translates with AI Translator.' );
+			return;
+		}
+		self::confirm( 'Let AI Translator do the automatic translation of this site from now on?', $assoc );
+		self::say( AITP_Admin_Home::start() );
+	}
+
+	/**
+	 * Restore TranslatePress' settings from before the switch. Translations made stay as they are.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--yes]
+	 * : Do not ask (needed in scripts).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp aitp switch-back --yes
+	 *
+	 * @subcommand switch-back
+	 *
+	 * @param array $args  Positional.
+	 * @param array $assoc Named.
+	 */
+	public function switch_back( $args, $assoc ) {
+		if ( ! AITP_Switch::latest() ) {
+			WP_CLI::error( 'There is no record of the settings before a switch.' );
+		}
+		self::confirm( 'Switch back to ' . AITP_Switch::backup_label() . '?', $assoc );
+		self::say( AITP_Admin_Home::switch_back() );
+	}
+
+	/** @param array{0:string,1:string} $r Message type and text of an action. */
+	private static function say( array $r ) {
+		if ( $r[0] === 'error' ) {
+			WP_CLI::error( $r[1] );
+		} elseif ( $r[0] === 'warning' ) {
+			WP_CLI::warning( $r[1] );
+		} else {
+			WP_CLI::success( $r[1] );
+		}
+	}
+
+	/**
+	 * Ask before changing data. Without a terminal (scripts, cron) nobody can answer, and
+	 * WP_CLI::confirm() would end quietly with success: that is an error here.
+	 *
+	 * @param string $question Question.
+	 * @param array  $assoc    Named arguments (yes).
+	 */
+	private static function confirm( $question, array $assoc ) {
+		if ( ! empty( $assoc['yes'] ) ) {
+			return;
+		}
+		if ( ! defined( 'STDIN' ) || ! function_exists( 'stream_isatty' ) || ! stream_isatty( STDIN ) ) {
+			WP_CLI::error( $question . ' Nothing was changed; add --yes to do it.' );
+		}
+		WP_CLI::confirm( $question, $assoc );
+	}
+
+	/**
+	 * @param string $action What was typed.
+	 * @param string $known  Actions there are.
+	 */
+	private static function unknown( $action, $known ) {
+		WP_CLI::error( 'Unknown action "' . $action . '". There are: ' . $known . '.' );
+	}
 
 	/**
 	 * Manage the backfill queue.
@@ -40,6 +232,9 @@ final class AITP_CLI {
 	 *
 	 * [--ignore-rate]
 	 * : For "run": do not wait between pages (testing).
+	 *
+	 * [--yes]
+	 * : For "clear": do not ask (needed in scripts).
 	 *
 	 * ## EXAMPLES
 	 *
@@ -70,6 +265,7 @@ final class AITP_CLI {
 				WP_CLI::success( AITP_Queue::requeue( 'failed' ) . ' pages queued again.' );
 				break;
 			case 'clear':
+				self::confirm( 'Empty the backfill queue?', $assoc );
 				AITP_Queue::clear();
 				WP_CLI::success( 'Queue emptied.' );
 				break;
@@ -112,8 +308,10 @@ final class AITP_CLI {
 				WP_CLI::log( wp_json_encode( AITP_Queue::loopback_test() ) );
 				break;
 			case 'status':
-			default:
 				WP_CLI::log( wp_json_encode( array( 'state' => AITP_Queue::state(), 'progress' => AITP_Queue::progress(), 'sync' => AITP_Queue::sync_state(), 'estimate' => AITP_Queue::estimate() ), JSON_PRETTY_PRINT ) );
+				break;
+			default:
+				self::unknown( $action, 'sync, start, pause, status, run, retry, clear, target, check, selftest' );
 		}
 	}
 
@@ -127,9 +325,9 @@ final class AITP_CLI {
 	 *
 	 * [<arg>]
 	 * : For "rollback": batch id. For "import" and "protect": file path.
- *
- * [--label=<label>]
- * : For "protect" / "unprotect": name of the accepted list.
+	 *
+	 * [--label=<label>]
+	 * : For "protect" / "unprotect": name of the accepted list.
 	 *
 	 * [--ids=<ids>]
 	 * : Finding ids, comma separated (repair, ai-check, dismiss).
@@ -156,7 +354,8 @@ final class AITP_CLI {
 	 * : For "scan": how long to work (default 10).
 	 *
 	 * [--yes]
-	 * : Confirm "repair" without --ids (applies to every match of the filters, at most 1000).
+	 * : Do not ask before "rollback" (needed in scripts); needed for "repair" without --ids
+	 * (applies to every match of the filters, at most 1000).
 	 *
 	 * [--include-unlinked]
 	 * : For "repair": also reset rows on no known page (not linked by TranslatePress, not
@@ -184,10 +383,10 @@ final class AITP_CLI {
 	 *     wp aitp audit scan
 	 *     wp aitp audit list --lang=fr_FR --severity=error
 	 *     wp aitp audit repair --ids=12,13
-	 *     wp aitp audit rollback 1762700000000
-	 *     wp aitp audit rollback 1762700000000 --only-bad
-	 *     wp aitp audit rollback --since="2026-11-15 09:00"
- *     wp aitp audit protect reviewed.json --label="Reviewed 2026-11"
+	 *     wp aitp audit rollback 1762700000000 --yes
+	 *     wp aitp audit rollback 1762700000000 --only-bad --yes
+	 *     wp aitp audit rollback --since="2026-11-15 09:00" --yes
+	 *     wp aitp audit protect reviewed.json --label="Reviewed 2026-11"
 	 *
 	 * @param array $args  Positional.
 	 * @param array $assoc Named.
@@ -227,6 +426,10 @@ final class AITP_CLI {
 				WP_CLI::log( wp_json_encode( AITP_Audit::repair( $ids, array( 'unlinked' => ! empty( $assoc['include-unlinked'] ), 'pages' => $only ) ) ) );
 				break;
 			case 'rollback':
+				if ( ! isset( $assoc['since'] ) && empty( $args[1] ) ) {
+					WP_CLI::error( 'Give the batch id, or --since=<time>.' );
+				}
+				self::confirm( isset( $assoc['since'] ) ? 'Put the old translations of every batch since ' . $assoc['since'] . ' back?' : 'Put the old translations of batch ' . $args[1] . ' back?', $assoc );
 				if ( isset( $assoc['since'] ) ) {
 					try {
 						$since = ( new DateTimeImmutable( (string) $assoc['since'], wp_timezone() ) )->getTimestamp();
@@ -242,9 +445,6 @@ final class AITP_CLI {
 						WP_CLI::warning( count( $r['left'] ) . ' batches left: run the same command again.' );
 					}
 					break;
-				}
-				if ( empty( $args[1] ) ) {
-					WP_CLI::error( 'Give the batch id, or --since=<time>.' );
 				}
 				WP_CLI::log( wp_json_encode( AITP_Audit::rollback( (int) $args[1], array( 'only_bad' => ! empty( $assoc['only-bad'] ) ) ) ) );
 				break;
@@ -276,8 +476,10 @@ final class AITP_CLI {
 				WP_CLI::success( AITP_Audit::set_finding_state( $ids, 'dismissed' ) . ' findings dismissed.' );
 				break;
 			case 'status':
-			default:
 				WP_CLI::log( wp_json_encode( array( 'state' => AITP_Audit::state(), 'counts' => AITP_Audit::counts(), 'batches' => AITP_Audit::batches( 0, 30 ) ), JSON_PRETTY_PRINT ) );
+				break;
+			default:
+				self::unknown( $action, 'scan, status, list, repair, rollback, import, ai-check, dismiss, protect, unprotect, protected' );
 		}
 	}
 
@@ -366,8 +568,10 @@ final class AITP_CLI {
 				WP_CLI::log( wp_json_encode( array( 'result' => $r['result'], 'state' => $s ), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE ) );
 				break;
 			case 'status':
-			default:
 				WP_CLI::log( wp_json_encode( array( 'settings' => AITP_Autofix::settings(), 'state' => AITP_Autofix::state() ), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE ) );
+				break;
+			default:
+				self::unknown( $action, 'status, settings, start, stop, run' );
 		}
 	}
 
@@ -402,6 +606,9 @@ final class AITP_CLI {
 	 *
 	 * [--file=<file>]
 	 * : For "export": write the candidate list to this file instead of the screen.
+	 *
+	 * [--yes]
+	 * : For "clear": do not ask (needed in scripts).
 	 *
 	 * ## EXAMPLES
 	 *
@@ -473,13 +680,16 @@ final class AITP_CLI {
 				}
 				break;
 			case 'clear':
+				self::confirm( 'Forget the page map?', $assoc );
 				AITP_Pagemap::clear();
 				WP_CLI::success( 'Page map cleared (TranslatePress data untouched).' );
 				break;
 			case 'status':
-			default:
 				$s = AITP_Pagemap::state();
 				WP_CLI::log( wp_json_encode( array( 'status' => $s['status'], 'reason' => $s['reason'], 'done' => $s['i'], 'pages' => (int) $s['total'], 'ok' => $s['ok'], 'failed' => $s['failed'] ) ) );
+				break;
+			default:
+				self::unknown( $action, 'start, run, stop, status, list, export, clear' );
 		}
 	}
 
@@ -497,11 +707,14 @@ final class AITP_CLI {
 	 * [--file=<file>]
 	 * : For "new-rows": write the rows to this file instead of the screen.
 	 *
+	 * [--yes]
+	 * : For "undo": do not ask (needed in scripts).
+	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp aitp journal start --label="staging test"
 	 *     wp aitp journal stop
-	 *     wp aitp journal undo
+	 *     wp aitp journal undo --yes
 	 *
 	 * @param array $args  Positional.
 	 * @param array $assoc Named.
@@ -521,6 +734,7 @@ final class AITP_CLI {
 				WP_CLI::success( 'Test journal off.' );
 				break;
 			case 'undo':
+				self::confirm( 'Put back every translation recorded in the test journal?', $assoc );
 				WP_CLI::log( wp_json_encode( AITP_Journal::undo() ) );
 				break;
 			case 'new-rows':
@@ -533,10 +747,12 @@ final class AITP_CLI {
 				}
 				break;
 			case 'status':
-			default:
 				$s = AITP_Journal::state();
 				unset( $s['max'] );
 				WP_CLI::log( wp_json_encode( array( 'state' => $s ) + AITP_Journal::summary() ) );
+				break;
+			default:
+				self::unknown( $action, 'start, stop, status, undo, new-rows' );
 		}
 	}
 
@@ -645,7 +861,7 @@ final class AITP_CLI {
 				WP_CLI::log( wp_json_encode( $stats ) );
 				break;
 			case 'undo':
-				WP_CLI::confirm( 'Take the records of this batch back?', $assoc );
+				self::confirm( 'Take the records of this batch back?', $assoc );
 				$n = AITP_Sitemap::undo( $value );
 				if ( is_wp_error( $n ) ) {
 					WP_CLI::error( $n->get_error_message() );
@@ -657,7 +873,7 @@ final class AITP_CLI {
 					WP_CLI::error( 'Give "observe" or "sync".' );
 				}
 				if ( $value === 'sync' ) {
-					WP_CLI::confirm( 'Let the dates in the sitemap follow the records?', $assoc );
+					self::confirm( 'Let the dates in the sitemap follow the records?', $assoc );
 				}
 				$r = AITP_Sitemap::set_mode( $value === 'sync' );
 				if ( is_wp_error( $r ) ) {
@@ -669,7 +885,7 @@ final class AITP_CLI {
 				WP_CLI::log( wp_json_encode( AITP_Sitemap_Feed::feed( (int) $value ) ) );
 				break;
 			default:
-				WP_CLI::error( 'Unknown action.' );
+				self::unknown( $action, 'status, read, import, undo, mode, feed' );
 		}
 	}
 

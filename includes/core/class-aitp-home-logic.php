@@ -612,6 +612,23 @@ final class AITP_Home_Logic {
 	}
 
 	/**
+	 * Whether a host is this machine or in a private network, judged by its spelling only (no DNS).
+	 *
+	 * @param string $host Host name or IP address ("[::1]" too).
+	 * @return bool
+	 */
+	public static function is_private_host( $host ) {
+		$h = strtolower( trim( (string) $host, "[]. \t" ) );
+		if ( $h === '' ) {
+			return false;
+		}
+		if ( filter_var( $h, FILTER_VALIDATE_IP ) ) {
+			return ! filter_var( $h, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE );
+		}
+		return strpos( $h, '.' ) === false || (bool) preg_match( '~\.(?:localhost|local|lan|internal|intranet|home|corp|home\.arpa)$~', $h );
+	}
+
+	/**
 	 * A spreadsheet cell that is never run as a formula.
 	 *
 	 * @param mixed $v Value.

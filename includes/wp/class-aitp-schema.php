@@ -337,7 +337,7 @@ final class AITP_Schema {
 		foreach ( array( 'cache', 'failures', 'review', 'log', 'queue', 'audit', 'repair', 'protect', 'pagemap', 'pagestr', 'journal', 'tasks', 'batches' ) as $t ) {
 			$wpdb->query( 'DROP TABLE IF EXISTS ' . self::table( $t ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
 		}
-		foreach ( array( 'aitp_settings', 'aitp_db_version', 'aitp_breaker', 'aitp_caps', 'aitp_notice', 'aitp_queue_settings', 'aitp_queue_state', 'aitp_queue_lock', 'aitp_audit_state', 'aitp_audit_lock', 'aitp_audit_settings', 'aitp_repair_batches', 'aitp_autofix_settings', 'aitp_autofix_state', 'aitp_autofix_lock', 'aitp_map_state', 'aitp_map_lock', 'aitp_journal_state', 'aitp_purge_list', 'aitp_audit_actions', 'aitp_write_lock', 'aitp_usage', 'aitp_queue_sync', 'aitp_queue_sync_lock', 'aitp_onboarding', 'aitp_home_test', 'aitp_selfcheck', 'aitp_switch_backup', 'aitp_switched', 'aitp_mt_paused', 'aitp_fixall' ) as $o ) {
+		foreach ( array( 'aitp_settings', 'aitp_db_version', 'aitp_breaker', 'aitp_caps', 'aitp_notice', 'aitp_queue_settings', 'aitp_queue_state', 'aitp_queue_lock', 'aitp_audit_state', 'aitp_audit_lock', 'aitp_audit_settings', 'aitp_repair_batches', 'aitp_autofix_settings', 'aitp_autofix_state', 'aitp_autofix_lock', 'aitp_map_state', 'aitp_map_lock', 'aitp_journal_state', 'aitp_purge_list', 'aitp_purge_whole', 'aitp_audit_actions', 'aitp_write_lock', 'aitp_usage', 'aitp_queue_sync', 'aitp_queue_sync_lock', 'aitp_onboarding', 'aitp_home_test', 'aitp_selfcheck', 'aitp_switch_backup', 'aitp_switched', 'aitp_mt_paused', 'aitp_fixall' ) as $o ) {
 			delete_option( $o );
 		}
 		// Sitemap sync: its tables are the stand-alone plugin's and stay (as that plugin keeps

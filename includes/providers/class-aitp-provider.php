@@ -113,12 +113,22 @@ abstract class AITP_Provider {
 	 * @return string
 	 */
 	public function redact( $s ) {
-		$s   = (string) $s;
-		$key = (string) $this->config['api_key'];
+		return self::without_secrets( $s, (string) $this->config['api_key'] );
+	}
+
+	/**
+	 * The same without a provider at hand (the log download).
+	 *
+	 * @param string $s   Input.
+	 * @param string $key API key in use ('' none).
+	 * @return string
+	 */
+	public static function without_secrets( $s, $key = '' ) {
+		$s = (string) $s;
 		if ( strlen( $key ) >= 6 ) {
 			$s = str_replace( $key, '[redacted]', $s );
 		}
-		$s = preg_replace( '~([?&](?:key|api_key|apikey|access_token|token)=)[^&\s"\']+~i', '$1[redacted]', $s );
+		$s = preg_replace( '~([?&](?:key|api_key|apikey|access_token|token|sig|signature|_wpnonce|aitp_[a-z]+)=)[^&\s"\'\\\\]+~i', '$1[redacted]', $s );
 		$s = preg_replace( '~(Bearer\s+)[A-Za-z0-9._\-]+~i', '$1[redacted]', $s );
 		$s = preg_replace( '~\b(sk-|AIza)[A-Za-z0-9_\-]{8,}~', '[redacted]', $s );
 		return (string) $s;

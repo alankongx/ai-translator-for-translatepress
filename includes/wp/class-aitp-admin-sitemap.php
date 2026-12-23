@@ -67,7 +67,7 @@ final class AITP_Admin_Sitemap {
 		foreach ( $extra as $k => $v ) {
 			echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( $v ) . '">';
 		}
-		wp_nonce_field( 'aitp_sitemap' );
+		AITP_Admin::nonce_field( 'aitp_sitemap' );
 	}
 
 	/**

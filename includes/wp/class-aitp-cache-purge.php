@@ -22,6 +22,10 @@
  * header for later: the list waits for a web request. In WP-Cron the stored header is sent at
  * once with a request to the site (LiteSpeed's own "kick"), not by the next visitor.
  *
+ * Breeze, Cloudflare's own plugin, Kinsta and WP Engine only clear as a whole. They are cleared
+ * once translations have not changed for WHOLE_QUIET seconds (at the latest WHOLE_MAX after the
+ * first change), not after every page.
+ *
  * @package AI_Translator_For_TranslatePress
  */
 
@@ -38,6 +42,9 @@ final class AITP_Cache_Purge {
 	const MAX         = 20000; // Longest list; beyond it clearing the whole cache is the better way.
 	const PER_REQUEST = 30;    // With LiteSpeed: addresses cleared in one HTTP request (one header tag each).
 	const ALL_OVER    = 200;   // With LiteSpeed: more addresses than this clear its whole cache once.
+	const WHOLE       = 'aitp_purge_whole'; // Option and WP-Cron hook: caches that only clear as a whole.
+	const WHOLE_QUIET = 600;
+	const WHOLE_MAX   = 7200;
 
 	/** @var int Addresses cleared through LiteSpeed in this request. */
 	private static $done = 0;
@@ -45,6 +52,100 @@ final class AITP_Cache_Purge {
 	/** Register the background step. */
 	public static function boot() {
 		add_action( self::CRON, array( __CLASS__, 'tick' ) );
+		add_action( self::WHOLE, array( __CLASS__, 'whole_tick' ) );
+		// Cloudflare's plugin clears everything on the actions of this list (its own extension
+		// point). It is read while that plugin loads, which is after this one (alphabetical).
+		add_filter( 'cloudflare_purge_everything_actions', array( __CLASS__, 'cloudflare_actions' ) );
+	}
+
+	/**
+	 * @param mixed $actions Actions on which Cloudflare's plugin clears everything.
+	 * @return mixed
+	 */
+	public static function cloudflare_actions( $actions ) {
+		if ( is_array( $actions ) ) {
+			$actions[] = 'aitp_purge_cloudflare';
+		}
+		return $actions;
+	}
+
+	/**
+	 * Caches that only clear as a whole, with the call that does it (each guarded: a host may
+	 * change its own plugin at any time).
+	 *
+	 * @return array<string,callable|null> Name => call, null when it cannot be cleared from here.
+	 */
+	private static function whole_caches() {
+		$out = array();
+		if ( defined( 'BREEZE_VERSION' ) ) {
+			$out['Breeze'] = ! has_action( 'breeze_clear_all_cache' ) ? null : function () {
+				do_action( 'breeze_clear_all_cache' );
+			};
+		}
+		if ( defined( 'CLOUDFLARE_PLUGIN_DIR' ) ) {
+			$out['Cloudflare'] = ! has_action( 'aitp_purge_cloudflare' ) ? null : function () {
+				do_action( 'aitp_purge_cloudflare' ); // phpcs:ignore WordPress.NamingConventions.ValidHookName
+			};
+		}
+		if ( defined( 'KINSTA_CACHE_ZONE' ) || class_exists( 'Kinsta\Cache' ) ) {
+			$k = isset( $GLOBALS['kinsta_cache'] ) && is_object( $GLOBALS['kinsta_cache'] ) && isset( $GLOBALS['kinsta_cache']->kinsta_cache_purge ) ? $GLOBALS['kinsta_cache']->kinsta_cache_purge : null;
+			$out['Kinsta'] = is_object( $k ) && is_callable( array( $k, 'purge_complete_caches' ) ) ? array( $k, 'purge_complete_caches' ) : null;
+		}
+		if ( class_exists( 'WpeCommon' ) ) {
+			$out['WP Engine'] = is_callable( array( 'WpeCommon', 'purge_varnish_cache' ) ) ? array( 'WpeCommon', 'purge_varnish_cache' ) : null;
+		}
+		return $out;
+	}
+
+	/** Translations changed: clear the caches that only clear as a whole when things are quiet again. */
+	private static function whole_later() {
+		if ( ! array_filter( self::whole_caches() ) ) {
+			return;
+		}
+		$now = time();
+		$s   = get_option( self::WHOLE );
+		$s   = is_array( $s ) && isset( $s['first'], $s['last'] ) ? $s : array( 'first' => $now, 'last' => 0 );
+		if ( $now - (int) $s['last'] >= 60 ) { // At most one write a minute.
+			$s['last'] = $now;
+			update_option( self::WHOLE, $s, false );
+		}
+		if ( ! wp_next_scheduled( self::WHOLE ) ) {
+			wp_schedule_single_event( $now + self::WHOLE_QUIET, self::WHOLE );
+		}
+	}
+
+	/** WP-Cron: clear them now, or look again when translations are still changing. */
+	public static function whole_tick() {
+		$s = get_option( self::WHOLE );
+		if ( ! is_array( $s ) || ! isset( $s['first'], $s['last'] ) ) {
+			return;
+		}
+		$now = time();
+		$due = min( (int) $s['last'] + self::WHOLE_QUIET, (int) $s['first'] + self::WHOLE_MAX );
+		if ( $now < $due ) {
+			wp_schedule_single_event( $due, self::WHOLE );
+			return;
+		}
+		$done = self::whole_now();
+		if ( $done ) {
+			( new AITP_WP_Log() )->log( 'notice', 'cache_purge_site', array( 'why' => 'quiet', 'cleared' => implode( ', ', $done ) ) );
+		}
+	}
+
+	/** @return string[] Names of the caches cleared as a whole. */
+	private static function whole_now() {
+		delete_option( self::WHOLE );
+		wp_clear_scheduled_hook( self::WHOLE );
+		$done = array();
+		foreach ( array_filter( self::whole_caches() ) as $name => $call ) {
+			try {
+				call_user_func( $call );
+				$done[] = $name;
+			} catch ( \Throwable $e ) {
+				self::failed( $e );
+			}
+		}
+		return $done;
 	}
 
 	/**
@@ -57,6 +158,7 @@ final class AITP_Cache_Purge {
 		if ( ! $urls ) {
 			return $out;
 		}
+		self::whole_later();
 		if ( ! self::litespeed() && ! self::others() ) {
 			// No cache that takes addresses: nothing to keep a list for (hooks still hear about it).
 			do_action( 'aitp_purge_urls', $urls ); // phpcs:ignore WordPress.NamingConventions.ValidHookName -- documented in purge_now().
@@ -99,9 +201,9 @@ final class AITP_Cache_Purge {
 
 	/**
 	 * Clear the whole page cache once: after rows shown on very many pages (a header, a footer)
-	 * changed. LiteSpeed is cleared here (not from the command line, where it cannot be); other
-	 * caches hear about it through the action aitp_purge_site, and the result says whether a
-	 * person should clear them by hand.
+	 * changed. LiteSpeed is cleared here (not from the command line, where it cannot be), and so
+	 * are the caches that only clear as a whole; other caches hear about it through the action
+	 * aitp_purge_site, and the result says whether a person should clear them by hand.
 	 *
 	 * @param string $why What changed (logged).
 	 * @return array{litespeed:bool,manual:bool}
@@ -116,12 +218,13 @@ final class AITP_Cache_Purge {
 				$out['litespeed'] = true;
 			}
 		}
+		$whole = self::whole_now();
 		do_action( 'aitp_purge_site', (string) $why ); // phpcs:ignore WordPress.NamingConventions.ValidHookName
 		$d = self::detected();
 		if ( count( $d['per_url'] ) > ( self::litespeed() ? 1 : 0 ) || ! empty( $d['whole_only'] ) ) {
 			$out['manual'] = true;
 		}
-		( new AITP_WP_Log() )->log( 'notice', 'cache_purge_site', array( 'why' => (string) $why ) + $out );
+		( new AITP_WP_Log() )->log( 'notice', 'cache_purge_site', array( 'why' => (string) $why, 'cleared' => implode( ', ', $whole ) ) + $out );
 		return $out;
 	}
 
@@ -197,6 +300,8 @@ final class AITP_Cache_Purge {
 		AITP_Tasks::clear( 'purge' );
 		delete_option( self::OPTION );
 		wp_clear_scheduled_hook( self::CRON );
+		delete_option( self::WHOLE );
+		wp_clear_scheduled_hook( self::WHOLE );
 	}
 
 	/**
@@ -284,8 +389,9 @@ final class AITP_Cache_Purge {
 	/**
 	 * Page caches found on this site.
 	 *
-	 * @return array{per_url:string[],whole_only:string[]} per_url: cleared page by page by this
-	 *         plugin; whole_only: found, but they only clear by post or as a whole (clear by hand).
+	 * @return array{per_url:string[],whole:string[],whole_only:string[]} per_url: cleared page by
+	 *         page by this plugin; whole: cleared as a whole, once, when translating pauses;
+	 *         whole_only: found, but they cannot be cleared from here (clear by hand).
 	 */
 	public static function detected() {
 		$per = array();
@@ -308,18 +414,15 @@ final class AITP_Cache_Purge {
 				$per[] = $name;
 			}
 		}
-		$whole = array(
-			'Breeze'     => defined( 'BREEZE_VERSION' ),
-			'Cloudflare' => defined( 'CLOUDFLARE_PLUGIN_DIR' ),
-			'Kinsta'     => defined( 'KINSTA_CACHE_ZONE' ) || class_exists( 'Kinsta\Cache' ),
-			'WP Engine'  => class_exists( 'WpeCommon' ),
-		);
-		foreach ( $whole as $name => $on ) {
-			if ( $on ) {
+		$auto = array();
+		foreach ( self::whole_caches() as $name => $call ) {
+			if ( $call === null ) {
 				$all[] = $name;
+			} else {
+				$auto[] = $name;
 			}
 		}
-		return array( 'per_url' => $per, 'whole_only' => $all );
+		return array( 'per_url' => $per, 'whole' => $auto, 'whole_only' => $all );
 	}
 
 	/**

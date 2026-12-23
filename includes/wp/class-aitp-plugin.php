@@ -318,6 +318,7 @@ final class AITP_Plugin {
 		wp_clear_scheduled_hook( AITP_Autofix::CRON );
 		wp_clear_scheduled_hook( AITP_Pagemap::CRON );
 		wp_clear_scheduled_hook( AITP_Cache_Purge::CRON );
+		wp_clear_scheduled_hook( AITP_Cache_Purge::WHOLE );
 		wp_clear_scheduled_hook( AITP_Queue::SYNC_CRON );
 	}
 }

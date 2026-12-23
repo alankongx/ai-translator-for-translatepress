@@ -62,6 +62,7 @@ final class AITP_Admin {
 		add_action( 'admin_post_aitp_review', array( $this, 'handle_review' ) );
 		add_action( 'admin_post_aitp_export_review', array( $this, 'handle_export_review' ) );
 		add_action( 'trp_machine_translation_extra_settings_middle', array( $this, 'tp_status_card' ), 30, 1 );
+		AITP_Admin_Log::boot();
 		AITP_Admin_Queue::boot();
 		AITP_Admin_Audit::boot();
 		AITP_Admin_Pages::boot();
@@ -69,6 +70,17 @@ final class AITP_Admin {
 		AITP_Admin_Home::boot();
 		add_action( 'admin_init', array( __CLASS__, 'activation_redirect' ), 1 );
 		add_filter( 'plugin_action_links_' . plugin_basename( AITP_FILE ), array( $this, 'action_links' ) );
+	}
+
+	/**
+	 * Nonce and referer of a form. Like wp_nonce_field(), but without the id: a page with several
+	 * forms would repeat it.
+	 *
+	 * @param string $action Nonce action.
+	 */
+	public static function nonce_field( $action ) {
+		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( $action ) ) . '">';
+		wp_referer_field();
 	}
 
 	/** @return string */
@@ -258,7 +270,7 @@ final class AITP_Admin {
 			$b = AITP_Plugin::breaker()->state();
 			if ( AITP_Spend::cap() > 0 && in_array( $pagenow, array( 'plugins.php', 'index.php' ), true ) && AITP_Spend::reached() ) {
 				/* translators: %s: amount in US dollars */
-				echo '<div class="notice notice-warning"><p>' . esc_html( sprintf( __( 'AI Translator: this month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ) ) . ' <a href="' . esc_url( AITP_Admin_Home::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' ) . '">' . esc_html__( 'Raise the limit', 'ai-translator-for-translatepress' ) . '</a></p></div>';
+				echo '<div class="notice notice-warning"><p>' . esc_html( sprintf( __( 'AI Translator: this month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ) ) . ' <a href="' . esc_url( AITP_Admin_Home::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' ) . '">' . esc_html__( 'Raise the monthly limit', 'ai-translator-for-translatepress' ) . '</a></p></div>';
 			}
 			if ( $b['status'] === 'paused' ) {
 				echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'AI Translator has paused automatic translation.', 'ai-translator-for-translatepress' ) . '</strong> ' . esc_html( self::reason_text( $b['reason'] ) ) . ' <a href="' . esc_url( self::url( 'status' ) ) . '">' . esc_html__( 'Details', 'ai-translator-for-translatepress' ) . '</a></p></div>';
@@ -324,7 +336,7 @@ final class AITP_Admin {
 			echo '<p style="margin:0;">' . esc_html( sprintf( '%s · %s', $s['provider'] === 'openai' ? (string) wp_parse_url( AITP_Settings::effective_base_url(), PHP_URL_HOST ) : 'Google Gemini', $s['model'] ) ) . ' · ' . esc_html( self::breaker_label( $b['status'] ) ) . ' ';
 		}
 		echo '<a href="' . esc_url( AITP_Admin_Home::url() ) . '">' . esc_html__( 'Open AI Translator settings', 'ai-translator-for-translatepress' ) . '</a></p>';
-		echo '<p class="description" style="margin:6px 0 0;">' . esc_html__( 'The daily character limit above also applies to AI Translator (sent characters, retries included).', 'ai-translator-for-translatepress' ) . '</p>';
+		echo '<p class="description" style="margin:6px 0 0;">' . esc_html__( 'The daily character limit above also applies to AI Translator (sent characters, retries included).', 'ai-translator-for-translatepress' ) . ' ' . esc_html( self::bytes_note() ) . '</p>';
 		echo '</div>';
 		echo '<script>(function(){var c=document.querySelector(".aitp-tp-card"),o=document.querySelector(".aitp-tp-offer");if(!c)return;function show(on){c.style.display=on?"":"none";if(o){o.style.display=on?"none":"";}}var s=document.querySelector(\'select[name="trp_machine_translation_settings[translation-engine]"]\');if(s){s.addEventListener("change",function(){show(s.value===c.getAttribute("data-aitp-engine"));});show(s.value===c.getAttribute("data-aitp-engine"));}document.querySelectorAll(\'input[name="trp_machine_translation_settings[translation-engine]"]\').forEach(function(i){i.addEventListener("change",function(){if(i.checked){show(i.value===c.getAttribute("data-aitp-engine"));}});});})();</script>';
 	}
@@ -369,9 +381,9 @@ final class AITP_Admin {
 		}
 		echo '<div class="wrap aitp-wrap"><p class="aitp-back"><a href="' . esc_url( AITP_Admin_Home::url() ) . '">' . esc_html__( '← Back to the home page', 'ai-translator-for-translatepress' ) . '</a></p>';
 		echo '<h1>' . esc_html__( 'AI Translator: pro tools', 'ai-translator-for-translatepress' ) . '</h1>';
-		echo '<nav class="nav-tab-wrapper">';
+		echo '<nav class="nav-tab-wrapper" aria-label="' . esc_attr__( 'AI Translator: pro tools', 'ai-translator-for-translatepress' ) . '">';
 		foreach ( $tabs as $k => $label ) {
-			echo '<a class="nav-tab' . ( $k === $tab ? ' nav-tab-active' : '' ) . '" href="' . esc_url( self::url( $k ) ) . '">' . esc_html( $label ) . '</a>';
+			echo '<a class="nav-tab' . ( $k === $tab ? ' nav-tab-active' : '' ) . '"' . ( $k === $tab ? ' aria-current="page"' : '' ) . ' href="' . esc_url( self::url( $k ) ) . '">' . esc_html( $label ) . '</a>';
 		}
 		echo '</nav>';
 		if ( $tab === 'status' ) {
@@ -428,7 +440,11 @@ final class AITP_Admin {
 		echo '</select></td></tr>';
 
 		echo '<tr><th scope="row"><label for="aitp-base">' . esc_html__( 'API address', 'ai-translator-for-translatepress' ) . '</label></th><td><input type="url" class="regular-text code" id="aitp-base" name="' . esc_attr( $name ) . '[base_url]" value="' . esc_attr( $s['base_url'] ) . '" placeholder="' . esc_attr( $s['provider'] === 'gemini' ? 'https://generativelanguage.googleapis.com/v1beta' : AITP_Settings::effective_base_url() ) . '">';
-		echo '<p class="description">' . esc_html__( 'Leave empty to use the default address of the selected service. HTTPS only. For relays, enter the address that ends before /chat/completions (often ending in /v1).', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
+		echo '<p class="description">' . esc_html__( 'Leave empty to use the default address of the selected service. HTTPS only. For relays, enter the address that ends before /chat/completions (often ending in /v1).', 'ai-translator-for-translatepress' ) . '</p>';
+		if ( AITP_Settings::is_private_host( (string) wp_parse_url( AITP_Settings::effective_base_url(), PHP_URL_HOST ) ) ) {
+			echo '<p class="description aitp-warn-text">' . esc_html__( 'This address is inside your own network. That is right for a model on your own server; if a stranger told you to enter it, remove it.', 'ai-translator-for-translatepress' ) . '</p>';
+		}
+		echo '</td></tr>';
 
 		echo '<tr><th scope="row"><label for="aitp-key">' . esc_html__( 'API key', 'ai-translator-for-translatepress' ) . '</label></th><td>';
 		if ( $const ) {
@@ -438,20 +454,24 @@ final class AITP_Admin {
 			if ( $hint !== '' ) {
 				echo ' <label><input type="checkbox" name="' . esc_attr( $name ) . '[api_key_clear]" value="1"> ' . esc_html__( 'Remove saved key', 'ai-translator-for-translatepress' ) . '</label>';
 			}
-			echo '<p class="description">' . esc_html__( 'Stored encrypted and never shown again. It is only sent to the API address above, in a request header.', 'ai-translator-for-translatepress' ) . '</p>';
+			if ( AITP_Settings::can_encrypt() ) {
+				echo '<p class="description">' . esc_html__( 'Stored encrypted and never shown again. It is only sent to the API address above, in a request header.', 'ai-translator-for-translatepress' ) . '</p>';
+			} else {
+				echo '<p class="description aitp-warn-text">' . esc_html( self::plain_key_text() ) . '</p>';
+			}
 		}
 		echo '</td></tr>';
 
 		echo '<tr><th scope="row"><label for="aitp-model">' . esc_html__( 'Model', 'ai-translator-for-translatepress' ) . '</label></th><td><input type="text" class="regular-text code" id="aitp-model" name="' . esc_attr( $name ) . '[model]" value="' . esc_attr( $s['model'] ) . '">';
 		echo '<p class="description">' . esc_html__( 'Model name exactly as the provider writes it, e.g. gemini-3.8-flash, gpt-6.1-terra, deepseek-flash.', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
 
-		echo '<tr><th scope="row">' . esc_html__( 'Thinking', 'ai-translator-for-translatepress' ) . '</th><td><select name="' . esc_attr( $name ) . '[thinking]">';
+		echo '<tr><th scope="row"><label for="aitp-thinking">' . esc_html__( 'Thinking', 'ai-translator-for-translatepress' ) . '</label></th><td><select id="aitp-thinking" name="' . esc_attr( $name ) . '[thinking]">';
 		foreach ( array( 'off' => __( 'As little as possible (fastest, recommended)', 'ai-translator-for-translatepress' ), 'low' => __( 'Low', 'ai-translator-for-translatepress' ), 'auto' => __( 'Model default', 'ai-translator-for-translatepress' ) ) as $v => $l ) {
 			echo '<option value="' . esc_attr( $v ) . '"' . selected( $s['thinking'], $v, false ) . '>' . esc_html( $l ) . '</option>';
 		}
 		echo '</select></td></tr>';
 
-		echo '<tr><th scope="row">' . esc_html__( 'Structured output', 'ai-translator-for-translatepress' ) . '</th><td><select name="' . esc_attr( $name ) . '[structured]">';
+		echo '<tr><th scope="row"><label for="aitp-structured">' . esc_html__( 'Structured output', 'ai-translator-for-translatepress' ) . '</label></th><td><select id="aitp-structured" name="' . esc_attr( $name ) . '[structured]">';
 		foreach ( array( 'auto' => __( 'Automatic (schema → JSON → plain, chosen by what the API accepts)', 'ai-translator-for-translatepress' ), 'json' => __( 'JSON mode only', 'ai-translator-for-translatepress' ), 'off' => __( 'Off (prompt only)', 'ai-translator-for-translatepress' ) ) as $v => $l ) {
 			echo '<option value="' . esc_attr( $v ) . '"' . selected( $s['structured'], $v, false ) . '>' . esc_html( $l ) . '</option>';
 		}
@@ -505,8 +525,8 @@ final class AITP_Admin {
 		echo '<h2>' . esc_html__( 'Connection test', 'ai-translator-for-translatepress' ) . '</h2>';
 		echo '<p>' . esc_html__( 'Translates two short test sentences with the saved settings and shows exactly what came back. Nothing is saved to TranslatePress.', 'ai-translator-for-translatepress' ) . '</p>';
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_test">';
-		wp_nonce_field( 'aitp_test' );
-		submit_button( __( 'Run connection test', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false );
+		AITP_Admin::nonce_field( 'aitp_test' );
+		submit_button( __( 'Run connection test', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false, array( 'id' => 'aitp-run-test' ) );
 		echo '</form>';
 	}
 
@@ -544,7 +564,7 @@ final class AITP_Admin {
 			echo '<h2>' . esc_html__( 'Cost by language (this month, UTC)', 'ai-translator-for-translatepress' ) . '</h2>';
 			echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th>' . $head; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 			foreach ( $langs as $l => $u ) {
-				echo '<tr><td>' . esc_html( $l ) . '</td>' . $cells( $u, $usd( $u['usd'], $u['full'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in $cells.
+				echo '<tr><td>' . esc_html( self::language_label( $l ) ) . '</td>' . $cells( $u, $usd( $u['usd'], $u['full'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in $cells.
 			}
 			echo '</tbody></table>';
 		}
@@ -571,7 +591,11 @@ final class AITP_Admin {
 			echo '<p><code>' . esc_html( $r['message'] ) . '</code></p>';
 		}
 		if ( ! empty( $r['caps'] ) ) {
-			echo '<p class="description">' . esc_html__( 'Detected features:', 'ai-translator-for-translatepress' ) . ' ' . esc_html( $r['caps'] ) . '</p>';
+			echo '<p class="description">' . esc_html__( 'What was found out about this model:', 'ai-translator-for-translatepress' ) . '</p><ul class="aitp-caps">';
+			foreach ( self::caps_text( (array) $r['caps'] ) as $line ) {
+				echo '<li>' . esc_html( $line ) . '</li>';
+			}
+			echo '</ul>';
 		}
 		echo '</div>';
 	}
@@ -613,7 +637,7 @@ final class AITP_Admin {
 	private function render_status() {
 		global $wpdb;
 		$b       = AITP_Plugin::breaker()->state();
-		$counter = (int) get_option( 'trp_machine_translation_counter', 0 );
+		$counter = AITP_TP_Quota::used_today();
 		$limit   = AITP_TP_Quota::limit();
 
 		echo '<h2>' . esc_html__( 'Overview', 'ai-translator-for-translatepress' ) . '</h2><table class="widefat striped aitp-kv"><tbody>';
@@ -633,8 +657,8 @@ final class AITP_Admin {
 		if ( $held ) {
 			$parts = array();
 			foreach ( $held as $loc => $until ) {
-				/* translators: 1: language code, 2: time */
-				$parts[] = sprintf( __( '%1$s until %2$s', 'ai-translator-for-translatepress' ), $loc, wp_date( 'H:i', (int) $until ) );
+				/* translators: 1: language, 2: time */
+				$parts[] = sprintf( __( '%1$s until %2$s', 'ai-translator-for-translatepress' ), self::language_label( $loc ), wp_date( 'H:i', (int) $until ) );
 			}
 			$this->kv( __( 'Languages waiting (answers kept failing the checks)', 'ai-translator-for-translatepress' ), implode( ' · ', $parts ) );
 		}
@@ -642,13 +666,13 @@ final class AITP_Admin {
 			$this->kv( __( 'Last error', 'ai-translator-for-translatepress' ), (string) $b['message'] );
 		}
 		/* translators: 1: used characters, 2: limit */
-		$this->kv( __( 'Characters sent today (TranslatePress limit)', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s of %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( $counter ), number_format_i18n( $limit ) ) );
+		$this->kv( __( 'Characters sent today (TranslatePress limit)', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s of %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( $counter ), number_format_i18n( $limit ) ) . ' — ' . self::bytes_note() );
 		echo '</tbody></table>';
 
 		if ( $b['status'] !== 'closed' || $held ) {
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:10px;"><input type="hidden" name="action" value="aitp_reset_breaker">';
-			wp_nonce_field( 'aitp_reset_breaker' );
-			submit_button( __( 'Resume now', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false );
+			AITP_Admin::nonce_field( 'aitp_reset_breaker' );
+			submit_button( __( 'Resume now', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false, array( 'id' => 'aitp-resume' ) );
 			echo '</form>';
 		}
 
@@ -702,61 +726,22 @@ final class AITP_Admin {
 		} else {
 			echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Reason', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Strings', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Waiting', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 			foreach ( $counts as $c ) {
-				echo '<tr><td>' . esc_html( $c['target_locale'] ) . '</td><td>' . esc_html( self::code_label( $c['reason'] ) ) . '</td><td>' . (int) $c['n'] . '</td><td>' . (int) $c['held'] . '</td></tr>';
+				echo '<tr><td>' . esc_html( self::language_label( $c['target_locale'] ) ) . '</td><td>' . esc_html( self::code_label( $c['reason'] ) ) . '</td><td>' . (int) $c['n'] . '</td><td>' . (int) $c['held'] . '</td></tr>';
 			}
 			echo '</tbody></table>';
 			$samples = $wpdb->get_results( "SELECT target_locale, reason, excerpt, attempts FROM $ft ORDER BY updated_at DESC LIMIT 20", ARRAY_A );
 			echo '<details style="margin-top:8px;"><summary>' . esc_html__( 'Latest examples', 'ai-translator-for-translatepress' ) . '</summary><table class="widefat striped"><tbody>';
 			foreach ( $samples as $x ) {
-				echo '<tr><td>' . esc_html( $x['target_locale'] ) . '</td><td>' . esc_html( self::code_label( $x['reason'] ) ) . ' ×' . (int) $x['attempts'] . '</td><td>' . esc_html( $x['excerpt'] ) . '</td></tr>';
+				echo '<tr><td>' . esc_html( self::language_label( $x['target_locale'] ) ) . '</td><td>' . esc_html( self::code_label( $x['reason'] ) ) . ' ×' . (int) $x['attempts'] . '</td><td>' . esc_html( $x['excerpt'] ) . '</td></tr>';
 			}
 			echo '</tbody></table></details>';
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:10px;"><input type="hidden" name="action" value="aitp_clear_failures">';
-			wp_nonce_field( 'aitp_clear_failures' );
-			submit_button( __( 'Retry all now', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false );
+			AITP_Admin::nonce_field( 'aitp_clear_failures' );
+			submit_button( __( 'Retry all now', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false, array( 'id' => 'aitp-retry-all' ) );
 			echo '</form>';
 		}
 
-		// Recent log.
-		$log = $wpdb->get_results( 'SELECT created_at, level, event, target_locale, data FROM ' . AITP_Schema::table( 'log' ) . ' ORDER BY id DESC LIMIT 60', ARRAY_A );
-		echo '<h2>' . esc_html__( 'Recent log', 'ai-translator-for-translatepress' ) . '</h2>';
-		if ( ! $log ) {
-			echo '<p>' . esc_html__( 'Nothing logged yet.', 'ai-translator-for-translatepress' ) . '</p>';
-			return;
-		}
-		echo '<table class="widefat striped aitp-log"><thead><tr><th>' . esc_html__( 'Time (UTC)', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Event', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Details', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
-		foreach ( $log as $l ) {
-			echo '<tr class="aitp-level-' . esc_attr( $l['level'] ) . '"><td>' . esc_html( $l['created_at'] ) . '</td><td>' . esc_html( $l['event'] . ' / ' . $l['level'] ) . '</td><td>' . esc_html( $l['target_locale'] ) . '</td><td><code>' . esc_html( self::log_summary( $l['event'], (string) $l['data'] ) ) . '</code></td></tr>';
-		}
-		echo '</tbody></table>';
-	}
-
-	/**
-	 * @param string $event Event.
-	 * @param string $json  Data.
-	 * @return string
-	 */
-	private static function log_summary( $event, $json ) {
-		$d = json_decode( $json, true );
-		if ( ! is_array( $d ) ) {
-			return '';
-		}
-		unset( $d['target'] );
-		$parts = array();
-		foreach ( $d as $k => $v ) {
-			if ( is_array( $v ) ) {
-				if ( ! $v ) {
-					continue;
-				}
-				$v = wp_json_encode( $v );
-			}
-			if ( $v === '' || $v === null ) {
-				continue;
-			}
-			$parts[] = $k . '=' . $v;
-		}
-		$s = implode( ' ', $parts );
-		return strlen( $s ) > 400 ? substr( $s, 0, 400 ) . '…' : $s;
+		AITP_Admin_Log::render();
 	}
 
 	/**
@@ -793,6 +778,68 @@ final class AITP_Admin {
 		}
 		/* translators: %s: minutes */
 		return ' — ' . sprintf( __( 'WP-Cron is %s minutes late, so background tasks are not running now. Keep this page open, open the site, or have a server cron job call wp-cron.php.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) floor( ( time() - (int) $next ) / 60 ) ) );
+	}
+
+	/** @return string How "characters" are counted here and in TranslatePress. */
+	public static function bytes_note() {
+		return __( 'counted like TranslatePress does: an English letter is 1, a Chinese or Japanese character about 3', 'ai-translator-for-translatepress' );
+	}
+
+	/** @return string Shown where the key is entered when the server cannot encrypt it. */
+	public static function plain_key_text() {
+		return __( 'This server cannot encrypt, so the key would be stored in the database as plain text. Safer: leave this empty and add define( \'AITP_API_KEY\', \'your key\' ); to wp-config.php.', 'ai-translator-for-translatepress' );
+	}
+
+	/**
+	 * What the connection test found out about a model, in words.
+	 *
+	 * @param array $caps Abilities (AITP_Translator::caps()).
+	 * @return string[]
+	 */
+	private static function caps_text( array $caps ) {
+		$on = function ( $k ) use ( $caps ) {
+			return ! empty( $caps[ $k ] );
+		};
+		if ( $on( 'schema' ) ) {
+			$a = __( 'Answers: the service itself keeps to the asked format.', 'ai-translator-for-translatepress' );
+		} elseif ( $on( 'json' ) ) {
+			$a = __( 'Answers: the service keeps to a general format, and the plugin checks the rest.', 'ai-translator-for-translatepress' );
+		} else {
+			$a = __( 'Answers: the service offers no fixed format; the plugin asks for it in words and checks every answer.', 'ai-translator-for-translatepress' );
+		}
+		return array(
+			$a,
+			$on( 'thinking' ) ? __( 'Thinking: can be turned down, as chosen above (less cost, faster).', 'ai-translator-for-translatepress' ) : __( 'Thinking: cannot be changed; the model decides by itself.', 'ai-translator-for-translatepress' ),
+			$on( 'temperature' ) ? __( 'Temperature: the value above is used.', 'ai-translator-for-translatepress' ) : __( 'Temperature: the service\'s default is used.', 'ai-translator-for-translatepress' ),
+		);
+	}
+
+	/**
+	 * Languages for lists: name and code, "French (fr_FR)".
+	 *
+	 * @param string[] $codes TranslatePress language codes.
+	 * @return array<string,string> Code => label.
+	 */
+	public static function language_labels( array $codes ) {
+		$codes = array_values( $codes );
+		$out   = array();
+		foreach ( AITP_Admin_Home::language_names( $codes ) as $i => $name ) {
+			$out[ $codes[ $i ] ] = $name . ' (' . $codes[ $i ] . ')';
+		}
+		return $out;
+	}
+
+	/**
+	 * @param string $code One language code; one the site no longer has comes back as it is.
+	 * @return string
+	 */
+	public static function language_label( $code ) {
+		static $all = null;
+		if ( $all === null ) {
+			$all = self::language_labels( AITP_Queue::tp_languages() );
+		}
+		$code = (string) $code;
+		return isset( $all[ $code ] ) ? $all[ $code ] : $code;
 	}
 
 	/**
@@ -913,11 +960,23 @@ final class AITP_Admin {
 			return;
 		}
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_review"><input type="hidden" name="status" value="' . esc_attr( $status ) . '">';
-		wp_nonce_field( 'aitp_review' );
-		echo '<table class="widefat striped aitp-review"><thead><tr><td class="check-column"><input type="checkbox" onclick="document.querySelectorAll(\'.aitp-review input[name=\\\'ids[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"></td><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Original', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Translation', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Flags', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Saved', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
+		AITP_Admin::nonce_field( 'aitp_review' );
+		$pages = array();
+		foreach ( $rows as $r ) {
+			$pages[ $r['target_locale'] ][ (int) $r['id'] ] = $r['original'];
+		}
+		$url_of = array();
+		foreach ( $pages as $l => $texts ) {
+			$url_of += AITP_Audit::page_of_texts( $l, $texts );
+		}
+		echo '<table class="widefat striped aitp-review"><thead><tr><td class="check-column"><input type="checkbox" aria-label="' . esc_attr__( 'Select all', 'ai-translator-for-translatepress' ) . '" onclick="document.querySelectorAll(\'.aitp-review input[name=\\\'ids[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"></td><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Original', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Translation', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Flags', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Saved', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Correct it', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 		foreach ( $rows as $r ) {
 			$flags = array_map( array( __CLASS__, 'code_label' ), array_filter( explode( ',', $r['flags'] ) ) );
-			echo '<tr><th class="check-column"><input type="checkbox" name="ids[]" value="' . (int) $r['id'] . '"></th><td>' . esc_html( $r['target_locale'] ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['original'], 400 ) ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['translation'], 400 ) ) . '</td><td>' . esc_html( implode( ', ', $flags ) ) . '</td><td>' . ( $r['saved'] ? esc_html__( 'Yes', 'ai-translator-for-translatepress' ) : esc_html__( 'No', 'ai-translator-for-translatepress' ) ) . '</td></tr>';
+			$url  = isset( $url_of[ (int) $r['id'] ] ) ? $url_of[ (int) $r['id'] ] : '';
+			$link = $url !== ''
+				? '<a href="' . esc_url( add_query_arg( 'trp-edit-translation', 'true', $url ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Open in the editor', 'ai-translator-for-translatepress' ) . '</a><br><a href="' . esc_url( $url ) . '" target="_blank" rel="noopener">' . esc_html__( 'See the page', 'ai-translator-for-translatepress' ) . '</a>'
+				: '<a href="' . esc_url( add_query_arg( 'trp-string-translation', 'true', home_url( '/' ) ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Search the text in TranslatePress', 'ai-translator-for-translatepress' ) . '</a>';
+			echo '<tr><th class="check-column"><input type="checkbox" name="ids[]" aria-label="' . esc_attr( AITP_Translator::excerpt( $r['original'], 60 ) ) . '" value="' . (int) $r['id'] . '"></th><td>' . esc_html( self::language_label( $r['target_locale'] ) ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['original'], 400 ) ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['translation'], 400 ) ) . '</td><td>' . esc_html( implode( ', ', $flags ) ) . '</td><td>' . ( $r['saved'] ? esc_html__( 'Yes', 'ai-translator-for-translatepress' ) : esc_html__( 'No', 'ai-translator-for-translatepress' ) ) . '</td><td>' . $link . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $link is built from escaped parts.
 		}
 		echo '</tbody></table><p>';
 		if ( $status !== 'done' ) {
@@ -966,7 +1025,7 @@ final class AITP_Admin {
 			'translations' => array(),
 			'failed'       => array(),
 			'message'      => '',
-			'caps'         => '',
+			'caps'         => array(),
 		);
 		if ( ! $provider ) {
 			$result['message'] = __( 'Enter the API key and model first.', 'ai-translator-for-translatepress' );
@@ -1021,13 +1080,7 @@ final class AITP_Admin {
 					break;
 				}
 			}
-			$caps = array();
-			foreach ( $t->caps() as $k => $v ) {
-				if ( $v === true ) {
-					$caps[] = $k;
-				}
-			}
-			$result['caps'] = implode( ', ', $caps );
+			$result['caps'] = $t->caps();
 			if ( $result['ok'] ) {
 				AITP_Plugin::breaker()->reset();
 			}
@@ -1071,6 +1124,16 @@ final class AITP_Admin {
 		exit;
 	}
 
+	/**
+	 * One line of a CSV file, with spreadsheet formulas made harmless.
+	 *
+	 * @param resource $out    Open file.
+	 * @param array    $fields Values.
+	 */
+	public static function csv_row( $out, array $fields ) {
+		fputcsv( $out, array_map( array( 'AITP_Home_Logic', 'csv_cell' ), $fields ), ',', '"', '' );
+	}
+
 	/** CSV export of the review list. */
 	public function handle_export_review() {
 		global $wpdb;
@@ -1082,15 +1145,9 @@ final class AITP_Admin {
 		header( 'Content-Disposition: attachment; filename=aitp-review-' . $status . '-' . gmdate( 'Ymd' ) . '.csv' );
 		$out = fopen( 'php://output', 'w' );
 		fwrite( $out, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite
-		fputcsv( $out, array( 'id', 'source_locale', 'target_locale', 'original', 'translation', 'flags', 'saved', 'status', 'created_at' ) );
+		self::csv_row( $out, array( 'id', 'source_locale', 'target_locale', 'original', 'translation', 'flags', 'saved', 'status', 'created_at' ) );
 		foreach ( $rows as $r ) {
-			foreach ( $r as $k => $v ) {
-				// Neutralise spreadsheet formulas.
-				if ( is_string( $v ) && $v !== '' && strpos( '=+-@', $v[0] ) !== false ) {
-					$r[ $k ] = "'" . $v;
-				}
-			}
-			fputcsv( $out, $r );
+			self::csv_row( $out, $r );
 		}
 		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		exit;

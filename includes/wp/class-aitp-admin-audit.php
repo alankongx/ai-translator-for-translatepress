@@ -216,7 +216,7 @@ final class AITP_Admin_Audit {
 			ksort( $counts['tiers'] );
 			echo '<div class="aitp-scroll"><table class="widefat striped" style="max-width:820px;"><thead><tr><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html( self::tier_label( AITP_Audit_Logic::TIER_A ) ) . '</th><th>' . esc_html( self::tier_label( AITP_Audit_Logic::TIER_B ) ) . '</th></tr></thead><tbody>';
 			foreach ( $counts['tiers'] as $lang => $by ) {
-				echo '<tr><td>' . esc_html( $lang ) . '</td>';
+				echo '<tr><td>' . esc_html( AITP_Admin::language_label( $lang ) ) . '</td>';
 				foreach ( array( AITP_Audit_Logic::TIER_A, AITP_Audit_Logic::TIER_B ) as $k ) {
 					echo '<td>' . $cell( $lang, $k, isset( $by[ $k ] ) ? (int) $by[ $k ] : 0 ) . '</td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in $cell.
 				}
@@ -230,7 +230,7 @@ final class AITP_Admin_Audit {
 				$parts = array();
 				foreach ( $counts['tiers'] as $lang => $by ) {
 					if ( ! empty( $by[ AITP_Audit_Logic::TIER_REF ] ) ) {
-						$parts[] = esc_html( $lang ) . ': ' . $cell( $lang, AITP_Audit_Logic::TIER_REF, (int) $by[ AITP_Audit_Logic::TIER_REF ] );
+						$parts[] = esc_html( AITP_Admin::language_label( $lang ) ) . ': ' . $cell( $lang, AITP_Audit_Logic::TIER_REF, (int) $by[ AITP_Audit_Logic::TIER_REF ] );
 					}
 				}
 				echo implode( ' · ', $parts ) . '</p><p class="description">' . esc_html__( 'Rows near a run of wrong rows that look fine on their own. Look at them only when a page still shows misplaced text.', 'ai-translator-for-translatepress' ) . '</p></details>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
@@ -298,20 +298,20 @@ final class AITP_Admin_Audit {
 		echo '<p class="description" style="max-width:860px;">' . esc_html__( 'Off by default. Works through "certainly wrong" findings of page text one batch at a time: backs up and resets one batch, visits only the pages that show those strings until they are translated again, checks the new translations, and starts the next batch only when the batch came out clean. It stops by itself when more than 5% of a batch is still wrong or untranslated, when English is stored as a translation, on provider errors or failed page loads, when TranslatePress no longer uses this engine, or when a batch is rolled back. "A person should look" and "for reference" findings, the accepted list, manual translations, structured data and interface text are never touched. Every batch can be rolled back under "Repairs". Try a few batches by hand first.', 'ai-translator-for-translatepress' ) . '</p>';
 
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="autofix_settings">';
-		wp_nonce_field( 'aitp_audit' );
+		AITP_Admin::nonce_field( 'aitp_audit' );
 		echo '<table class="form-table" role="presentation"><tbody>';
 		echo '<tr><th>' . esc_html__( 'Switch', 'ai-translator-for-translatepress' ) . '</th><td><label><input type="checkbox" name="x[enabled]" value="1"' . checked( $set['enabled'], true, false ) . '> ' . esc_html__( 'Allow the batch auto repair', 'ai-translator-for-translatepress' ) . '</label></td></tr>';
 		echo '<tr><th>' . esc_html__( 'Languages', 'ai-translator-for-translatepress' ) . '</th><td>';
 		foreach ( $langs as $l ) {
-			echo '<label style="margin-right:12px;"><input type="checkbox" name="x[languages][]" value="' . esc_attr( $l ) . '"' . checked( in_array( $l, $set['languages'], true ), true, false ) . '> ' . esc_html( $l ) . '</label>';
+			echo '<label style="margin-right:12px;"><input type="checkbox" name="x[languages][]" value="' . esc_attr( $l ) . '"' . checked( in_array( $l, $set['languages'], true ), true, false ) . '> ' . esc_html( AITP_Admin::language_label( $l ) ) . '</label>';
 		}
 		echo '<br><span class="description">' . esc_html__( 'None ticked = all languages, one language after another.', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
 		/* translators: 1: smallest, 2: largest batch */
-		echo '<tr><th>' . esc_html__( 'Rows per batch', 'ai-translator-for-translatepress' ) . '</th><td><input type="number" name="x[batch]" min="' . (int) AITP_Autofix_Logic::MIN_BATCH . '" max="' . (int) AITP_Autofix_Logic::MAX_BATCH . '" value="' . (int) $set['batch'] . '" class="small-text"> <span class="description">' . esc_html( sprintf( __( '%1$s–%2$s; smaller batches stop sooner when something goes wrong.', 'ai-translator-for-translatepress' ), number_format_i18n( AITP_Autofix_Logic::MIN_BATCH ), number_format_i18n( AITP_Autofix_Logic::MAX_BATCH ) ) ) . '</span></td></tr>';
-		echo '<tr><th>' . esc_html__( 'Batches per start', 'ai-translator-for-translatepress' ) . '</th><td><input type="number" name="x[max_batches]" min="0" max="1000" value="' . (int) $set['max_batches'] . '" class="small-text"> <span class="description">' . esc_html__( 'Stops by itself after this many batches; 0 = no limit. Use 1 while trying it out.', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
-		echo '<tr><th>' . esc_html__( 'Characters per day', 'ai-translator-for-translatepress' ) . '</th><td><input type="number" name="x[cap]" min="1" value="' . (int) $set['cap'] . '" class="regular-text" style="width:140px;"> <span class="description">' . esc_html__( 'Own cap of the auto repair (default: half the TranslatePress daily limit). The TranslatePress limit and the share kept for visitors apply as well.', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
+		echo '<tr><th>' . esc_html__( 'Rows per batch', 'ai-translator-for-translatepress' ) . '</th><td><input type="number" name="x[batch]" aria-label="' . esc_attr__( 'Rows per batch', 'ai-translator-for-translatepress' ) . '" min="' . (int) AITP_Autofix_Logic::MIN_BATCH . '" max="' . (int) AITP_Autofix_Logic::MAX_BATCH . '" value="' . (int) $set['batch'] . '" class="small-text"> <span class="description">' . esc_html( sprintf( __( '%1$s–%2$s; smaller batches stop sooner when something goes wrong.', 'ai-translator-for-translatepress' ), number_format_i18n( AITP_Autofix_Logic::MIN_BATCH ), number_format_i18n( AITP_Autofix_Logic::MAX_BATCH ) ) ) . '</span></td></tr>';
+		echo '<tr><th>' . esc_html__( 'Batches per start', 'ai-translator-for-translatepress' ) . '</th><td><input type="number" name="x[max_batches]" aria-label="' . esc_attr__( 'Batches per start', 'ai-translator-for-translatepress' ) . '" min="0" max="1000" value="' . (int) $set['max_batches'] . '" class="small-text"> <span class="description">' . esc_html__( 'Stops by itself after this many batches; 0 = no limit. Use 1 while trying it out.', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
+		echo '<tr><th>' . esc_html__( 'Characters per day', 'ai-translator-for-translatepress' ) . '</th><td><input type="number" name="x[cap]" aria-label="' . esc_attr__( 'Characters per day', 'ai-translator-for-translatepress' ) . '" min="1" value="' . (int) $set['cap'] . '" class="regular-text" style="width:140px;"> <span class="description">' . esc_html__( 'Own cap of the auto repair (default: half the TranslatePress daily limit). The TranslatePress limit and the share kept for visitors apply as well.', 'ai-translator-for-translatepress' ) . '</span></td></tr>';
 		echo '</tbody></table>';
-		submit_button( __( 'Save', 'ai-translator-for-translatepress' ), 'secondary' );
+		submit_button( __( 'Save', 'ai-translator-for-translatepress' ), 'secondary', 'submit', true, array( 'id' => 'aitp-save-autofix' ) );
 		echo '</form>';
 
 		if ( ! $set['enabled'] && $s['status'] === 'idle' ) {
@@ -347,12 +347,12 @@ final class AITP_Admin_Audit {
 		}
 		if ( ! empty( $s['mapping'] ) ) {
 			/* translators: 1: language, 2: page, 3: pages */
-			self::kv( __( 'Finding pages first', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s: reading sample page %2$s of %3$s (read only: nothing is translated or changed)', 'ai-translator-for-translatepress' ), $s['mapping']['lang'], number_format_i18n( min( (int) $s['mapping']['i'] + 1, count( $s['mapping']['items'] ) ) ), number_format_i18n( count( $s['mapping']['items'] ) ) ) );
+			self::kv( __( 'Finding pages first', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s: reading sample page %2$s of %3$s (read only: nothing is translated or changed)', 'ai-translator-for-translatepress' ), AITP_Admin::language_label( $s['mapping']['lang'] ), number_format_i18n( min( (int) $s['mapping']['i'] + 1, count( $s['mapping']['items'] ) ) ), number_format_i18n( count( $s['mapping']['items'] ) ) ) );
 		}
 		if ( $s['batch'] ) {
 			$b = $s['batch'];
 			/* translators: 1: language, 2: rows, 3: pages visited, 4: pages, 5: round, 6: max rounds */
-			self::kv( __( 'Current batch', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s, %2$s rows — page %3$s of %4$s, round %5$s of %6$s', 'ai-translator-for-translatepress' ), $b['lang'], number_format_i18n( (int) $b['reset'] ), number_format_i18n( min( (int) $b['ui'], count( $b['urls'] ) ) ), number_format_i18n( count( $b['urls'] ) ), number_format_i18n( (int) $b['pass'] ), number_format_i18n( AITP_Autofix_Logic::MAX_PASSES ) ) );
+			self::kv( __( 'Current batch', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s, %2$s rows — page %3$s of %4$s, round %5$s of %6$s', 'ai-translator-for-translatepress' ), AITP_Admin::language_label( $b['lang'] ), number_format_i18n( (int) $b['reset'] ), number_format_i18n( min( (int) $b['ui'], count( $b['urls'] ) ) ), number_format_i18n( count( $b['urls'] ) ), number_format_i18n( (int) $b['pass'] ), number_format_i18n( AITP_Autofix_Logic::MAX_PASSES ) ) );
 		}
 		/* translators: 1: used, 2: cap */
 		self::kv( __( 'Characters today', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s of %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['day_chars'] ), number_format_i18n( (int) $set['cap'] ) ) );
@@ -378,7 +378,7 @@ final class AITP_Admin_Audit {
 			$q     = ( $s['batch'] ? __( 'Resume the auto repair with the current batch?', 'ai-translator-for-translatepress' ) : __( 'Start the batch auto repair? Each batch is backed up first and can be rolled back.', 'ai-translator-for-translatepress' ) ) . "\n\n" . $scope;
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;" onsubmit="return confirm(this.dataset.q)" data-q="' . esc_attr( $q ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="autofix_start">';
 			self::once_field();
-			wp_nonce_field( 'aitp_audit' );
+			AITP_Admin::nonce_field( 'aitp_audit' );
 			echo '<button class="button button-primary">' . esc_html( $s['batch'] ? __( 'Resume auto repair', 'ai-translator-for-translatepress' ) : __( 'Start auto repair', 'ai-translator-for-translatepress' ) ) . '</button></form>';
 		}
 		echo '</p>';
@@ -387,7 +387,7 @@ final class AITP_Admin_Audit {
 			echo '<table class="widefat striped" style="max-width:1100px;"><thead><tr><th>' . esc_html__( 'Time', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Reset', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Pass the checks', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Still wrong', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Still untranslated', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Changed by a person', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Pages', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Characters', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Result', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 			foreach ( array_slice( $s['history'], 0, 20 ) as $h ) {
 				$res = $h['result'] === 'ok' ? __( 'OK', 'ai-translator-for-translatepress' ) : self::autofix_reason( $h['result'] );
-				echo '<tr><td>' . esc_html( wp_date( 'Y-m-d H:i', (int) $h['time'] ) ) . '</td><td>' . esc_html( $h['lang'] ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['reset'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['ok'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['wrong'] ) . ( $h['english'] ? ' (' . __( 'English', 'ai-translator-for-translatepress' ) . ': ' . number_format_i18n( (int) $h['english'] ) . ')' : '' ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['untranslated'] ) . ( isset( $h['refused'] ) && $h['untranslated'] ? ' (' . sprintf( /* translators: 1: refused, 2: not reached */ __( 'refused %1$s, not reached %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $h['refused'] ), number_format_i18n( (int) $h['left'] ) ) . ')' : '' ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['manual'] + (int) $h['gone'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['pages'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['chars'] ) ) . '</td><td>' . ( $h['result'] === 'ok' ? '' : '<strong>' ) . esc_html( $res ) . ( $h['result'] === 'ok' ? '' : '</strong>' ) . '</td></tr>';
+				echo '<tr><td>' . esc_html( wp_date( 'Y-m-d H:i', (int) $h['time'] ) ) . '</td><td>' . esc_html( AITP_Admin::language_label( $h['lang'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['reset'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['ok'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['wrong'] ) . ( $h['english'] ? ' (' . __( 'English', 'ai-translator-for-translatepress' ) . ': ' . number_format_i18n( (int) $h['english'] ) . ')' : '' ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['untranslated'] ) . ( isset( $h['refused'] ) && $h['untranslated'] ? ' (' . sprintf( /* translators: 1: refused, 2: not reached */ __( 'refused %1$s, not reached %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $h['refused'] ), number_format_i18n( (int) $h['left'] ) ) . ')' : '' ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['manual'] + (int) $h['gone'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['pages'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $h['chars'] ) ) . '</td><td>' . ( $h['result'] === 'ok' ? '' : '<strong>' ) . esc_html( $res ) . ( $h['result'] === 'ok' ? '' : '</strong>' ) . '</td></tr>';
 			}
 			echo '</tbody></table>';
 			echo '<p class="description">' . esc_html__( 'Rows still wrong after a batch are listed under Findings with the note "still wrong after the auto repair" and are not picked again. To undo a batch, use "Roll back" under Repairs (batches of the auto repair are marked there).', 'ai-translator-for-translatepress' ) . '</p>';
@@ -406,14 +406,23 @@ final class AITP_Admin_Audit {
 		$opts = array(
 			'state'    => array( 'open' => self::state_label( 'open' ), 'fixed' => self::state_label( 'fixed' ), 'dismissed' => self::state_label( 'dismissed' ), 'changed' => self::state_label( 'changed' ), 'accepted' => self::state_label( 'accepted' ), 'all' => self::state_label( 'all' ) ),
 			'tier'     => array( AITP_Audit_Logic::TIER_A => self::tier_label( AITP_Audit_Logic::TIER_A ), AITP_Audit_Logic::TIER_B => self::tier_label( AITP_Audit_Logic::TIER_B ), AITP_Audit_Logic::TIER_REF => self::tier_label( AITP_Audit_Logic::TIER_REF ), 'all' => self::tier_label( 'all' ) ),
-			'lang'     => array( '' => __( 'All languages', 'ai-translator-for-translatepress' ) ) + array_combine( AITP_Queue::tp_languages(), AITP_Queue::tp_languages() ),
+			'lang'     => array( '' => __( 'All languages', 'ai-translator-for-translatepress' ) ) + AITP_Admin::language_labels( AITP_Queue::tp_languages() ),
 			'severity' => array( '' => __( 'All problems', 'ai-translator-for-translatepress' ), 'error' => self::severity_label( 'error' ), 'suspect' => self::severity_label( 'suspect' ), 'review' => self::severity_label( 'review' ) ),
 			'kind'     => array( '' => __( 'Page text and interface text', 'ai-translator-for-translatepress' ), 'dictionary' => __( 'Page text', 'ai-translator-for-translatepress' ), 'gettext' => __( 'Interface text (gettext)', 'ai-translator-for-translatepress' ) ),
 			'ai'       => array( '' => __( 'Any AI result', 'ai-translator-for-translatepress' ), 'mismatch' => self::ai_label( 'mismatch' ), 'match' => self::ai_label( 'match' ), 'unsure' => self::ai_label( 'unsure' ) ),
 			'source'   => array( '' => __( 'Found by check or import', 'ai-translator-for-translatepress' ), 'scan' => __( 'Found by check', 'ai-translator-for-translatepress' ), 'import' => __( 'Imported', 'ai-translator-for-translatepress' ) ),
 		);
+		$named = array(
+			'state'    => __( 'State', 'ai-translator-for-translatepress' ),
+			'tier'     => __( 'How sure', 'ai-translator-for-translatepress' ),
+			'lang'     => __( 'Language', 'ai-translator-for-translatepress' ),
+			'severity' => __( 'Problem', 'ai-translator-for-translatepress' ),
+			'kind'     => __( 'Kind of text', 'ai-translator-for-translatepress' ),
+			'ai'       => __( 'AI check', 'ai-translator-for-translatepress' ),
+			'source'   => __( 'Found by', 'ai-translator-for-translatepress' ),
+		);
 		foreach ( $opts as $k => $choices ) {
-			echo '<select name="f_' . esc_attr( $k ) . '">';
+			echo '<select name="f_' . esc_attr( $k ) . '" aria-label="' . esc_attr( $named[ $k ] ) . '">';
 			foreach ( $choices as $v => $l ) {
 				$cur = $f[ $k ];
 				if ( $cur === '' && $k === 'state' ) {
@@ -425,7 +434,7 @@ final class AITP_Admin_Audit {
 			}
 			echo '</select> ';
 		}
-		echo '<input type="text" name="f_code" value="' . esc_attr( $f['code'] ) . '" placeholder="' . esc_attr__( 'problem code', 'ai-translator-for-translatepress' ) . '" style="width:150px;"> ';
+		echo '<input type="text" name="f_code" value="' . esc_attr( $f['code'] ) . '" placeholder="' . esc_attr__( 'problem code', 'ai-translator-for-translatepress' ) . '" aria-label="' . esc_attr__( 'problem code', 'ai-translator-for-translatepress' ) . '" style="width:150px;"> ';
 		echo '<button class="button">' . esc_html__( 'Filter', 'ai-translator-for-translatepress' ) . '</button></form>';
 
 		/* translators: %s: number of findings */
@@ -439,8 +448,8 @@ final class AITP_Admin_Audit {
 		foreach ( self::filter_args( $f ) as $k => $v ) {
 			echo '<input type="hidden" name="' . esc_attr( $k ) . '" value="' . esc_attr( $v ) . '">';
 		}
-		wp_nonce_field( 'aitp_audit' );
-		echo '<table class="widefat striped aitp-review aitp-audit"><thead><tr><td class="check-column"><input type="checkbox" onclick="document.querySelectorAll(\'.aitp-audit input[name=\\\'ids[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"></td><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Original', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Stored translation', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Problem', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'State', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
+		AITP_Admin::nonce_field( 'aitp_audit' );
+		echo '<table class="widefat striped aitp-review aitp-audit"><thead><tr><td class="check-column"><input type="checkbox" aria-label="' . esc_attr__( 'Select all', 'ai-translator-for-translatepress' ) . '" onclick="document.querySelectorAll(\'.aitp-audit input[name=\\\'ids[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"></td><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Original', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Stored translation', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Problem', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'State', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 		foreach ( $res['rows'] as $r ) {
 			$codes = array_map( array( 'AITP_Admin', 'code_label' ), array_filter( explode( ',', $r['codes'] ) ) );
 			$where = $r['kind'] === 'gettext' ? ' · ' . __( 'interface', 'ai-translator-for-translatepress' ) : '';
@@ -448,7 +457,7 @@ final class AITP_Admin_Audit {
 			if ( $r['state'] === 'open' && $r['changed'] ) {
 				$state .= ' · ' . __( 'changed since the scan', 'ai-translator-for-translatepress' );
 			}
-			echo '<tr><th class="check-column"><input type="checkbox" name="ids[]" value="' . (int) $r['id'] . '"></th><td>' . esc_html( $r['lang'] . $where ) . '<br><span class="description">#' . (int) $r['row_id'] . '</span></td><td>' . esc_html( AITP_Translator::excerpt( $r['original'], 400 ) ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['translated'], 400 ) ) . '</td><td><strong>' . esc_html( self::severity_label( $r['severity'] ) ) . '</strong><br>' . esc_html( implode( ', ', $codes ) ) . ( $r['ai'] !== '' ? '<br>' . esc_html( self::ai_label( $r['ai'] ) ) : '' ) . '</td><td>' . esc_html( $state ) . '</td></tr>';
+			echo '<tr><th class="check-column"><input type="checkbox" name="ids[]" aria-label="' . esc_attr( AITP_Translator::excerpt( $r['original'], 60 ) ) . '" value="' . (int) $r['id'] . '"></th><td>' . esc_html( AITP_Admin::language_label( $r['lang'] ) . $where ) . '<br><span class="description">#' . (int) $r['row_id'] . '</span></td><td>' . esc_html( AITP_Translator::excerpt( $r['original'], 400 ) ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['translated'], 400 ) ) . '</td><td><strong>' . esc_html( self::severity_label( $r['severity'] ) ) . '</strong><br>' . esc_html( implode( ', ', $codes ) ) . ( $r['ai'] !== '' ? '<br>' . esc_html( self::ai_label( $r['ai'] ) ) : '' ) . '</td><td>' . esc_html( $state ) . '</td></tr>';
 		}
 		echo '</tbody></table>';
 
@@ -462,7 +471,7 @@ final class AITP_Admin_Audit {
 			$n     = min( array_sum( $by ), AITP_Audit_Logic::MAX_ACTION_ROWS );
 			$parts = array();
 			foreach ( $by as $l => $c ) {
-				$parts[] = $l . ' ' . number_format_i18n( $c );
+				$parts[] = AITP_Admin::language_label( $l ) . ' ' . number_format_i18n( $c );
 			}
 			/* translators: 1: rows reset now, 2: rows per language, 3: maximum per click */
 			$all_q = sprintf( __( 'Reset %1$s findings that are certainly wrong (%2$s; at most %3$s per click)? "A person should look" findings are not touched. They are backed up first and can be rolled back.', 'ai-translator-for-translatepress' ), number_format_i18n( $n ), implode( ', ', $parts ), $max );
@@ -506,7 +515,7 @@ final class AITP_Admin_Audit {
 			echo ' ' . esc_html__( 'With this many pages, clearing the whole cache in your cache plugin is quicker; then stop the list here.', 'ai-translator-for-translatepress' );
 		}
 		echo '</p><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="purge_clear">';
-		wp_nonce_field( 'aitp_audit' );
+		AITP_Admin::nonce_field( 'aitp_audit' );
 		echo '<p><button class="button">' . esc_html__( 'I cleared the whole cache: stop the list', 'ai-translator-for-translatepress' ) . '</button></p></form></div>';
 	}
 
@@ -541,7 +550,7 @@ final class AITP_Admin_Audit {
 			if ( empty( $info['rolled_back'] ) || ! empty( $info['todo'] ) ) {
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;" onsubmit="return confirm(' . esc_attr( wp_json_encode( __( 'Put the old translations of this repair back? Rows translated manually since then, and rows on the accepted list, are kept. Only the rows this repair reset are put back: other text translated while its pages were visited is not in the backup.', 'ai-translator-for-translatepress' ) ) ) . ');"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="rollback"><input type="hidden" name="batch" value="' . esc_attr( (string) $id ) . '">';
 				self::once_field();
-				wp_nonce_field( 'aitp_audit' );
+				AITP_Admin::nonce_field( 'aitp_audit' );
 				echo '<button class="button">' . esc_html__( 'Roll back', 'ai-translator-for-translatepress' ) . '</button></form>';
 			}
 			echo '</td></tr>';
@@ -574,8 +583,8 @@ final class AITP_Admin_Audit {
 		echo '<h2>' . esc_html__( 'Import a candidate list', 'ai-translator-for-translatepress' ) . '</h2>';
 		echo '<p class="description" style="max-width:860px;">' . esc_html__( 'JSON or CSV with the columns language, id, original and old (the stored translation); optional table = gettext. A row is added only when id, original and old translation all match the current TranslatePress row and it is still machine translated. Nothing is changed by an import.', 'ai-translator-for-translatepress' ) . '</p>';
 		echo '<form method="post" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="import">';
-		wp_nonce_field( 'aitp_audit' );
-		echo '<input type="file" name="list" accept=".json,.csv,application/json,text/csv"> <button class="button">' . esc_html__( 'Import', 'ai-translator-for-translatepress' ) . '</button></form>';
+		AITP_Admin::nonce_field( 'aitp_audit' );
+		echo '<input type="file" name="list" aria-label="' . esc_attr__( 'List file (JSON or CSV)', 'ai-translator-for-translatepress' ) . '" accept=".json,.csv,application/json,text/csv"> <button class="button">' . esc_html__( 'Import', 'ai-translator-for-translatepress' ) . '</button></form>';
 
 		echo '<h2>' . esc_html__( 'Accepted list', 'ai-translator-for-translatepress' ) . '</h2>';
 		echo '<p class="description" style="max-width:860px;">' . esc_html__( 'Translations people have already reviewed (for example rows corrected by hand or by an earlier repair). The check still lists them, but they never count as open and can never be repaired. JSON or CSV with the columns language, id, original and translated (or new); optional table = gettext. An entry is kept only when it matches the current row exactly; when the row changes later, the protection no longer applies.', 'ai-translator-for-translatepress' ) . '</p>';
@@ -585,14 +594,14 @@ final class AITP_Admin_Audit {
 			foreach ( $lists as $l ) {
 				echo '<tr><td>' . esc_html( $l['label'] ) . '</td><td>' . esc_html( number_format_i18n( (int) $l['n'] ) ) . '</td><td>' . esc_html( get_date_from_gmt( $l['created'], 'Y-m-d H:i' ) ) . '</td><td>';
 				echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" onsubmit="return confirm(this.dataset.q)" data-q="' . esc_attr__( 'Remove this accepted list? Its rows can then be repaired again.', 'ai-translator-for-translatepress' ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="unprotect"><input type="hidden" name="label" value="' . esc_attr( $l['label'] ) . '">';
-				wp_nonce_field( 'aitp_audit' );
+				AITP_Admin::nonce_field( 'aitp_audit' );
 				echo '<button class="button button-link-delete">' . esc_html__( 'Remove', 'ai-translator-for-translatepress' ) . '</button></form></td></tr>';
 			}
 			echo '</tbody></table>';
 		}
 		echo '<form method="post" enctype="multipart/form-data" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="margin-top:8px;"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="protect">';
-		wp_nonce_field( 'aitp_audit' );
-		echo '<input type="text" name="label" maxlength="64" placeholder="' . esc_attr__( 'Name of the list', 'ai-translator-for-translatepress' ) . '"> <input type="file" name="list" accept=".json,.csv,application/json,text/csv"> <button class="button">' . esc_html__( 'Add to the accepted list', 'ai-translator-for-translatepress' ) . '</button></form>';
+		AITP_Admin::nonce_field( 'aitp_audit' );
+		echo '<input type="text" name="label" aria-label="' . esc_attr__( 'Name of the list', 'ai-translator-for-translatepress' ) . '" maxlength="64" placeholder="' . esc_attr__( 'Name of the list', 'ai-translator-for-translatepress' ) . '"> <input type="file" name="list" aria-label="' . esc_attr__( 'List file (JSON or CSV)', 'ai-translator-for-translatepress' ) . '" accept=".json,.csv,application/json,text/csv"> <button class="button">' . esc_html__( 'Add to the accepted list', 'ai-translator-for-translatepress' ) . '</button></form>';
 	}
 
 	/**
@@ -612,10 +621,10 @@ final class AITP_Admin_Audit {
 	/** @param array $set Settings. */
 	private static function render_settings( array $set ) {
 		echo '<h2>' . esc_html__( 'Check settings', 'ai-translator-for-translatepress' ) . '</h2><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="settings">';
-		wp_nonce_field( 'aitp_audit' );
+		AITP_Admin::nonce_field( 'aitp_audit' );
 		echo '<p><label><input type="checkbox" name="a[gettext]" value="1"' . checked( $set['gettext'], true, false ) . '> ' . esc_html__( 'Also check interface text (gettext)', 'ai-translator-for-translatepress' ) . '</label></p>';
 		echo '<p><label><input type="checkbox" name="a[ai_check]" value="1"' . checked( $set['ai_check'], true, false ) . '> ' . esc_html__( 'Allow the AI check', 'ai-translator-for-translatepress' ) . '</label><br><span class="description">' . esc_html__( 'Asks the configured model whether each selected translation belongs to its original. Rules cannot catch every short misplaced label; the AI can, but each check costs characters (counted against the TranslatePress daily limit) and the AI can be wrong too. Only runs on rows you select.', 'ai-translator-for-translatepress' ) . '</span></p>';
-		submit_button( __( 'Save', 'ai-translator-for-translatepress' ) );
+		submit_button( __( 'Save', 'ai-translator-for-translatepress' ), 'primary', 'submit', true, array( 'id' => 'aitp-save-audit' ) );
 		echo '</form>';
 	}
 
@@ -626,7 +635,7 @@ final class AITP_Admin_Audit {
 	 */
 	private static function button( $do, $label, $class ) {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;margin-right:6px;"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="' . esc_attr( $do ) . '">';
-		wp_nonce_field( 'aitp_audit' );
+		AITP_Admin::nonce_field( 'aitp_audit' );
 		echo '<button type="submit" class="button' . ( $class === 'primary' ? ' button-primary' : '' ) . '">' . esc_html( $label ) . '</button></form>';
 	}
 
@@ -738,7 +747,7 @@ final class AITP_Admin_Audit {
 		if ( is_array( $info ) && empty( $info['rolled_back'] ) && ( ! empty( $info['visit'] ) || ! empty( $info['urls'] ) ) ) {
 			$n = ! empty( $info['visit'] ) ? count( (array) $info['visit'] ) : count( (array) $info['urls'] );
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="visit_batch"><input type="hidden" name="batch" value="' . esc_attr( (string) (int) $last['batch'] ) . '">';
-			wp_nonce_field( 'aitp_audit' );
+			AITP_Admin::nonce_field( 'aitp_audit' );
 			/* translators: %s: pages */
 			echo '<p><button class="button button-primary">' . esc_html( sprintf( __( 'Translate just these pages (%s)', 'ai-translator-for-translatepress' ), number_format_i18n( $n ) ) ) . '</button> <span class="description">' . esc_html__( 'Only the pages that show the rows of this batch are visited now; the rest of the backfill queue waits, then goes on as it was.', 'ai-translator-for-translatepress' ) . '</span></p></form>';
 		}

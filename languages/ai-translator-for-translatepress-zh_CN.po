@@ -4009,3 +4009,135 @@ msgstr "各语言花费（本月，UTC）"
 
 msgid "monthly spending limit reached"
 msgstr "本月花费到了上限"
+
+msgid "cleared as a whole, once translating pauses: %s"
+msgstr "翻译告一段落后自动整站清一次：%s"
+
+msgid "How sure"
+msgstr "把握程度"
+
+msgid "Kind of text"
+msgstr "文字种类"
+
+msgid "AI check"
+msgstr "AI 复查结果"
+
+msgid "Found by"
+msgstr "来源"
+
+msgid "Select all"
+msgstr "全选"
+
+msgid "List file (JSON or CSV)"
+msgstr "名单文件（JSON 或 CSV）"
+
+msgid "Raise the monthly limit"
+msgstr "调高上限"
+
+msgid "This address is inside your own network. That is right for a model on your own server; if a stranger told you to enter it, remove it."
+msgstr "这个地址在你自己的内部网络里。模型装在自己服务器上时，这样填是对的；如果是陌生人叫你填的，请删掉。"
+
+msgid "Translating"
+msgstr "翻译"
+
+msgid "Check and repair"
+msgstr "体检和修复"
+
+msgid "Backfill and page map"
+msgstr "补翻和页面映射"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Warning"
+msgstr "警告"
+
+msgid "Info"
+msgstr "信息"
+
+msgid "Log"
+msgstr "日志"
+
+msgid "About"
+msgstr "关于"
+
+msgid "Everything"
+msgstr "全部"
+
+msgid "Show"
+msgstr "显示"
+
+msgid "All lines"
+msgstr "所有记录"
+
+msgid "Warnings and errors"
+msgstr "只看警告和错误"
+
+msgid "Errors only"
+msgstr "只看错误"
+
+msgid "No line matches."
+msgstr "没有符合条件的记录。"
+
+msgid "Download as CSV"
+msgstr "下载成表格（CSV）"
+
+msgid "What the filter shows, newest first, at most %s lines. Keys and signatures are left out."
+msgstr "按上面的筛选条件下载，新的在前，最多 %s 条。密钥和签名会去掉。"
+
+msgid "Time (%s)"
+msgstr "时间（%s）"
+
+msgid "Newer"
+msgstr "较新的"
+
+msgid "Older"
+msgstr "较早的"
+
+msgid "What was found out about this model:"
+msgstr "测出来这个模型的情况："
+
+msgid "counted like TranslatePress does: an English letter is 1, a Chinese or Japanese character about 3"
+msgstr "算法和 TranslatePress 一样：一个英文字母算 1，一个中文或日文字约算 3"
+
+msgid "This server cannot encrypt, so the key would be stored in the database as plain text. Safer: leave this empty and add define( 'AITP_API_KEY', 'your key' ); to wp-config.php."
+msgstr "这台服务器不支持加密，Key 会以明文存进数据库。更稳妥的做法：这里留空，在 wp-config.php 里加一行 define( 'AITP_API_KEY', '你的 Key' );"
+
+msgid "Answers: the service itself keeps to the asked format."
+msgstr "回答格式：服务商自己保证按要求的格式回答。"
+
+msgid "Answers: the service keeps to a general format, and the plugin checks the rest."
+msgstr "回答格式：服务商只保证大致的格式，其余由插件检查。"
+
+msgid "Answers: the service offers no fixed format; the plugin asks for it in words and checks every answer."
+msgstr "回答格式：服务商不保证格式，插件用文字要求，并逐条检查回答。"
+
+msgid "Thinking: can be turned down, as chosen above (less cost, faster)."
+msgstr "思考：可以按上面选的调低（更省钱、更快）。"
+
+msgid "Thinking: cannot be changed; the model decides by itself."
+msgstr "思考：不能调，由模型自己决定。"
+
+msgid "Temperature: the value above is used."
+msgstr "温度：用上面填的数值。"
+
+msgid "Temperature: the service's default is used."
+msgstr "温度：用服务商的默认值。"
+
+msgid "Correct it"
+msgstr "去修改"
+
+msgid "Open in the editor"
+msgstr "在编辑器里打开"
+
+msgid "See the page"
+msgstr "看这一页"
+
+msgid "Search the text in TranslatePress"
+msgstr "到 TranslatePress 里搜这段文字"
+
+msgid "Page addresses, one per line"
+msgstr "页面网址，一行一个"
+
+msgid "Part of the address"
+msgstr "网址里的一段"

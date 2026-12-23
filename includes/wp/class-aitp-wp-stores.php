@@ -230,6 +230,13 @@ final class AITP_TP_Quota implements AITP_Quota {
 		return isset( $mt['machine_translation_limit'] ) && $mt['machine_translation_limit'] !== '' ? (int) $mt['machine_translation_limit'] : 1000000;
 	}
 
+	/** @return int Used today; TranslatePress sets the stored number back to 0 only at the first translation of a new day. */
+	public static function used_today() {
+		$mt = get_option( 'trp_machine_translation_settings', array() );
+		$on = isset( $mt['machine_translation_counter_date'] ) ? (string) $mt['machine_translation_counter_date'] : '';
+		return $on !== '' && $on !== gmdate( 'Y-m-d' ) ? 0 : (int) get_option( 'trp_machine_translation_counter', 0 );
+	}
+
 	public function reserve( $bytes ) {
 		$bytes = (int) $bytes;
 		if ( $bytes <= 0 ) {

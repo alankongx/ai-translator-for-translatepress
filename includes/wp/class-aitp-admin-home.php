@@ -66,7 +66,7 @@ final class AITP_Admin_Home {
 		$lb                   = get_transient( 'aitp_loopback' );
 		$f['loopback_ok']     = is_array( $lb ) ? ! empty( $lb['ok'] ) : null;
 		$limit                = AITP_TP_Quota::limit();
-		$f['quota_full']      = $limit > 0 && (int) get_option( 'trp_machine_translation_counter', 0 ) >= $limit;
+		$f['quota_full']      = $limit > 0 && AITP_TP_Quota::used_today() >= $limit;
 		$f['month_cap']       = AITP_Spend::reached();
 		$f['cap_unpriced']    = AITP_Spend::cap() > 0 && ! AITP_Spend::price();
 		$f['onboarding']      = (string) get_option( 'aitp_onboarding', '' );
@@ -155,7 +155,7 @@ final class AITP_Admin_Home {
 				return array( 'level' => 'red', 'text' => __( 'The AI service refused the requests (it may not offer the chosen model). New content is not translated for now; translations already made are still shown.', 'ai-translator-for-translatepress' ), 'button' => __( 'Change the settings', 'ai-translator-for-translatepress' ), 'href' => $edit, 'do' => '' );
 			case 'month_cap':
 				/* translators: %s: amount in US dollars */
-				return array( 'level' => 'yellow', 'text' => sprintf( __( 'This month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ), 'button' => __( 'Raise the limit', 'ai-translator-for-translatepress' ), 'href' => self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap', 'do' => '' );
+				return array( 'level' => 'yellow', 'text' => sprintf( __( 'This month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ), 'button' => __( 'Raise the monthly limit', 'ai-translator-for-translatepress' ), 'href' => self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap', 'do' => '' );
 			case 'cap_unpriced':
 				return array( 'level' => 'yellow', 'text' => __( 'The price of the model in use is not known. For the monthly limit it is counted at the highest price in the list, so the limit may be reached early.', 'ai-translator-for-translatepress' ), 'button' => __( 'Enter the price', 'ai-translator-for-translatepress' ), 'href' => AITP_Admin::url( 'settings' ) . '#aitp-prices-heading', 'do' => '' );
 			case 'quota_full':
@@ -344,7 +344,11 @@ final class AITP_Admin_Home {
 		echo '</select></div>';
 		self::render_model_fields( $services, $cur, $s );
 		$custom = $cur === 'custom';
-		echo '<div class="aitp-field aitp-custom-only"' . ( $custom ? '' : ' hidden' ) . '><label for="aitp-h-base">' . esc_html__( 'Service address', 'ai-translator-for-translatepress' ) . '</label><input type="url" id="aitp-h-base" name="base_url" value="' . esc_attr( $custom ? (string) $s['base_url'] : '' ) . '" placeholder="https://…/v1"></div>';
+		echo '<div class="aitp-field aitp-custom-only"' . ( $custom ? '' : ' hidden' ) . '><label for="aitp-h-base">' . esc_html__( 'Service address', 'ai-translator-for-translatepress' ) . '</label><input type="url" id="aitp-h-base" name="base_url" value="' . esc_attr( $custom ? (string) $s['base_url'] : '' ) . '" placeholder="https://…/v1">';
+		if ( $custom && AITP_Settings::is_private_host( (string) wp_parse_url( (string) $s['base_url'], PHP_URL_HOST ) ) ) {
+			echo '<p class="aitp-muted">' . esc_html__( 'This address is inside your own network. That is right for a model on your own server; if a stranger told you to enter it, remove it.', 'ai-translator-for-translatepress' ) . '</p>';
+		}
+		echo '</div>';
 		echo '<div class="aitp-field aitp-custom-only"' . ( $custom ? '' : ' hidden' ) . '><label for="aitp-h-model">' . esc_html__( 'Model name', 'ai-translator-for-translatepress' ) . '</label><input type="text" id="aitp-h-model" name="model" value="' . esc_attr( $custom ? (string) $s['model'] : '' ) . '"></div>';
 		echo '<div class="aitp-field"><label for="aitp-h-key">' . esc_html__( 'Key', 'ai-translator-for-translatepress' ) . '</label>';
 		if ( AITP_Settings::key_from_constant() ) {
@@ -353,7 +357,7 @@ final class AITP_Admin_Home {
 			/* translators: %s: last 4 characters of the saved key */
 			$ph = $hint !== '' ? sprintf( __( 'Saved (ends in %s). Paste a new one to replace it.', 'ai-translator-for-translatepress' ), $hint ) : __( 'Paste the key here', 'ai-translator-for-translatepress' );
 			echo '<input type="password" id="aitp-h-key" name="key" value="" autocomplete="new-password" spellcheck="false" placeholder="' . esc_attr( $ph ) . '">';
-			echo '<p class="description">' . esc_html__( 'Kept encrypted on your site and only sent to the AI service.', 'ai-translator-for-translatepress' ) . '</p>';
+			echo '<p class="description">' . esc_html( AITP_Settings::can_encrypt() ? __( 'Kept encrypted on your site and only sent to the AI service.', 'ai-translator-for-translatepress' ) : AITP_Admin::plain_key_text() ) . '</p>';
 		}
 		echo '</div>';
 		echo '<details class="aitp-help"><summary>' . esc_html__( 'Where do I get a key?', 'ai-translator-for-translatepress' ) . '</summary>';
@@ -1250,7 +1254,7 @@ final class AITP_Admin_Home {
 			case 'check':
 				break; // Without JavaScript nothing is run; the page shows the button again.
 			case 'start':
-				self::start();
+				self::set_flash( ...self::start() );
 				break;
 			case 'fill':
 				self::fill();
@@ -1340,7 +1344,7 @@ final class AITP_Admin_Home {
 				}
 				break;
 			case 'switch_back':
-				self::switch_back();
+				self::set_flash( ...self::switch_back() );
 				break;
 			case 'save':
 				// Without JavaScript: save, then the page asks to test (the test runs per language in the browser).
@@ -1353,11 +1357,14 @@ final class AITP_Admin_Home {
 		exit;
 	}
 
-	/** Step 2: pre-launch check (run here when the browser did not), then the switch. */
-	private static function start() {
+	/**
+	 * Step 2: pre-launch check (run here when the browser did not), then the switch.
+	 *
+	 * @return array{0:string,1:string} Message type (error, success) and text.
+	 */
+	public static function start() {
 		if ( ! AITP_Settings::is_configured() || ! AITP_Connection_Test::state()['passed'] ) {
-			self::set_flash( 'error', __( 'Connect the AI service first (step 1). Nothing was changed.', 'ai-translator-for-translatepress' ) );
-			return;
+			return array( 'error', __( 'Connect the AI service first (step 1). Nothing was changed.', 'ai-translator-for-translatepress' ) );
 		}
 		$r = AITP_Selfcheck::result();
 		if ( ! $r['at'] || $r['at'] < time() - 10 * MINUTE_IN_SECONDS ) {
@@ -1368,12 +1375,10 @@ final class AITP_Admin_Home {
 			}
 		}
 		if ( AITP_Selfcheck::has_red() ) {
-			self::set_flash( 'error', __( 'Something must be fixed first (marked in the pre-launch check). Nothing was changed.', 'ai-translator-for-translatepress' ) );
-			return;
+			return array( 'error', __( 'Something must be fixed first (marked in the pre-launch check). Nothing was changed.', 'ai-translator-for-translatepress' ) );
 		}
 		if ( ! AITP_Switch::switch_to() ) {
-			self::set_flash( 'error', __( 'TranslatePress did not keep the change. Open TranslatePress → Automatic Translation and choose "AI Translator" there.', 'ai-translator-for-translatepress' ) );
-			return;
+			return array( 'error', __( 'TranslatePress did not keep the change. Open TranslatePress → Automatic Translation and choose "AI Translator" there.', 'ai-translator-for-translatepress' ) );
 		}
 		update_option( 'aitp_onboarding', 'done', false );
 		if ( ! AITP_Queue::progress() && ! AITP_Queue::sync_state() ) {
@@ -1381,7 +1386,7 @@ final class AITP_Admin_Home {
 			AITP_Queue::sync_start();
 			AITP_Queue::sync_step( 5 );
 		}
-		self::set_flash( 'success', __( 'Started: the site now translates with AI Translator.', 'ai-translator-for-translatepress' ) );
+		return array( 'success', __( 'Started: the site now translates with AI Translator.', 'ai-translator-for-translatepress' ) );
 	}
 
 	/** "Translate the whole site now": the backfill queue, for the whole site. */
@@ -1409,27 +1414,28 @@ final class AITP_Admin_Home {
 		self::set_flash( 'success', __( 'Translating the whole site in the background, page by page. You can close this page; the figures here show how far it is.', 'ai-translator-for-translatepress' ) );
 	}
 
-	/** Footer link: back to the engine before the switch. */
-	private static function switch_back() {
+	/**
+	 * Back to the settings before the switch.
+	 *
+	 * @return array{0:string,1:string} Message type (error, warning, success) and text.
+	 */
+	public static function switch_back() {
 		$label = AITP_Switch::backup_label();
 		$r     = AITP_Switch::switch_back();
 		if ( $r['reason'] === 'no_backup' ) {
-			self::set_flash( 'error', __( 'There is no record of the settings before the switch. Choose the translation service in TranslatePress → Automatic Translation.', 'ai-translator-for-translatepress' ) );
-			return;
+			return array( 'error', __( 'There is no record of the settings before the switch. Choose the translation service in TranslatePress → Automatic Translation.', 'ai-translator-for-translatepress' ) );
 		}
 		if ( $r['reason'] === 'plugin_off' ) {
 			/* translators: %s: plugin or service name */
-			self::set_flash( 'error', sprintf( __( 'Activate "%s" on the Plugins page first, then switch back. Nothing was changed.', 'ai-translator-for-translatepress' ), AITP_Switch::backup_plugin() !== '' ? AITP_Switch::backup_plugin() : $label ) );
-			return;
+			return array( 'error', sprintf( __( 'Activate "%s" on the Plugins page first, then switch back. Nothing was changed.', 'ai-translator-for-translatepress' ), AITP_Switch::backup_plugin() !== '' ? AITP_Switch::backup_plugin() : $label ) );
 		}
 		delete_option( 'aitp_onboarding' );
 		if ( $r['ok'] ) {
 			/* translators: %s: service name */
-			self::set_flash( 'success', sprintf( __( 'Switched back to %s. To use AI Translator again, click "Start using it".', 'ai-translator-for-translatepress' ), $label ) );
-			return;
+			return array( 'success', sprintf( __( 'Switched back to %s. To use AI Translator again, click "Start using it".', 'ai-translator-for-translatepress' ), $label ) );
 		}
 		/* translators: 1: service name, 2: list of TranslatePress setting names */
-		self::set_flash( 'warning', sprintf( __( 'Switched back to %1$s, but these TranslatePress settings did not come back as they were: %2$s. Look at them in TranslatePress → Automatic Translation.', 'ai-translator-for-translatepress' ), $label, implode( ', ', $r['mismatch'] ) ) );
+		return array( 'warning', sprintf( __( 'Switched back to %1$s, but these TranslatePress settings did not come back as they were: %2$s. Look at them in TranslatePress → Automatic Translation.', 'ai-translator-for-translatepress' ), $label, implode( ', ', $r['mismatch'] ) ) );
 	}
 
 	/** AJAX of the home page: save the service, test one language. */

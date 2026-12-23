@@ -263,9 +263,9 @@ class AITP_Fixall {
 		header( 'Content-Disposition: attachment; filename="not-fixed-' . gmdate( 'Y-m-d' ) . '.csv"' );
 		$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		fwrite( $out, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- So spreadsheet programs read UTF-8.
-		fputcsv( $out, array( 'language', 'original', 'translation' ) );
+		AITP_Admin::csv_row( $out, array( 'language', 'original', 'translation' ) );
 		foreach ( $r['rows'] as $row ) {
-			fputcsv( $out, array_map( array( 'AITP_Home_Logic', 'csv_cell' ), array( $row['lang'], $row['original'], $row['translated'] ) ) );
+			AITP_Admin::csv_row( $out, array( $row['lang'], $row['original'], $row['translated'] ) );
 		}
 		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		exit;

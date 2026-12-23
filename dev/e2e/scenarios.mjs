@@ -11,7 +11,12 @@ const SLUG = { fr_FR: 'fr', es_MX: 'es', ja: 'ja', ar: 'ar', de_DE: 'de', pt_BR:
 const LANGS = Object.keys( SLUG );
 const PAGES = [ 'okay-home', 'okay-collection', 'okay-product', 'okay-article', 'edge-cases' ];
 
+// Commands that ask before they change data: the tests answer yes (a test without it uses tryWp with NO_YES).
+const NO_YES = '__no_yes';
+const ASKS = [ 'audit rollback', 'journal undo', 'queue clear', 'map clear' ];
 function wp( ...args ) {
+	if ( args.includes( NO_YES ) ) args = args.filter( ( x ) => x !== NO_YES );
+	else if ( args[ 0 ] === 'aitp' && ASKS.includes( args[ 1 ] + ' ' + args[ 2 ] ) && ! args.includes( '--yes' ) ) args = [ ...args, '--yes' ];
 	const out = execFileSync( DIR + '/wp.sh', args, { encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'pipe' ] } );
 	return out.split( '\n' ).filter( ( l ) => ! /Container /.test( l ) ).join( '\n' ).trim();
 }
@@ -2443,6 +2448,301 @@ const S = {
 		tryWp( 'plugin', 'deactivate', 'demo-old-engine' );
 		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused", "aitp_fixall") as $o) delete_option($o); echo "{}";' );
 		setEngine( 'aitp' );
+	},
+
+	// Monthly spending limit (0.7.0): set on the home page; visitors, the queue and the auto
+	// repair send nothing once it is reached; a repair cut short leaves no page in English.
+	async spend() {
+		const b64 = ( v ) => Buffer.from( JSON.stringify( v ) ).toString( 'base64' );
+		const ev = ( php, v ) => json( wp( 'eval', `$in = json_decode(base64_decode('${ b64( v === undefined ? null : v ) }'), true); ${ php }` ) );
+		const ADMIN = 'http://localhost:8088/wp-admin/';
+		const cookie = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
+		const get = async ( path ) => ( await fetchRetry( ADMIN + path, { headers: { cookie } } ) ).text();
+		const page = ( q = '' ) => get( 'options-general.php?page=aitp' + q );
+		const nonce = ( html ) => ( html.match( /name="_wpnonce" value="([a-z0-9]+)"/ ) || [] )[ 1 ] || '';
+		const post = async ( html, fields ) => ( await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _wpnonce: nonce( html ), ...fields } ) } ) ).headers.get( 'location' ) || '';
+		const cap = () => ev( 'AITP_Settings::flush(); echo wp_json_encode(array("cap" => AITP_Settings::get()["month_cap"]));' ).cap;
+		const spent = ( usd ) => ev( 'update_option("aitp_usage", array(gmdate("Y-m-d") => array("fr_FR" => array("input" => 0, "output" => 0, "thinking" => 0, "requests" => 1, "usd" => $in, "pin" => 0, "pout" => 0)))); echo "{}";', usd );
+		const jargon = ( text ) => ev( 'echo wp_json_encode(array("found" => AITP_Home_Logic::jargon($in)));', text ).found;
+		const keep = ev( 'echo wp_json_encode(array("usage" => get_option("aitp_usage", array()), "settings" => get_option("aitp_settings"), "onb" => get_option("aitp_onboarding")));' );
+
+		await reset();
+		ev( 'global $wpdb; foreach (array("queue","audit","repair","batches","protect") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_queue_sync","aitp_audit_state","aitp_audit_settings","aitp_autofix_state","aitp_autofix_settings","aitp_autofix_lock","aitp_fixall","aitp_onboarding","aitp_usage") as $o) delete_option($o); $m = get_option("trp_machine_translation_settings"); $m["translation-engine"] = "aitp"; $m["machine-translation"] = "yes"; update_option("trp_machine_translation_settings", $m); $s = get_option("aitp_settings"); $s["month_cap"] = ""; $s["prices"] = AITP_Home_Logic::default_prices(); update_option("aitp_settings", $s); echo "{}";' );
+
+		// 1. Set, refuse nonsense, remove; no limit by default.
+		const h0 = await page();
+		await post( h0, { do: 'cap', month_cap: 'US$ 12,50' } );
+		const h1 = await page();
+		const c1 = cap();
+		const l2 = await post( h1, { do: 'cap', month_cap: 'about ten' } );
+		const h2 = await page( '&edit=cap' );
+		const c2 = cap();
+		const tab = await page( '&tab=settings' );
+		await post( h2, { do: 'cap', month_cap: '' } );
+		const c3 = cap();
+		record( 'spend: the monthly limit is set on the home page', { c1, c2, c3 }, {
+			none_by_default: h0.includes( '没设每月上限（去设）' ) && ! /id="aitp-cap" open/.test( h0 ),
+			saved_and_shown: c1 === '12.5' && h1.includes( '已保存：每月最多花 12.5 美元。' ) && h1.includes( '上限：每月 12.5 美元（改）' ),
+			nonsense_refused_and_form_open: c2 === '12.5' && /edit=cap/.test( l2 ) && h2.includes( '每月上限要填美元数字' ) && /id="aitp-cap" open/.test( h2 ),
+			also_in_the_settings_tab: /id="aitp_month_cap"[^>]* value="12\.5"/.test( tab ),
+			empty_removes_it: c3 === '',
+		} );
+
+		// 2. Visitors: below the limit pages are translated; at the limit nothing is sent, what is there stays.
+		setOpt( { month_cap: '5' } );
+		spent( 1 );
+		await visit( 'fr_FR', 'okay-home' );
+		const v1 = verify( [ 'fr_FR' ] ).fr_FR;
+		const u1 = ev( 'echo wp_json_encode(array("usd" => AITP_Spend::month()));' ).usd;
+		spent( 5 );
+		const m1 = ( await mockStats() ).requests;
+		const x1 = await visit( 'fr_FR', 'okay-product' );
+		const x2 = await visit( 'fr_FR', 'okay-home' );
+		const m2 = ( await mockStats() ).requests;
+		const v2 = verify( [ 'fr_FR' ] ).fr_FR;
+		const st2 = state();
+		const h3 = await page();
+		const dash = await get( 'index.php' );
+		record( 'spend: at the limit visitors\' pages send nothing', { u1, m1, m2, status1: [ v1.status1, v2.status1 ], reasons: st2.fail_reasons, breaker: st2.breaker }, {
+			below_the_limit_translated_and_counted: v1.status1 > 0 && u1 > 1 && u1 < 5,
+			nothing_sent_at_the_limit: m2 === m1 && x1.status === 200 && x2.status === 200,
+			earlier_translations_stay: v2.status1 === v1.status1 && v1.status1 > 0,
+			not_held_against_the_text: ev( 'global $wpdb; echo wp_json_encode(array("n" => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}aitp_failures")));' ).n === 0 && ( st2.breaker.status || 'closed' ) === 'closed',
+			home_says_so_with_a_way_on: /data-banner="month_cap"/.test( h3 ) && h3.includes( '本月花费到了你设的上限（5 美元）' ) && h3.includes( '调高上限' ),
+			dashboard_says_so: dash.includes( 'AI 多语言助手：本月花费到了你设的上限（5 美元）' ),
+			plain_words: jargon( ( h3.match( /data-banner="month_cap">[\s\S]*?<\/div>/ ) || [ '' ] )[ 0 ].replace( /<[^>]+>/g, ' ' ) + ( h3.match( /<details class="aitp-cap"[\s\S]*?<\/details>/ ) || [ '' ] )[ 0 ].replace( /<[^>]+>/g, ' ' ) ).length === 0,
+		} );
+
+		// 3. The queue waits for next month and goes on at once when the limit is raised.
+		wp( 'aitp', 'queue', 'sync' );
+		await post( await page(), { do: 'fill' } );
+		const refused = ev( 'echo wp_json_encode(AITP_Queue::state());' ).status;
+		const h4 = await page();
+		wp( 'aitp', 'queue', 'start' );
+		const r1 = json( wp( 'aitp', 'queue', 'run', '--ignore-rate', '--pages=3' ) );
+		const s1 = ev( 'echo wp_json_encode(AITP_Queue::state());' );
+		const nextMonth = Date.UTC( new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1 ) / 1000;
+		const h5 = await page();
+		await post( h5, { do: 'cap', month_cap: '50' } );
+		const s2 = ev( 'echo wp_json_encode(AITP_Queue::state());' );
+		const r2 = json( wp( 'aitp', 'queue', 'run', '--ignore-rate', '--minutes=8' ) );
+		wp( 'aitp', 'queue', 'pause' );
+		const m3 = ( await mockStats() ).requests;
+		record( 'spend: the backfill waits for next month, and goes on when the limit is raised', { refused, r1, s1: { reason: s1.wait_reason, until: s1.wait_until, nextMonth }, s2: { reason: s2.wait_reason }, sent: m3 - m2 }, {
+			button_refuses_with_the_reason: refused !== 'running' && h4.includes( '没有开始：本月花费到了上限' ),
+			waits_until_next_month: s1.wait_reason === 'month_cap' && s1.wait_until >= nextMonth && s1.wait_until < nextMonth + 300,
+			card_says_so: h5.includes( '本月花费到了上限；下月继续翻，调高上限也会马上继续。' ),
+			raised_goes_on: s2.wait_reason === '' && m3 > m2,
+		} );
+
+		// 4. A repair cut short: rows not translated yet are put back as they were.
+		wp( 'eval-file', '/e2e/audit-seed.php', 'seed' );
+		json( wp( 'aitp', 'audit', 'scan', '--minutes=5' ) );
+		setOpt( { month_cap: '5' } );
+		spent( 1 );
+		const zero = () => ev( 'global $wpdb; $n = 0; foreach ($wpdb->get_results("SELECT lang, row_id FROM {$wpdb->prefix}aitp_repair WHERE kind = \'dictionary\'", ARRAY_A) as $r) $n += (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}trp_dictionary_en_us_" . strtolower($r["lang"]) . " WHERE id = " . (int) $r["row_id"] . " AND (status = 0 OR translated = \'\')"); echo wp_json_encode(array("n" => $n));' ).n;
+		await post( await page(), { do: 'fixall' } );
+		let af = {};
+		for ( let i = 0; i < 40; i++ ) {
+			af = ev( 'AITP_Autofix::step(1); $s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "reason" => $s["reason"], "ui" => $s["batch"] ? (int) $s["batch"]["ui"] : -1, "urls" => $s["batch"] ? count($s["batch"]["urls"]) : 0));' );
+			if ( af.ui >= 1 || af.status !== 'running' ) break;
+		}
+		const open = zero();
+		spent( 5 );
+		const m4 = ( await mockStats() ).requests;
+		const cut = ev( 'AITP_Autofix::step(20); $s = AITP_Autofix::state(); $e = $s["history"] ? $s["history"][0] : array(); echo wp_json_encode(array("status" => $s["status"], "wait" => $s["wait_reason"], "until" => (int) $s["wait_until"], "batch" => $s["batch"], "result" => isset($e["result"]) ? $e["result"] : "", "put_back" => isset($e["put_back"]) ? (int) $e["put_back"] : -1, "ok" => isset($e["ok"]) ? (int) $e["ok"] : -1, "reset" => isset($e["reset"]) ? (int) $e["reset"] : -1, "fixed" => (int) AITP_Fixall::get()["fixed"], "phase" => AITP_Fixall::get()["phase"]));' );
+		const m5 = ( await mockStats() ).requests;
+		const left = zero();
+		const h6 = await page();
+		// Raised: it goes on by itself and finishes; the rows put back are repaired too.
+		await post( h6, { do: 'cap', month_cap: '50' } );
+		json( wp( 'aitp', 'autofix', 'run', '--ignore-rate', '--minutes=15' ) );
+		const end = ev( 'echo wp_json_encode(array("stage" => AITP_Fixall::stage(), "fixed" => (int) AITP_Fixall::get()["fixed"], "wrong" => array_sum(AITP_Fixall::wrong_by_lang())));' );
+		record( 'spend: a repair cut short leaves no text untranslated, and is finished later', { af, open, cut, left, end, sent: m5 - m4 }, {
+			batch_was_open: af.ui >= 1 && open > 0,
+			nothing_sent: m5 === m4,
+			rows_put_back: left === 0 && cut.put_back > 0 && cut.ok + cut.put_back === cut.reset && cut.batch === null,
+			waits_until_next_month: cut.status === 'running' && cut.wait === 'month_cap' && cut.until >= nextMonth && cut.result === 'month_cap',
+			card_says_so: h6.includes( '本月上限剩下的钱不够接着修' ),
+			counts_only_what_is_fixed: cut.fixed === cut.ok && cut.phase === 'trial',
+			finished_after_raising: end.stage === 'done' && end.wrong === 0 && end.fixed > cut.fixed,
+		} );
+
+		// 5. Two processes recording at the same moment: nothing is lost.
+		ev( 'delete_option("aitp_usage"); echo "{}";' );
+		const at = Date.now() / 1000 + 12;
+		const add = ( l ) => new Promise( ( ok, no ) => execFile( DIR + '/wp.sh', [ 'eval', `while (microtime(true) < ${ at }) usleep(1000); $late = microtime(true) - ${ at }; $u = new AITP_WP_Usage(); for ($i = 0; $i < 300; $i++) { $u->add('${ l }', array('input' => 1000, 'output' => 100, 'requests' => 1)); } echo wp_json_encode(array('late' => round($late, 2)));` ], ( e, out ) => e ? no( e ) : ok( json( out ) ) ) );
+		const both = await Promise.all( [ add( 'fr_FR' ), add( 'ja' ) ] );
+		const rec = ev( '$a = get_option("aitp_usage"); $d = end($a); echo wp_json_encode(array("fr" => $d["fr_FR"]["requests"], "ja" => $d["ja"]["requests"], "usd" => AITP_Spend::month(), "want" => 600 * AITP_Home_Logic::cost(array("input" => 1000, "output" => 100), AITP_Spend::price())));' );
+		record( 'spend: two processes recording at once lose nothing', { both, rec }, {
+			started_together: both.every( ( b ) => b.late < 0.1 ),
+			all_counted: rec.fr === 300 && rec.ja === 300,
+			amount_right: Math.abs( rec.usd - rec.want ) < 1e-6,
+		} );
+
+		ev( 'global $wpdb; update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state","aitp_queue_sync","aitp_audit_state","aitp_autofix_state","aitp_autofix_settings","aitp_fixall") as $o) delete_option($o); echo "{}";', keep );
+	},
+
+	// Pro tools (0.7.0): commands, log filter and download, links in the review list, caches that
+	// only clear as a whole, model abilities in words, servers without curl.
+	async tools() {
+		const b64 = ( v ) => Buffer.from( JSON.stringify( v ) ).toString( 'base64' );
+		const ev = ( php, v ) => json( wp( 'eval', `$in = json_decode(base64_decode('${ b64( v === undefined ? null : v ) }'), true); ${ php }` ) );
+		const tryWp = ( ...x ) => { try { return { ok: true, out: wp( ...x ) }; } catch ( e ) { return { ok: false, out: String( e.stdout || '' ) + String( e.stderr || '' ).split( '\n' ).filter( ( l ) => ! /Container /.test( l ) ).join( ' ' ) }; } };
+		const ADMIN = 'http://localhost:8088/wp-admin/';
+		const cookie = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
+		const unesc = ( s ) => s.replace( /&#0?38;|&amp;/g, '&' ).replace( /&#0?39;|&#x27;/g, "'" ).replace( /&quot;/g, '"' );
+		const get = async ( path ) => ( await fetchRetry( /^http/.test( path ) ? path : ADMIN + path, { headers: { cookie } } ) ).text();
+		const tab = ( t, q = '' ) => get( `options-general.php?page=aitp&tab=${ t }${ q }` );
+		const keep = ev( 'echo wp_json_encode(array("settings" => get_option("aitp_settings"), "tz" => get_option("timezone_string"), "mt" => get_option("trp_machine_translation_settings")));' );
+		await reset();
+
+		// 1. Commands: a look at everything, clear errors, nothing changed without a yes.
+		const st = json( wp( 'aitp', 'status' ) );
+		const typo = tryWp( 'aitp', 'queue', 'strat' );
+		wp( 'aitp', 'queue', 'sync' );
+		const rows = () => ev( 'global $wpdb; echo wp_json_encode(array("n" => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}aitp_queue")));' ).n;
+		const n0 = rows();
+		const noYes = tryWp( 'aitp', 'queue', 'clear', NO_YES );
+		const n1 = rows();
+		wp( 'aitp', 'queue', 'clear' );
+		const n2 = rows();
+		const noYes2 = [ [ 'audit', 'rollback', '123' ], [ 'journal', 'undo' ], [ 'map', 'clear' ] ].map( ( x ) => tryWp( 'aitp', ...x, NO_YES ) );
+		const test1 = tryWp( 'aitp', 'test', '--lang=fr_FR' );
+		const testBad = tryWp( 'aitp', 'test', '--lang=xx_XX' );
+		const doc = tryWp( 'aitp', 'doctor' );
+		record( 'tools: commands show everything, refuse typos and ask before changing data', { version: st.version, langs: st.languages.length, typo: typo.out.trim().slice( 0, 90 ), n0, n1, n2, noYes: noYes.out.trim().slice( 0, 90 ), test1: test1.out.slice( 0, 80 ), doctor: doc.out.trim().split( '\n' ).pop() }, {
+			status_is_complete: st.engine_selected === true && st.languages.length === 6 && st.today.limit === 1000000 && 'spent' in st.month_usd && st.state.status === 'closed',
+			typo_is_an_error: ! typo.ok && /Unknown action "strat"/.test( typo.out ),
+			nothing_cleared_without_yes: ! noYes.ok && /--yes/.test( noYes.out ) && n0 > 0 && n1 === n0,
+			cleared_with_yes: n2 === 0,
+			others_ask_too: noYes2.every( ( r ) => ! r.ok && /--yes/.test( r.out ) ),
+			test_translates: test1.ok && /^ok\s+fr_FR/m.test( test1.out ),
+			unknown_language_refused: ! testBad.ok && /Not a language of this site/.test( testBad.out ),
+			doctor_checks: doc.ok && /^ok\s+tp /m.test( doc.out ) && /0 to fix first/.test( doc.out ),
+		} );
+
+		// 2. Switch and switch back from the command line, like the buttons.
+		ev( 'foreach (array("demo-old-engine.php", "engine.php") as $f) { wp_mkdir_p(WP_PLUGIN_DIR . "/demo-old-engine"); copy(WP_PLUGIN_DIR . "/ai-translator-for-translatepress/dev/e2e/demo-old-engine/" . $f, WP_PLUGIN_DIR . "/demo-old-engine/" . $f); } echo "{}";' );
+		wp( 'plugin', 'activate', 'demo-old-engine' );
+		const engine = () => ev( '$m = get_option("trp_machine_translation_settings"); echo wp_json_encode(array("e" => $m["translation-engine"]));' ).e;
+		ev( '$m = get_option("trp_machine_translation_settings"); $m["translation-engine"] = "demo_old"; update_option("trp_machine_translation_settings", $m); echo "{}";' );
+		const old = ev( 'echo wp_json_encode(get_option("trp_machine_translation_settings"));' );
+		wp( 'aitp', 'test' );
+		const sw0 = tryWp( 'aitp', 'switch' );
+		const e0 = engine();
+		const sw1 = tryWp( 'aitp', 'switch', '--yes' );
+		const e1 = engine();
+		const sw2 = tryWp( 'aitp', 'switch-back', '--yes' );
+		const back = ev( 'echo wp_json_encode(get_option("trp_machine_translation_settings"));' );
+		record( 'tools: switch and switch back from the command line', { sw0: sw0.out.trim().slice( 0, 120 ), e0, sw1: sw1.out.trim().slice( 0, 90 ), e1, sw2: sw2.out.trim().slice( 0, 120 ) }, {
+			asks_first: ! sw0.ok && /--yes/.test( sw0.out ) && e0 === 'demo_old',
+			switched: sw1.ok && e1 === 'aitp',
+			back_exactly: sw2.ok && JSON.stringify( back ) === JSON.stringify( old ),
+		} );
+		tryWp( 'plugin', 'deactivate', 'demo-old-engine' );
+		ev( 'require_once ABSPATH . "wp-admin/includes/file.php"; WP_Filesystem(); global $wp_filesystem; $wp_filesystem->rmdir(WP_PLUGIN_DIR . "/demo-old-engine", true); update_option("trp_machine_translation_settings", $in); foreach (array("aitp_onboarding", "aitp_switched", "aitp_switch_backup", "aitp_selfcheck", "aitp_mt_paused") as $o) delete_option($o); echo "{}";', keep.mt );
+
+		// 3. The log: filter, site time, download without keys.
+		ev( 'global $wpdb; $t = $wpdb->prefix . "aitp_log"; $wpdb->query("TRUNCATE $t"); update_option("timezone_string", "Asia/Shanghai"); $l = new AITP_WP_Log(); $l->log("info", "call", array("target" => "fr_FR", "items" => 3)); $l->log("error", "request", array("target" => "ja", "message" => "=1+1 for " . AITP_Settings::api_key() . " at https://x.example/?aitp_nc=deadbeef&a=1")); $l->log("notice", "sitemap_record", array("n" => 2)); for ($i = 0; $i < 70; $i++) $l->log("notice", "queue_sync", array("i" => $i)); $wpdb->query("UPDATE $t SET created_at = \'2026-12-22 20:00:00\'"); echo "{}";' );
+		const s0 = await tab( 'status' );
+		const s1 = await tab( 'status', '&log_level=error' );
+		const s2 = await tab( 'status', '&log_topic=pages&log_page=2' );
+		const s3 = await tab( 'status', '&log_topic=nonsense%27&log_lang=fr_FR' );
+		const lines = ( h ) => ( h.match( /<tr class="aitp-level-/g ) || [] ).length;
+		const csv = await get( unesc( ( s0.match( /href="([^"]*action=aitp_export_log[^"]*)"/ ) || [] )[ 1 ] || '' ) );
+		const csvErr = await get( unesc( ( s1.match( /href="([^"]*action=aitp_export_log[^"]*)"/ ) || [] )[ 1 ] || '' ) );
+		const noNonce = await fetchRetry( ADMIN + 'admin-post.php?action=aitp_export_log', { headers: { cookie } } );
+		const key = ev( 'echo wp_json_encode(array("k" => AITP_Settings::api_key()));' ).k;
+		record( 'tools: the log can be filtered and downloaded without keys', { all: lines( s0 ), errors: lines( s1 ), page2: lines( s2 ), lang: lines( s3 ), csv: csv.split( '\n' ).length, noNonce: noNonce.status }, {
+			first_page_and_older: lines( s0 ) === 60 && s0.includes( '较早的' ) && ! s0.includes( '较新的' ),
+			filter_by_level: lines( s1 ) === 1 && /<option value="error" selected/.test( s1.replace( /\s+selected='selected'/g, ' selected' ) ),
+			filter_and_pages: lines( s2 ) === 10 && s2.includes( '较新的' ),
+			unknown_value_ignored: lines( s3 ) === 1,
+			site_time: s0.includes( '2026-12-23 04:00:00' ) && s0.includes( '时间（Asia/Shanghai）' ),
+			names_of_languages: s1.includes( '日语 (ja)' ),
+			download_is_everything: csv.trim().split( '\n' ).length === 74 && csv.includes( '2026-12-23 04:00:00' ),
+			download_follows_the_filter: csvErr.trim().split( '\n' ).length === 2,
+			no_key_no_signature: ! csv.includes( key ) && ! csv.includes( 'deadbeef' ) && csv.includes( '[redacted]' ),
+			needs_the_nonce: noNonce.status === 403,
+		} );
+		ev( 'update_option("timezone_string", $in); global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_log"); echo "{}";', keep.tz );
+
+		// 4. The review list leads to the page and the editor; ids are unique and fields have names.
+		await visit( 'fr_FR', 'okay-home' );
+		const rv = ev( 'global $wpdb; $d = $wpdb->prefix . "trp_dictionary_en_us_fr_fr"; $r = $wpdb->get_row("SELECT d.original, d.translated FROM $d d JOIN {$wpdb->prefix}trp_original_meta m ON m.original_id = d.original_id AND m.meta_key = \'post_parent_id\' WHERE d.translated <> \'\' LIMIT 1"); $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_review"); foreach (array($r->original, "A text on no page at all.") as $i => $o) $wpdb->insert($wpdb->prefix . "aitp_review", array("source_locale" => "en_US", "target_locale" => "fr_FR", "original" => $o, "original_hash" => sha1($o), "translation" => "x$i", "translation_hash" => sha1("x$i"), "flags" => "brand_added", "saved" => 1, "status" => "open", "created_at" => current_time("mysql", true))); echo wp_json_encode(array("o" => $r->original));' );
+		const r1 = await tab( 'review' );
+		const editor = unesc( ( r1.match( /href="([^"]*trp-edit-translation=true[^"]*)"/ ) || [] )[ 1 ] || '' );
+		const ed = editor ? await fetchRetry( editor, { headers: { cookie } } ) : { status: 0 };
+		const tabs = {};
+		for ( const t of [ 'settings', 'status', 'queue', 'review', 'audit', 'pages', 'sitemap' ] ) {
+			const h = await tab( t );
+			const body = h.slice( h.indexOf( 'aitp-wrap' ) );
+			const ids = [ ...body.matchAll( / id=["']([^"']+)["']/g ) ].map( ( m ) => m[ 1 ] );
+			const fors = [ ...body.matchAll( /<label[^>]* for="([^"]+)"/g ) ].map( ( m ) => m[ 1 ] );
+			const bare = body.replace( /<label[\s\S]*?<\/label>/g, '' ).match( /<(?:input|select|textarea)\b[^>]*>/g ) || [];
+			tabs[ t ] = {
+				dup: ids.filter( ( x, i ) => ids.indexOf( x ) !== i ),
+				unnamed: bare.filter( ( x ) => ! /type=["'](hidden|submit)["']/.test( x ) && ! /aria-label/.test( x ) && ! fors.includes( ( x.match( / id="([^"]+)"/ ) || [] )[ 1 ] ) ).map( ( x ) => x.slice( 0, 90 ) ),
+				errors: /Fatal error|<b>(Warning|Notice|Deprecated)<\/b>/.test( h ),
+			};
+		}
+		record( 'tools: the review list leads to the page; every field has a name', { editor, status: ed.status, tabs }, {
+			link_to_the_editor: /\/fr\/[^?]*\?trp-edit-translation=true/.test( editor ) && ed.status === 200,
+			page_link_too: r1.includes( '看这一页' ),
+			unknown_page_has_a_way: /trp-string-translation=true/.test( r1 ),
+			no_duplicate_ids: Object.values( tabs ).every( ( x ) => x.dup.length === 0 ),
+			every_field_named: Object.values( tabs ).every( ( x ) => x.unnamed.length === 0 ),
+			no_php_errors: Object.values( tabs ).every( ( x ) => ! x.errors ),
+		} );
+		ev( 'global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_review"); echo "{}";' );
+
+		// 5. Caches that only clear as a whole: once, when translations have been quiet for a while.
+		const whole = ev( `
+			define("BREEZE_VERSION", "0"); $n = 0; add_action("breeze_clear_all_cache", function () use (&$n) { $n++; });
+			class WpeCommon { public static $n = 0; public static function purge_varnish_cache() { self::$n++; } }
+			define("KINSTA_CACHE_ZONE", "x");
+			$cf = 0; define("CLOUDFLARE_PLUGIN_DIR", "/x"); foreach (apply_filters("cloudflare_purge_everything_actions", array("switch_theme")) as $a) if ($a !== "switch_theme") add_action($a, function () use (&$cf) { $cf++; });
+			AITP_Cache_Purge::clear();
+			$out = array("found" => AITP_Cache_Purge::detected());
+			for ($i = 0; $i < 3; $i++) AITP_Cache_Purge::urls(array("http://localhost:8088/fr/p$i/"));
+			$out["after_urls"] = $n; $out["planned"] = (int) wp_next_scheduled("aitp_purge_whole") - time();
+			wp_clear_scheduled_hook("aitp_purge_whole"); AITP_Cache_Purge::whole_tick();
+			$out["too_early"] = $n; $out["again"] = (int) wp_next_scheduled("aitp_purge_whole") - time();
+			update_option("aitp_purge_whole", array("first" => time() - 900, "last" => time() - 700)); AITP_Cache_Purge::whole_tick();
+			$out["quiet"] = array($n, WpeCommon::$n, $cf); $out["left"] = get_option("aitp_purge_whole", "none"); $out["planned_after"] = wp_next_scheduled("aitp_purge_whole");
+			update_option("aitp_purge_whole", array("first" => time() - 7300, "last" => time() - 5)); AITP_Cache_Purge::whole_tick(); $out["busy_for_hours"] = $n;
+			$out["site"] = AITP_Cache_Purge::site("test"); $out["after_site"] = $n;
+			echo wp_json_encode($out);` );
+		record( 'tools: caches that only clear as a whole are cleared once translating pauses', whole, {
+			told_apart: whole.found.whole.join() === 'Breeze,Cloudflare,WP Engine' && whole.found.whole_only.join() === 'Kinsta',
+			not_after_every_page: whole.after_urls === 0 && whole.planned > 500 && whole.planned <= 600,
+			waits_until_quiet: whole.too_early === 0 && whole.again > 400,
+			cleared_once: whole.quiet.join() === '1,1,1' && whole.left === 'none' && whole.planned_after === false,
+			at_the_latest_after_two_hours: whole.busy_for_hours === 2,
+			wide_changes_clear_at_once: whole.after_site === 3 && whole.site.manual === true,
+		} );
+		ev( 'AITP_Cache_Purge::clear(); echo "{}";' );
+
+		// 6. What the connection test found out, in words; an address inside the own network is pointed out.
+		const h6 = await tab( 'settings' );
+		await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie, referer: ADMIN }, body: new URLSearchParams( { action: 'aitp_test', _wpnonce: ( h6.match( /value="aitp_test"><input type="hidden" name="_wpnonce" value="([a-z0-9]+)"/ ) || [] )[ 1 ] || '' } ) } );
+		const h7 = await tab( 'settings' );
+		const box = ( h7.match( /<ul class="aitp-caps">([\s\S]*?)<\/ul>/ ) || [ '', '' ] )[ 1 ];
+		record( 'tools: abilities of the model in words, private address pointed out', { box: box.replace( /<[^>]+>/g, ' ' ).trim() }, {
+			three_lines_in_words: ( box.match( /<li>/g ) || [] ).length === 3 && ! /schema|thinking_|json/i.test( box ),
+			private_address: h7.includes( '这个地址在你自己的内部网络里' ),
+		} );
+
+		// 7. Without curl's parallel mode: one request after the other, each looking at the clock first.
+		const php = '$t = new AITP_WP_Transport(); $s = AITP_Settings::get(); $u = AITP_Settings::effective_base_url() . "/models/x:generateContent"; $q = array(); foreach (array("a","b","c") as $k) $q[$k] = array("url" => $u, "headers" => array("Content-Type" => "application/json"), "body" => "{}", "timeout" => 10, "not_after" => microtime(true) + ($k === "a" ? 10 : 0.002)); $r = $t->send($q, 3); echo wp_json_encode(array("multi" => function_exists("curl_multi_init"), "types" => array_map(function ($x) { return (string) $x["error_type"]; }, $r), "n" => count($r)));';
+		const noCurl = json( execFileSync( 'docker', [ 'compose', '--profile', 'cli', 'run', '--rm', '-T', '--entrypoint', 'php', 'cli', '-d', 'disable_functions=curl_multi_init', '/usr/local/bin/wp', 'eval', php ], { cwd: DIR, encoding: 'utf8', stdio: [ 'ignore', 'pipe', 'ignore' ] } ) );
+		const withCurl = ev( php );
+		record( 'tools: without parallel requests nothing is sent after the time is up', { noCurl, withCurl }, {
+			one_after_the_other: noCurl.multi === false && noCurl.types.a !== 'skipped' && noCurl.types.b === 'skipped' && noCurl.types.c === 'skipped' && noCurl.n === 3,
+			parallel_as_before: withCurl.multi === true && Object.values( withCurl.types ).every( ( x ) => x !== 'skipped' ),
+		} );
+		ev( 'update_option("aitp_settings", $in["settings"]); update_option("trp_machine_translation_settings", $in["mt"]); echo "{}";', keep );
 	},
 };
 
