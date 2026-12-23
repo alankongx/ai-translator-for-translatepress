@@ -34,7 +34,9 @@ final class AITP_Autofix {
 	const CRON     = 'aitp_autofix_tick';
 	const HISTORY  = 50;
 	const MIN_ROWS = 20; // Smallest batch the monthly limit may shrink one to.
-	const BATCH    = array( 'id' => 0, 'lang' => '', 'reset' => 0, 'urls' => array(), 'ui' => 0, 'pass' => 1, 'before' => 0, 'stalls' => 0, 'secs' => 0, 'next_at' => 0, 'started' => 0, 'chars' => 0, 'fails' => 0, 'wide' => false );
+	const BATCH    = array( 'id' => 0, 'lang' => '', 'reset' => 0, 'urls' => array(), 'again' => array(), 'skip' => array(), 'ui' => 0, 'pass' => 1, 'before' => 0, 'stalls' => 0, 'secs' => 0, 'next_at' => 0, 'started' => 0, 'chars' => 0, 'fails' => 0, 'wide' => false );
+	const SEARCHES_MAX = 200; // Parts of one language's search for lost rows (200 pages, or 8 seconds of the posts' content, each).
+	const MAP_FAILS    = 5;   // Pages in a row that do not load while pages are read, until a page known to work is tried.
 	const GONE_MAX = 5;  // Deleted pages tried before a batch, until the language counts as not loading.
 
 	/** Hooks. */
@@ -85,8 +87,11 @@ final class AITP_Autofix {
 				'rows_ok'     => 0,
 				'left'        => array( 'structured' => 0, 'no_page' => 0 ),
 				'history'     => array(),
-				'mapping'     => null,    // Sample pages being read: lang, items, i, next_at, ok.
+				'mapping'     => null,    // Pages being read to find rows: lang, items, i, next_at, ok, why (sample | search).
 				'mapped'      => array(), // Languages sampled in this run.
+				'searched'    => array(), // Languages with no likely page left to read for their lost rows.
+				'cut'         => array(), // Languages whose search the server ended before it was through.
+				'search'      => null,    // Where the search of a language goes on: lang, from (post id), n (searches so far).
 				'run_wide'    => false,   // A batch of this run had rows on very many pages: clear the whole cache at the end.
 			),
 			is_array( $s ) ? $s : array()
@@ -203,6 +208,10 @@ final class AITP_Autofix {
 		if ( $s['batch'] && ! empty( AITP_Batches::get( (int) $s['batch']['id'] )['rolled_back'] ) ) {
 			$s['batch'] = null; // The owner put that batch back: nothing of it is left to go on with.
 		}
+		if ( $s['batch'] ) {
+			$s['batch']['fails'] = 0; // Counted again: whatever kept the pages from loading may be repaired.
+			$s['batch']['skip']  = array();
+		}
 		$s['status']      = 'running';
 		$s['reason']      = '';
 		$s['started']     = $s['batch'] ? $s['started'] : time();
@@ -211,6 +220,9 @@ final class AITP_Autofix {
 		$s['wait_reason'] = '';
 		$s['run_batches'] = 0;
 		$s['mapped']      = array();
+		$s['searched']    = array();
+		$s['search']      = null;
+		$s['cut']         = array();
 		$s['mapping']     = null;
 		self::save( $s, true );
 		if ( ! wp_next_scheduled( self::CRON ) ) {
@@ -376,12 +388,12 @@ final class AITP_Autofix {
 					continue;
 				}
 				// Also after the last page: rows it could not translate any more would be judged and left.
-				if ( AITP_Spend::reached() && ( (int) $batch['ui'] < count( $batch['urls'] ) || AITP_Audit::batch_check( (int) $batch['id'], false )['left'] > 0 ) ) {
+				if ( AITP_Spend::reached() && ( (int) $batch['ui'] < count( self::round_urls( $batch ) ) || AITP_Audit::batch_check( (int) $batch['id'], false )['left'] > 0 ) ) {
 					$result = 'waiting';
 					$wait   = self::cut_batch( $s );
 					break;
 				}
-				if ( (int) $batch['ui'] < count( $batch['urls'] ) ) {
+				if ( (int) $batch['ui'] < count( self::round_urls( $batch ) ) ) {
 					$budget = self::budget_block( $s );
 					if ( $budget !== '' ) {
 						$wait   = self::wait_for_tomorrow( $s, $budget );
@@ -532,16 +544,36 @@ final class AITP_Autofix {
 			$s['mapped'][] = $lang; // Once per language and run, whatever it finds.
 			$items         = AITP_Pagemap::sample_plan( $lang );
 			if ( $items ) {
-				$s['mapping'] = array( 'lang' => $lang, 'items' => $items, 'i' => 0, 'ok' => 0, 'next_at' => 0 );
-				self::save( $s );
-				( new AITP_WP_Log() )->log( 'info', 'autofix_map', array( 'lang' => $lang, 'pages' => count( $items ) ) );
-				return 'mapping';
+				return self::begin_mapping( $s, $lang, $items, 'sample' );
 			}
 		}
 		if ( ! $pick['ids'] ) {
+			// Only rows on no known page are left: read the pages that most likely show them. One
+			// language or part of the search per call.
+			foreach ( array_diff( $pick['lost'], (array) $s['searched'] ) as $lang ) {
+				$at = isset( $s['search']['lang'] ) && $s['search']['lang'] === $lang ? $s['search'] : array( 'lang' => $lang, 'from' => 0, 'n' => 0 );
+				// Marked before it starts: should the server end this request, the next one goes on
+				// with the next language instead of trying the same again for ever.
+				$s['searched'][] = $lang;
+				$s['cut'][]      = $lang;
+				self::save( $s );
+				$from  = (int) $at['from'];
+				$items = AITP_Pagemap::likely_plan( $lang, AITP_Pagemap::LIKELY_PAGES, $from, (int) $s['started'] );
+				array_pop( $s['cut'] );
+				if ( ( $items || $from ) && (int) $at['n'] < self::SEARCHES_MAX ) {
+					array_pop( $s['searched'] ); // There may be more.
+					$s['search'] = array( 'lang' => $lang, 'from' => $from, 'n' => (int) $at['n'] + 1 );
+				}
+				if ( $items ) {
+					return self::begin_mapping( $s, $lang, $items, 'search' );
+				}
+				self::save( $s );
+				return 'mapping';
+			}
 			self::save( $s );
 			if ( $pick['no_page'] > 0 ) {
-				self::stop( 'no_page' ); // Not "finished": these rows are left, on no known page.
+				// Not "finished": these rows are left, on no known page, or the search for it was cut off.
+				self::stop( $s['cut'] ? 'search_cut' : 'no_page' );
 				return 'stopped';
 			}
 			$s           = self::state();
@@ -643,12 +675,38 @@ final class AITP_Autofix {
 	}
 
 	/**
-	 * Read the next sample page (read only: nothing is translated or saved).
+	 * Start reading pages to learn which rows they show.
+	 *
+	 * @param array  $s     State.
+	 * @param string $lang  Language.
+	 * @param array  $items Pages.
+	 * @param string $why   sample | search.
+	 * @return string mapping
+	 */
+	private static function begin_mapping( array $s, $lang, array $items, $why ) {
+		$s['mapping'] = array( 'lang' => $lang, 'items' => $items, 'i' => 0, 'ok' => 0, 'next_at' => 0, 'why' => $why );
+		self::save( $s );
+		( new AITP_WP_Log() )->log( 'info', 'autofix_map', array( 'lang' => $lang, 'pages' => count( $items ), 'why' => $why ) );
+		return 'mapping';
+	}
+
+	/**
+	 * Read the next page of such a list (read only: nothing is translated or saved).
 	 *
 	 * @param array $s State.
 	 */
 	private static function map_next( array $s ) {
-		$m    = $s['mapping'];
+		$m = $s['mapping'];
+		if ( (int) $m['i'] >= count( $m['items'] ) ) {
+			// The server ended the request while a page known to work was tried (below).
+			if ( ! $m['ok'] ) {
+				self::stop( 'visit_check' );
+				return;
+			}
+			$s['mapping'] = null;
+			self::save( $s );
+			return;
+		}
 		$item = $m['items'][ (int) $m['i'] ];
 		$ok   = AITP_Pagemap::map_one( $item );
 		$s    = self::state(); // A person may have stopped it during the visit.
@@ -657,8 +715,25 @@ final class AITP_Autofix {
 		}
 		$s['mapping']['i']       = (int) $m['i'] + 1;
 		$s['mapping']['ok']      = (int) $m['ok'] + ( $ok ? 1 : 0 );
+		$s['mapping']['bad']     = $ok ? 0 : ( isset( $m['bad'] ) ? (int) $m['bad'] : 0 ) + 1;
 		$s['mapping']['next_at'] = time() + AITP_Pagemap::GAP;
-		if ( $s['mapping']['i'] >= count( $m['items'] ) ) {
+		$over                    = $s['mapping']['i'] >= count( $m['items'] );
+		if ( ! $ok && ( $s['mapping']['bad'] >= self::MAP_FAILS || ( $over && ! $s['mapping']['ok'] ) ) ) {
+			// Only these pages, or does the site not load its own pages any more? Then the run must
+			// not end with "no page shows them".
+			self::save( $s );
+			$check = self::visit_check( $m['lang'] );
+			$s     = self::state();
+			if ( empty( $s['mapping'] ) ) {
+				return;
+			}
+			if ( $check !== '' ) {
+				self::stop( $check );
+				return;
+			}
+			$s['mapping']['bad'] = 0;
+		}
+		if ( $over ) {
 			( new AITP_WP_Log() )->log( 'info', 'autofix_mapped', array( 'lang' => $m['lang'], 'pages' => count( $m['items'] ), 'read' => $s['mapping']['ok'] ) );
 			$s['mapping'] = null;
 		}
@@ -676,13 +751,16 @@ final class AITP_Autofix {
 		$gone = 0;
 		do {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$url = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT url FROM ' . AITP_Schema::table( 'pagemap' ) . ' WHERE lang = %s AND http BETWEEN 200 AND 299 ORDER BY mapped_at DESC LIMIT 1', $lang ) );
+			$url = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT url FROM ' . AITP_Schema::table( 'pagemap' ) . ' WHERE lang = %s AND http BETWEEN 200 AND 299 AND note = \'\' ORDER BY mapped_at DESC LIMIT 1', $lang ) );
 			if ( $url === '' ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$url = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT url FROM ' . AITP_Schema::table( 'queue' ) . ' WHERE lang = %s ORDER BY id LIMIT 1 OFFSET %d', $lang, $gone ) );
 			}
+			if ( $url === '' && ! $gone ) {
+				$url = (string) AITP_Queue::translated_url( home_url( '/' ), $lang ); // No page known yet.
+			}
 			if ( $url === '' ) {
-				return ''; // Nothing known to load; the batch's own visits are checked as before.
+				return ''; // Nothing to load; the batch's own visits are checked as before.
 			}
 			$v = AITP_Queue::visit( $url, $lang, AITP_Queue::page_seconds(), true );
 			if ( ! AITP_Pagemap::is_gone( $v ) ) {
@@ -708,7 +786,7 @@ final class AITP_Autofix {
 	 */
 	private static function visit_next( array $s ) {
 		$batch = $s['batch'];
-		$item  = $batch['urls'][ (int) $batch['ui'] ];
+		$item  = self::round_urls( $batch )[ (int) $batch['ui'] ];
 		$v     = AITP_Queue::visit( $item['url'], $item['lang'], AITP_Queue::page_seconds() );
 		$s     = self::state(); // A person may have stopped it during the visit.
 		if ( ! $s['batch'] || (int) $s['batch']['id'] !== (int) $batch['id'] ) {
@@ -729,8 +807,11 @@ final class AITP_Autofix {
 		$ok_page               = $v['http'] >= 200 && $v['http'] < 300 && ! empty( $v['report'] );
 		if ( AITP_Pagemap::is_gone( $v ) ) {
 			AITP_Pagemap::mark_gone( $item['url'], $item['lang'], $v['http'] ); // Deleted meanwhile: the site itself is fine.
-		} elseif ( ! $ok_page ) {
+		} elseif ( ! $ok_page && empty( $item['own'] ) ) {
 			$s['batch']['fails']++;
+		}
+		if ( ! $ok_page && ! empty( $item['own'] ) ) {
+			$s['batch']['skip'][] = $item['url']; // A guess (see urls_left()): says nothing about the site, not tried again.
 		}
 		if ( (int) $v['translated'] > 0 ) {
 			AITP_Cache_Purge::urls( array( $item['url'] ) );
@@ -760,6 +841,17 @@ final class AITP_Autofix {
 	}
 
 	/**
+	 * Pages of the current round: all pages of the batch first, then only those that show rows
+	 * still untranslated (see AITP_Audit::urls_left()).
+	 *
+	 * @param array $batch Current batch.
+	 * @return array<int,array{url:string,lang:string}>
+	 */
+	public static function round_urls( array $batch ) {
+		return ! empty( $batch['again'] ) ? array_values( (array) $batch['again'] ) : array_values( (array) $batch['urls'] );
+	}
+
+	/**
 	 * All pages of the batch visited once more: another round, or judge the batch.
 	 *
 	 * @param array $s State.
@@ -767,12 +859,19 @@ final class AITP_Autofix {
 	 */
 	private static function end_pass( array $s ) {
 		$batch = $s['batch'];
-		$now_c  = AITP_Audit::batch_check( $batch['id'], false );
+		$now_c  = AITP_Audit::batch_check( $batch['id'], false, true );
 		$stalls = isset( $batch['stalls'] ) ? (int) $batch['stalls'] : 0;
 		$secs   = isset( $batch['secs'] ) ? (int) $batch['secs'] : 0;
 		if ( AITP_Autofix_Logic::after_pass( (int) $batch['pass'], $now_c['untranslated'], (int) $batch['before'], $stalls, $secs ) === 'again' ) {
 			$s['batch']['pass']    = (int) $batch['pass'] + 1;
 			$s['batch']['ui']      = 0;
+			$s['batch']['again']   = AITP_Audit::urls_left( $now_c['rows'], $batch['urls'], $batch['skip'] );
+			$urls                  = array_column( array_merge( $batch['urls'], $s['batch']['again'] ), null, 'url' );
+			if ( count( $urls ) > count( $batch['urls'] ) ) {
+				// Pages added for this round: on record, so their cache is cleared too, now and after an undo.
+				$s['batch']['urls'] = array_values( $urls );
+				AITP_Audit::tag_batch( $batch['id'], array( 'urls' => $s['batch']['urls'] ) );
+			}
 			$s['batch']['stalls']  = AITP_Autofix_Logic::stalls( $stalls, $now_c['untranslated'], (int) $batch['before'] );
 			$s['batch']['before']  = $now_c['untranslated'];
 			$s['batch']['next_at'] = time() + AITP_Autofix_Logic::PASS_GAP;

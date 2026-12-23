@@ -71,6 +71,50 @@ final class AITP_Rules {
 	}
 
 	/**
+	 * Capitals in front of a number that are a word, a unit or an abbreviation, not a product
+	 * code: "NO.100", "DEC2026", "EUR500" and "MOQ-300" are written differently in other languages.
+	 */
+	const NOT_A_CODE = array(
+		'NO', 'NR', 'NUM', 'STEP', 'DAY', 'DAYS', 'WEEK', 'YEAR', 'AGE', 'AGES', 'PACK', 'SET', 'SETS', 'PAIR', 'PCS', 'PC', 'BOX', 'LOT', 'ITEM', 'QTY', 'MOQ',
+		'SIZE', 'PAGE', 'PART', 'FIG', 'TAB', 'LINE', 'VOL', 'VER', 'TOP', 'MAX', 'MIN', 'NEW', 'OFF', 'SAVE', 'FROM', 'OVER', 'PLUS', 'ONLY', 'CODE', 'SALE', 'FREE', 'BUY', 'GET', 'PER', 'FOR', 'EST', 'REF', 'ANTI', 'FALL', 'XMAS', 'HALL', 'ROOM', 'UNIT', 'TEL', 'FAX', 'EXT',
+		'AM', 'PM', 'MM', 'CM', 'M', 'KM', 'ML', 'L', 'G', 'KG', 'LB', 'LBS', 'OZ', 'FT', 'IN', 'SS', 'FW', 'AW', 'EU', 'UN', 'US', 'UK', 'USA', 'VAT',
+		'EC', 'CE', 'EN', 'ISO', 'ASTM', 'ANSI', 'DIN', 'GB', 'UV',
+		'USD', 'EUR', 'GBP', 'CNY', 'RMB', 'JPY', 'AUD', 'CAD', 'HKD', 'TWD', 'SGD', 'NZD', 'CHF', 'INR', 'KRW', 'THB', 'AED', 'SAR', 'MXN', 'BRL', 'TRY', 'RUB', 'PLN', 'SEK', 'NOK', 'DKK', 'ZAR', 'YEN', 'JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUNE', 'JUL', 'JULY', 'AUG', 'SEP', 'SEPT', 'OCT', 'NOV', 'DEC',
+	);
+
+	/**
+	 * Whether a text is only product codes ("OK-11092", also inside tags), with nothing around
+	 * them to translate. It has one right translation: itself. (A real site had "OK-NEW08" as
+	 * "OK-NUEVO08" in Spanish, and "OK-11092" with the "all right" of Arabic.)
+	 *
+	 * Narrower than extract_codes(), since a text like this is never sent and a different
+	 * translation is called certainly wrong: up to four letters first, then at least three
+	 * digits in a row or another part like "-NEW08"; never "3-IN-1", "300PCS" or "STEP-1".
+	 *
+	 * @param string $s Text.
+	 * @return bool
+	 */
+	public static function is_code_only( $s ) {
+		$s = AITP_Text::decode_entities( (string) $s );
+		if ( AITP_Markup::has_readable_attributes( $s ) ) {
+			return false;
+		}
+		$found = 0;
+		$rest  = preg_replace_callback(
+			'~(?<![\p{L}\p{N}])([A-Z]{1,4})(?=[-\d])[A-Z0-9]*(?:[-/.][A-Z0-9]+)*(?![\p{L}\p{N}])~u',
+			function ( $m ) use ( &$found ) {
+				if ( in_array( $m[1], self::NOT_A_CODE, true ) || ! preg_match( '~\d{3}|-[A-Z]+\d{2}~', $m[0] ) ) {
+					return $m[0];
+				}
+				$found++;
+				return '';
+			},
+			AITP_Text::normalize_punct( AITP_Markup::text_only( $s ) )
+		);
+		return $found > 0 && ! preg_match( '~[\p{L}\p{N}]~u', (string) $rest );
+	}
+
+	/**
 	 * Whether a string is only size codes, e.g. "XL" or "S / M / L".
 	 *
 	 * @param string $s Input.

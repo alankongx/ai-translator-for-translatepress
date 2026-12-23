@@ -564,7 +564,7 @@ final class AITP_CLI {
 					}
 				} while ( in_array( $r['result'], array( 'running', 'time', 'rate', 'busy' ), true ) && time() < $end );
 				$s = $r['state'];
-				unset( $s['batch']['urls'] );
+				unset( $s['batch']['urls'], $s['batch']['again'] );
 				WP_CLI::log( wp_json_encode( array( 'result' => $r['result'], 'state' => $s ), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE ) );
 				break;
 			case 'status':

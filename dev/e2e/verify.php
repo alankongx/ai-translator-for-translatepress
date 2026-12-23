@@ -14,7 +14,7 @@ $report = array();
 foreach ( $langs as $l ) {
 	$table = $wpdb->prefix . 'trp_dictionary_en_us_' . strtolower( $l );
 	$rows  = $wpdb->get_results( "SELECT id, original, translated, status FROM $table", ARRAY_A ); // phpcs:ignore
-	$r     = array( 'rows' => count( $rows ), 'status0' => 0, 'status1' => 0, 'status2' => 0, 'mismatch' => 0, 'english_saved' => 0, 'samples' => array() );
+	$r     = array( 'rows' => count( $rows ), 'status0' => 0, 'status1' => 0, 'status2' => 0, 'fixed' => 0, 'mismatch' => 0, 'english_saved' => 0, 'samples' => array() );
 	foreach ( $rows as $row ) {
 		$st = (int) $row['status'];
 		$r[ 'status' . $st ] = ( isset( $r[ 'status' . $st ] ) ? $r[ 'status' . $st ] : 0 ) + 1;
@@ -25,6 +25,9 @@ foreach ( $langs as $l ) {
 			continue; // JSON-LD rows planted by audit-seed.php: not produced by the mock.
 		}
 		$orig     = html_entity_decode( $row['original'], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		if ( $orig === $row['translated'] && ( AITP_Rules::is_code_only( $orig ) || AITP_Translator::fixed_translation( $orig, AITP_Languages::info( $l ) ) !== null ) ) {
+			$r['fixed']++; // Answered by the plugin itself (a product code alone), also while the provider is down.
+		}
 		$expected = aitp_e2e_pseudo( $orig, $l, $terms );
 		$tight = $l === 'ja' || strpos( $l, 'zh' ) === 0;
 		if ( aitp_e2e_norm( $expected, $tight ) !== aitp_e2e_norm( $row['translated'], $tight ) ) {

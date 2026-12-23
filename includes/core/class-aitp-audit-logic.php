@@ -39,7 +39,7 @@ final class AITP_Audit_Logic {
 	 * Any other code (and any code added later) leaves the row for a person: better to repair
 	 * too little than to throw away a good translation.
 	 */
-	const TIER_A_CODES = array( 'empty', 'untranslated', 'english_residue', 'too_short', 'sentences_missing', 'no_letters', 'protected_term_missing', 'placeholder_mismatch', 'link_changed', 'markup_mismatch', 'markup_unbalanced', 'no_translate_changed', 'foreign_script', 'source_residue', 'wrong_script', 'format_leak', 'control_chars', 'ai_mismatch' );
+	const TIER_A_CODES = array( 'empty', 'untranslated', 'english_residue', 'too_short', 'sentences_missing', 'no_letters', 'protected_term_missing', 'placeholder_mismatch', 'link_changed', 'markup_mismatch', 'markup_unbalanced', 'no_translate_changed', 'foreign_script', 'source_residue', 'wrong_script', 'format_leak', 'control_chars', 'ai_mismatch', 'code_changed' );
 
 	/** Codes a page visit cannot repair: always for a person. */
 	const TIER_B_FORCE = array( 'structured_broken' );
@@ -98,14 +98,25 @@ final class AITP_Audit_Logic {
 	public static function check_row( AITP_Validator $v, $original, $translated, array $si, array $ti ) {
 		$original = (string) $original;
 		if ( ! is_string( $translated ) || trim( $translated ) === '' ) {
+			if ( AITP_Markup::is_markup_only( $original ) ) {
+				return null; // Bare tags: TranslatePress keeps nothing of them, and there is nothing to translate.
+			}
 			return array( 'severity' => self::ERROR, 'codes' => array( 'empty' ), 'details' => array() );
 		}
 		if ( AITP_Text::is_structured_data( $original ) && self::json( $original ) !== null ) {
 			$why = self::structured_problem( $original, $translated );
 			return $why === '' ? null : array( 'severity' => self::ERROR, 'codes' => array( 'structured_broken' ), 'details' => array( 'why' => $why ) );
 		}
-		$res  = $v->check( $original, $translated, $si, $ti );
-		$soft = array_values( array_diff( $res['soft'], array( AITP_Validator::CONFIRM_IDENTICAL ) ) );
+		// Half a tag left over from broken page code: nothing in it to translate.
+		if ( AITP_Text::is_tag_fragment( $original ) && AITP_Text::fold( $original ) === AITP_Text::fold( $translated ) ) {
+			return null;
+		}
+		list( $src, $tgt ) = self::as_stored( $original, $translated );
+		$res               = $v->check( $src, $tgt, $si, $ti );
+		$soft              = array_values( array_diff( $res['soft'], array( AITP_Validator::CONFIRM_IDENTICAL ) ) );
+		if ( in_array( 'protected_pattern_missing', $res['hard'], true ) && AITP_Rules::is_code_only( $src ) ) {
+			$res['hard'][] = 'code_changed';
+		}
 		if ( $res['hard'] ) {
 			return array( 'severity' => self::ERROR, 'codes' => array_values( array_unique( array_merge( $res['hard'], $soft ) ) ), 'details' => self::small( $res['details'] ) );
 		}
@@ -114,10 +125,38 @@ final class AITP_Audit_Logic {
 		}
 		// Left exactly as the original. Fine for a name; for a phrase of several words it may
 		// be untranslated text the rules cannot prove (titles full of codes and brands).
-		if ( in_array( AITP_Validator::CONFIRM_IDENTICAL, $res['soft'], true ) && preg_match_all( '~\p{L}{2,}~u', AITP_Markup::text_only( $original ) ) >= 3 ) {
+		if ( in_array( AITP_Validator::CONFIRM_IDENTICAL, $res['soft'], true ) && preg_match_all( '~\p{L}{2,}~u', AITP_Markup::text_only( $src ) ) >= 3 ) {
 			return array( 'severity' => self::SUSPECT, 'codes' => array( 'identical' ), 'details' => array() );
 		}
 		return null;
+	}
+
+	/**
+	 * Original and translation written the same way, so they can be compared.
+	 *
+	 * TranslatePress stores an original with escaped tags as it is ("&lt;trp-post-container
+	 * …&gt;Title&lt;/trp-post-container&gt;", its wrapper around post titles), but the translation
+	 * with real tags; and at times only one of the two has the wrapper. Compared as they are,
+	 * every translated post title would look as if its tags were wrong (real site, 2026-12:
+	 * 5,740 of 9,075 "certainly wrong" rows, all of them false alarms).
+	 *
+	 * Only for this wrapper, and only when the translation has real tags and no escaped ones: a
+	 * translation that lost its tags, or has other tags, is still found.
+	 *
+	 * @param string $original   Original text.
+	 * @param string $translated Stored translation.
+	 * @return string[] Original, translation.
+	 */
+	public static function as_stored( $original, $translated ) {
+		$tag = '~&(?:lt|\#0*60|\#x0*3c);/?[a-z]~i';
+		if ( stripos( $original, 'trp-post-container' ) !== false && preg_match( $tag, $original ) && ! preg_match( $tag, $translated ) && preg_match( '~</?[a-z]~i', $translated ) ) {
+			$original = AITP_Text::decode_entities( $original );
+		}
+		$wrap = '~</?trp-post-container\b[^<>]*>~i';
+		if ( preg_match( $wrap, $translated ) && ! preg_match( $wrap, $original ) ) {
+			$translated = (string) preg_replace( $wrap, '', $translated );
+		}
+		return array( $original, $translated );
 	}
 
 	/**
@@ -388,6 +427,7 @@ final class AITP_Audit_Logic {
 	 * keeps, for example, the language switcher labels of each language as originals of that
 	 * language only). Only "untranslated" was found, the translation equals the original, and
 	 * no other language has this original: a person should look, nothing needs retranslating.
+	 * (A post title inside TranslatePress' wrapper is compared without it, see as_stored().)
 	 *
 	 * @param array|null $f            Finding from check_row().
 	 * @param string     $original     Original.
@@ -396,10 +436,52 @@ final class AITP_Audit_Logic {
 	 * @return array|null The finding to record.
 	 */
 	public static function native_identical( $f, $original, $translated, $in_other ) {
-		if ( ! $f || $in_other || $f['codes'] !== array( 'untranslated' ) || ! is_string( $translated ) || trim( $translated ) !== trim( (string) $original ) ) {
+		if ( ! $f || $in_other || $f['codes'] !== array( 'untranslated' ) || ! self::unchanged( $original, $translated ) ) {
 			return $f;
 		}
 		return array( 'severity' => self::REVIEW, 'codes' => array( 'identical_native' ), 'details' => array() );
+	}
+
+	/**
+	 * Whether a stored translation is the original as it was.
+	 *
+	 * @param string $original   Original.
+	 * @param mixed  $translated Stored translation.
+	 * @return bool
+	 */
+	public static function unchanged( $original, $translated ) {
+		if ( ! is_string( $translated ) ) {
+			return false;
+		}
+		if ( trim( $translated ) === trim( (string) $original ) ) {
+			return true;
+		}
+		if ( stripos( (string) $original, 'trp-post-container' ) === false ) {
+			return false;
+		}
+		list( $o, $t ) = self::as_stored( (string) $original, $translated );
+		return trim( AITP_Text::decode_entities( AITP_Markup::text_only( $o ) ) ) === trim( AITP_Text::decode_entities( AITP_Markup::text_only( $t ) ) );
+	}
+
+	/**
+	 * A stored finding looked at again with the current rules, just before it is repaired: the
+	 * check may have been done by an older version. What others found (the AI, the comparison of
+	 * neighbouring rows, an imported list) stays.
+	 *
+	 * @param string[]   $codes Stored codes.
+	 * @param array|null $f     check_row() of the row now.
+	 * @return array|null Finding to store instead; null: nothing is left of it.
+	 */
+	public static function again( array $codes, $f ) {
+		$others = array_values( array_intersect( $codes, array( 'ai_mismatch', 'shared_translation', 'near_misaligned', 'imported', 'auto_retried' ) ) );
+		if ( ! $f && ! array_diff( $others, array( 'auto_retried' ) ) ) {
+			return null;
+		}
+		return array(
+			'severity' => in_array( 'ai_mismatch', $others, true ) ? self::ERROR : ( $f ? $f['severity'] : self::SUSPECT ),
+			'codes'    => array_values( array_unique( array_merge( $f ? $f['codes'] : array(), $others ) ) ),
+			'details'  => $f ? $f['details'] : array(),
+		);
 	}
 
 	/**

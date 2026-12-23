@@ -125,3 +125,13 @@ test( 'repair: fewest pages that show every reset row', function () {
 	eq( array( 'A' ), array_keys( $cover ), 'on a tie the first page (the post the string belongs to) wins' );
 	eq( array(), AITP_Audit_Logic::cover_pages( array() ) );
 } );
+
+test( 'pages of lost rows: the post a text names itself, and its spellings', function () {
+	eq( 8181, AITP_Autofix_Logic::post_id_in( "&lt;trp-post-container data-trp-post-id=&#039;8181&#039;&gt;OK-22187&lt;/trp-post-container&gt;" ), 'with entities' );
+	eq( 8540, AITP_Autofix_Logic::post_id_in( '<trp-post-container data-trp-post-id="8540">OK-NEW02</trp-post-container> - image 1' ), 'with tags' );
+	eq( 0, AITP_Autofix_Logic::post_id_in( 'OK-22187' ) );
+	eq( 0, AITP_Autofix_Logic::post_id_in( 'data-trp-post-id is the name of an attribute' ) );
+	eq( array( 'OK-22187' ), AITP_Autofix_Logic::spellings( ' OK-22187 ' ) );
+	eq( array( 'Kids’ Frames & More', "Kids' Frames & More", 'Kids’ Frames &amp; More', "Kids' Frames &amp; More" ), AITP_Autofix_Logic::spellings( 'Kids&#8217; <b>Frames</b> &#038; More' ) );
+	eq( array(), AITP_Autofix_Logic::spellings( '<br />' ) );
+} );

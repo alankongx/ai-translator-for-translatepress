@@ -19,6 +19,15 @@ class AITP_TP_Engine extends TRP_Machine_Translator {
 
 	const ENGINE = 'aitp';
 
+	/** Seconds the single texts may use on a page view before the page text had its turn. */
+	const FEW_SECONDS = 3;
+
+	/** Calls with more texts than this are never held back. */
+	const FEW = 10;
+
+	/** @var float Seconds used by single texts so far on this page view. */
+	private static $few_spent = 0.0;
+
 	/**
 	 * @param array       $new_strings          key => decoded string (keys preserved).
 	 * @param string      $target_language_code TranslatePress language code, e.g. es_MX.
@@ -52,6 +61,17 @@ class AITP_TP_Engine extends TRP_Machine_Translator {
 			}
 		}
 
+		// The address, the page title and each text of the structured data come one by one before
+		// the page text, and TranslatePress (3.3.5+) stops translating a page after 10 seconds in
+		// all. On a page with a few questions and answers in its structured data they used up the
+		// time, and the visitor got the whole page text untranslated (hosted test site,
+		// 2026-12-22: 5 requests, 13 s, not one line of the text). So once they used FEW_SECONDS
+		// together, no further one starts until the page text had its turn.
+		$few = ! AITP_Plugin::$page_text && count( $new_strings ) <= self::FEW && AITP_Plugin::visitor_waits();
+		if ( $few && self::$few_spent >= self::FEW_SECONDS ) {
+			return array(); // These stay untranslated until the next view.
+		}
+		$began    = microtime( true );
 		$lock     = method_exists( $this, 'get_machine_translation_lock_timeout' ) ? (int) $this->get_machine_translation_lock_timeout() : 60;
 		$budget   = AITP_Plugin::instance()->time_budget( $lock );
 		$names    = array(
@@ -59,6 +79,9 @@ class AITP_TP_Engine extends TRP_Machine_Translator {
 			'target' => $this->english_name( $target_language_code ),
 		);
 		$result   = $translator->translate( $new_strings, $source_language_code, $target_language_code, microtime( true ) + $budget, $names );
+		if ( $few ) {
+			self::$few_spent += microtime( true ) - $began;
+		}
 
 		/**
 		 * Fires after a batch was processed (for monitoring).

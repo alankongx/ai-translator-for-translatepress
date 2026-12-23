@@ -49,3 +49,30 @@ add_filter(
 	},
 	5
 );
+
+// The add-on also translates the structured data of a page: every name, description and text by
+// itself, while TranslatePress walks through the page (before the page text). Same way here, when
+// the option aitp_e2e_ldjson is set.
+add_filter(
+	'trp_process_other_text_nodes',
+	function ( $row ) {
+		$parent = get_option( 'aitp_e2e_ldjson' ) ? $row->parent() : null;
+		if ( ! $parent || $parent->tag !== 'script' || ! isset( $parent->attr['type'] ) || $parent->attr['type'] !== 'application/ld+json' ) {
+			return $row;
+		}
+		$data = json_decode( trp_full_trim( $row->outertext ), true );
+		if ( is_array( $data ) ) {
+			$render = TRP_Translate_Press::get_trp_instance()->get_component( 'translation_render' );
+			array_walk_recursive(
+				$data,
+				function ( &$value, $key ) use ( $render ) {
+					if ( in_array( $key, array( 'name', 'description', 'text' ), true ) ) {
+						$value = $render->translate_page( $value );
+					}
+				}
+			);
+			$row->outertext = trp_safe_json_encode( $data );
+		}
+		return $row;
+	}
+);

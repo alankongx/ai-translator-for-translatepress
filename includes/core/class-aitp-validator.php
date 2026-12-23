@@ -29,6 +29,13 @@ final class AITP_Validator {
 	 */
 	const ALREADY_TARGET = 'already_target';
 
+	/**
+	 * Soft review flag: the same words with more capitals ("Related products" → "Related
+	 * Products" for German). Right for a borrowed term, wrong for plain English: asked once like
+	 * CONFIRM_IDENTICAL, then kept for a person to look at.
+	 */
+	const CAPITALS = 'capitals_only';
+
 	/** @var AITP_Rules */
 	private $rules;
 
@@ -46,6 +53,17 @@ final class AITP_Validator {
 		'such', 'each', 'every', 'both', 'very', 'just', 'been', 'being', 'were', 'was', 'are', 'its',
 		'can', 'all', 'any', 'some', 'how', 'why', 'who', 'not', 'for', 'her', 'she', 'his', 'out',
 		'over', 'under', 'does', 'did',
+	);
+
+	/**
+	 * More words that show plain English in a short text (see adapted()).
+	 *
+	 * @var string[]
+	 */
+	private static $en_plain_words = array(
+		'to', 'in', 'of', 'on', 'by', 'at', 'or', 'an', 'is', 'it', 'us', 'we', 'my', 'me', 'be', 'if', 'as', 'up', 'no', 'yes', 'off',
+		'get', 'add', 'buy', 'see', 'shop', 'read', 'learn', 'view', 'order', 'contact', 'make', 'find', 'choose', 'download',
+		'now', 'new', 'free', 'best', 'fast', 'need', 'made',
 	);
 
 	/**
@@ -277,7 +295,13 @@ final class AITP_Validator {
 				$details['foreign_script'] = $script;
 				break;
 			}
-			if ( $n >= max( 4, 0.2 * $s_scripts[ $script ] ) ) {
+			// Words quoted from another language in the source ("a VAT invoice (增值税发票)") are kept
+			// on purpose, as they are. Not the source language's own writing, not a source mostly
+			// written in this script, nothing in this script that the source does not have, and not
+			// the whole answer (only the quoted words given back for "VAT invoice (增值税发票)").
+			$quoted = ! in_array( $script, $si['scripts'], true ) && 2 * $s_scripts[ $script ] <= array_sum( $s_scripts )
+				&& $n <= $s_scripts[ $script ] && array_sum( $t_scripts ) > $n && AITP_Text::runs_within( $script, $t_an, $s_an );
+			if ( ! $quoted && $n >= max( 4, 0.2 * $s_scripts[ $script ] ) ) {
 				$hard[]                   = 'source_residue';
 				$details['residue_script'] = $script;
 				break;
@@ -298,9 +322,9 @@ final class AITP_Validator {
 		$untranslated = $this->untranslated( $s_text, $t_text, $s_an, $t_an, $si, $ti );
 		if ( $untranslated === self::CONFIRM_IDENTICAL ) {
 			$soft[] = self::CONFIRM_IDENTICAL;
-		} elseif ( $untranslated === self::ALREADY_TARGET ) {
+		} elseif ( $untranslated === self::ALREADY_TARGET || $untranslated === self::CAPITALS ) {
 			$soft[] = self::CONFIRM_IDENTICAL;
-			$soft[] = self::ALREADY_TARGET;
+			$soft[] = $untranslated;
 		} elseif ( $untranslated !== '' ) {
 			$hard[] = $untranslated;
 		}
@@ -443,6 +467,47 @@ final class AITP_Validator {
 	}
 
 	/**
+	 * The same words, but written the way the target language writes them: German joins and
+	 * capitalises borrowed nouns ("SKU management" → "SKU-Management", "landed cost" → "Landed
+	 * Cost"), Spanish opens a question ("¿Reversible?"), French spaces it ("Certifications ?").
+	 * That can be a translation. The model is asked once more, like for a name left as it is;
+	 * where only capitals were added, a person should look as well.
+	 *
+	 * Only these signs count. English copied with other quotes, dashes or a small hyphen
+	 * ("Contact sales-team") is still untranslated, and so is anything with a plain English word.
+	 *
+	 * @param string $s    Source text.
+	 * @param string $t    Translation (same words as the source).
+	 * @param string $s_an Source, analysis text.
+	 * @param array  $ti   Target info.
+	 * @return string '' (no), CONFIRM_IDENTICAL or CAPITALS.
+	 */
+	private function adapted( $s, $t, $s_an, array $ti ) {
+		$all = preg_match_all( '~\p{L}+~u', $s_an, $m ) ? array_map( array( 'AITP_Text', 'lower' ), $m[0] ) : array();
+		if ( count( $all ) > 5 || array_intersect( $all, self::$en_function_words ) || array_intersect( $all, self::$en_plain_words ) ) {
+			return '';
+		}
+		$n = function ( $re, $x ) {
+			return (int) preg_match_all( $re, $x );
+		};
+		$s = AITP_Text::normalize_punct( $s );
+		$t = AITP_Text::normalize_punct( $t );
+		switch ( $ti['base'] ) {
+			case 'de':
+				$cap = '~(?<![\p{L}\p{N}\'’])\p{Lu}~u';
+				if ( $n( $cap, $t ) <= $n( $cap, $s ) || $n( '~-\p{Ll}~u', $t ) > $n( '~-\p{Ll}~u', $s ) ) {
+					return '';
+				}
+				return $n( '~\p{L}-\p{Lu}~u', $t ) > $n( '~\p{L}-\p{Lu}~u', $s ) ? self::CONFIRM_IDENTICAL : self::CAPITALS;
+			case 'es':
+				return $n( '~[¿¡]~u', $t ) > $n( '~[¿¡]~u', $s ) ? self::CONFIRM_IDENTICAL : '';
+			case 'fr':
+				return $n( '~\s[?!:;]~u', $t ) > $n( '~\s[?!:;]~u', $s ) ? self::CONFIRM_IDENTICAL : '';
+		}
+		return '';
+	}
+
+	/**
 	 * Whether a text shows clear signs of being written in the target language already and
 	 * none of being English when the source language is English.
 	 *
@@ -526,7 +591,7 @@ final class AITP_Validator {
 	}
 
 	/**
-	 * @return string '' when fine, a hard code, CONFIRM_IDENTICAL or ALREADY_TARGET.
+	 * @return string '' when fine, a hard code, CONFIRM_IDENTICAL, ALREADY_TARGET or CAPITALS.
 	 */
 	private function untranslated( $s_text, $t_text, $s_an, $t_an, array $si, array $ti ) {
 		if ( $si['base'] === $ti['base'] ) {
@@ -575,6 +640,10 @@ final class AITP_Validator {
 			// left unchanged still falls through to the hard rules below.
 			if ( $this->already_in_target( $s_an, $si, $ti ) ) {
 				return self::ALREADY_TARGET;
+			}
+			$adapted = $this->adapted( $s_text, $t_text, $s_an, $ti );
+			if ( $adapted !== '' ) {
+				return $adapted;
 			}
 			if ( count( $lower_words ) >= 2 || ( count( $lower_words ) >= 1 && count( $words ) >= 2 ) ) {
 				return 'untranslated';
@@ -693,6 +762,7 @@ final class AITP_Validator {
 				return 'Translate all of the text into ' . $lang . '; keep only names, brands and codes unchanged.';
 			case self::CONFIRM_IDENTICAL:
 			case self::ALREADY_TARGET:
+			case self::CAPITALS:
 				return 'Your previous answer was identical to the source. If this is a name, brand or code that must stay unchanged, or the text is already written in ' . $lang . ', return it unchanged; otherwise translate it into ' . $lang . '.';
 			case 'too_short':
 			case 'sentences_missing':

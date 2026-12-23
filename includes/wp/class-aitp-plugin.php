@@ -25,6 +25,9 @@ final class AITP_Plugin {
 		return self::$instance;
 	}
 
+	/** @var bool Whether TranslatePress has come to the text of the page itself (see page_text_turn()). */
+	public static $page_text = false;
+
 	/** Oldest TranslatePress release with the engine API this plugin relies on (lock timeout). */
 	const MIN_TP = '3.3.5';
 
@@ -44,11 +47,37 @@ final class AITP_Plugin {
 		return true;
 	}
 
+	/**
+	 * Whether a visitor is waiting for this page. Background visits have time, and people working
+	 * in the admin or the TranslatePress editor ask for single texts on purpose.
+	 *
+	 * @return bool
+	 */
+	public static function visitor_waits() {
+		return ! AITP_Queue::is_warm() && ! is_admin() && ! wp_doing_ajax() && ! wp_doing_cron() && ! ( defined( 'REST_REQUEST' ) && REST_REQUEST ) && ! ( defined( 'WP_CLI' ) && WP_CLI );
+	}
+
+	/**
+	 * TranslatePress runs this filter right before it has a list of texts translated. For the
+	 * texts of structured data the document is just that text; the page itself has a <body>.
+	 *
+	 * @param array $info Texts and nodes (returned unchanged).
+	 * @param mixed $html Parsed document.
+	 * @return array
+	 */
+	public static function page_text_turn( $info, $html = null ) {
+		if ( ! self::$page_text && is_object( $html ) && method_exists( $html, 'find' ) && $html->find( 'body', 0 ) ) {
+			self::$page_text = true;
+		}
+		return $info;
+	}
+
 	/** Register hooks. */
 	public function boot() {
 		add_action( 'plugins_loaded', array( 'AITP_Schema', 'maybe_upgrade' ), 5 );
 		add_filter( 'trp_machine_translation_engines', array( $this, 'add_engine' ), 30 );
 		add_filter( 'trp_automatic_translation_engines_classes', array( $this, 'add_engine_class' ), 30 );
+		add_filter( 'trp_translateable_strings', array( __CLASS__, 'page_text_turn' ), 1, 2 );
 		add_action( 'aitp_daily', array( $this, 'daily_cleanup' ) );
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'init', array( __CLASS__, 'remember_shortcodes' ), 999 );
@@ -215,6 +244,7 @@ final class AITP_Plugin {
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . AITP_Schema::table( 'cache' ) . ' WHERE created_at < %s', gmdate( 'Y-m-d H:i:s', time() - 60 * DAY_IN_SECONDS ) ) );
 		$wpdb->query( $wpdb->prepare( 'DELETE FROM ' . AITP_Schema::table( 'failures' ) . ' WHERE updated_at < %s', gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS ) ) );
 		// phpcs:enable
+		AITP_Audit::recheck_due();
 		self::heal_cron();
 	}
 

@@ -123,6 +123,42 @@ final class AITP_Markup {
 	}
 
 	/**
+	 * Whether a string is nothing but tags ("</body>", '<?xml version="1.0"?>'): no text, and no
+	 * attribute a reader would see (alt, title …). There is nothing in it to translate.
+	 *
+	 * @param string $s Input.
+	 * @return bool
+	 */
+	public static function is_markup_only( $s ) {
+		$s = trim( AITP_Text::decode_entities( $s ) );
+		if ( $s === '' || $s[0] !== '<' ) {
+			return false;
+		}
+		$s = (string) preg_replace( '~<\?xml\b[^<>]*\?>|<!doctype\b[^<>]*>~i', '', $s );
+		foreach ( self::tokenize( $s ) as $t ) {
+			if ( $t['type'] === 'text' && trim( $t['value'] ) !== '' ) {
+				return false;
+			}
+		}
+		return ! self::has_readable_attributes( $s );
+	}
+
+	/**
+	 * Whether a tag carries text a reader sees or hears (alt, title …).
+	 *
+	 * @param string $s Input.
+	 * @return bool
+	 */
+	public static function has_readable_attributes( $s ) {
+		foreach ( self::tokenize( $s ) as $t ) {
+			if ( $t['type'] === 'tag' && array_intersect( array_keys( array_filter( $t['attrs'] ) ), self::$translatable_attributes ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Whether non-void tags open and close in a properly nested order.
 	 *
 	 * @param string $s Input.

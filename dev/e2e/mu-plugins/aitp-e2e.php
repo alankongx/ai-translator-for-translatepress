@@ -146,6 +146,44 @@ if ( get_option( 'aitp_e2e_purge_fault' ) ) {
 		}
 	);
 }
+// Visitor probe (0.7.0): ?aitp_e2e_few=N asks the engine for N single texts and then for the (short)
+// page text, as TranslatePress does for the address, title and structured data of a page. The
+// option holds failure keys: which of them hold a text back while a visitor waits.
+add_action(
+	'template_redirect',
+	function () {
+		if ( ! get_option( 'aitp_e2e_few_probe' ) || ! isset( $_GET['aitp_e2e_few'] ) ) {
+			return;
+		}
+		$e   = new AITP_TP_Engine( get_option( 'trp_settings' ) );
+		$out = array( 'few' => array(), 'ms' => array(), 'held' => array() );
+		foreach ( (array) get_option( 'aitp_e2e_few_probe' ) as $k ) {
+			$out['held'][] = ( new AITP_WP_Failures() )->held( (string) $k );
+		}
+		$turn = function ( $html ) { // What TranslatePress does before it has a list of texts translated.
+			apply_filters( 'trp_translateable_strings', array( 'translateable_strings' => array(), 'nodes' => array() ), TranslatePress\str_get_html( $html ), 'data-no-translation', 'fr_FR', 'fr_FR', null );
+		};
+		for ( $i = 1; $i <= (int) $_GET['aitp_e2e_few']; $i++ ) {
+			$t            = microtime( true );
+			$texts        = array( 'q' => 'Question number ' . $i . ' about sunglasses for kids' );
+			if ( $i === 2 ) { // An answer with three paragraphs is still not the page text.
+				$texts += array( 'p1' => 'First paragraph of the long answer', 'p2' => 'Second paragraph of the long answer' );
+			}
+			$turn( '<p>' . implode( '</p><p>', $texts ) . '</p>' );
+			$out['few'][] = count( $e->translate_array( $texts, 'fr_FR', 'en_US' ) );
+			$out['ms'][]  = (int) round( 1000 * ( microtime( true ) - $t ) );
+		}
+		$text = array();
+		foreach ( array( 'small faces', 'bright days' ) as $x ) {
+			array_push( $text, 'Frames for ' . $x, 'Lenses for ' . $x );
+		}
+		$turn( '<html><head><title>x</title></head><body><p>' . implode( '</p><p>', $text ) . '</p></body></html>' );
+		$out['text']  = count( $e->translate_array( $text, 'fr_FR', 'en_US' ) );
+		$out['after'] = count( $e->translate_array( array( 'z' => 'One more single text at the end' ), 'fr_FR', 'en_US' ) );
+		wp_send_json( $out );
+	},
+	1
+);
 // Header probe (0.6.4 F07): ?aitp_e2e_purge=N hands N page addresses to AITP_Cache_Purge::urls();
 // ?aitp_e2e_raw=N calls LiteSpeed's purge_url N times in one request (how 0.6.3 cleared a list);
 // ?aitp_e2e_crontick=1 runs the background step as WP-Cron would.
@@ -177,4 +215,38 @@ add_action(
 		wp_send_json( AITP_Cache_Purge::urls( $urls ) );
 	},
 	99
+);
+
+/*
+ * Pages whose name starts with "lost-" stay out of the theme's menu (it lists every page), so
+ * their titles are shown on their own page only.
+ */
+add_filter(
+	'get_pages',
+	function ( $pages ) {
+		return array_values(
+			array_filter(
+				(array) $pages,
+				function ( $p ) {
+					return ! is_object( $p ) || strpos( (string) $p->post_name, 'lost-' ) !== 0;
+				}
+			)
+		);
+	}
+);
+
+/*
+ * Option aitp_e2e_block_visits: signed internal visits whose address contains it are refused, as a
+ * firewall would ("/" = all of them).
+ */
+add_action(
+	'plugins_loaded',
+	function () {
+		$block = (string) get_option( 'aitp_e2e_block_visits', '' );
+		if ( $block !== '' && ! empty( $_SERVER['HTTP_X_AITP_WARM'] ) && strpos( $_SERVER['REQUEST_URI'], $block ) !== false ) {
+			status_header( 403 );
+			exit( 'blocked' );
+		}
+	},
+	1
 );

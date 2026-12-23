@@ -160,6 +160,41 @@ final class AITP_Autofix_Logic {
 	}
 
 	/**
+	 * The post a text of the dictionary names itself: TranslatePress wraps some titles as
+	 * <trp-post-container data-trp-post-id='123'>, stored as such or with entities.
+	 *
+	 * @param string $text Original as stored.
+	 * @return int Post id, 0 = none.
+	 */
+	public static function post_id_in( $text ) {
+		$text = (string) $text;
+		if ( strpos( $text, 'data-trp-post-id' ) === false ) {
+			return 0;
+		}
+		return preg_match( '/data-trp-post-id\s*=\s*["\']?(\d+)/', html_entity_decode( $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ), $m ) ? (int) $m[1] : 0;
+	}
+
+	/**
+	 * How a text of a page may be spelled in the posts table: without tags and entities, with
+	 * the straight quotes and dashes WordPress turns into typographic ones, and with "&amp;".
+	 *
+	 * @param string $text Original as stored.
+	 * @return string[] Different spellings; empty when nothing is left of it.
+	 */
+	public static function spellings( $text ) {
+		$plain = trim( strip_tags( html_entity_decode( (string) $text, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.strip_tags_strip_tags -- core/ runs without WordPress.
+		if ( $plain === '' ) {
+			return array();
+		}
+		$typed = strtr( $plain, array( '’' => "'", '‘' => "'", '“' => '"', '”' => '"', '–' => '-', '—' => '--', '…' => '...' ) );
+		$out   = array( $plain, $typed );
+		foreach ( array( $plain, $typed ) as $s ) {
+			$out[] = str_replace( '&', '&amp;', $s );
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/**
 	 * Sample of pages to read when most wrong rows of a language are on no known page: the
 	 * home page and a few pages of each kind (post type, taxonomy), in the queue's order.
 	 *

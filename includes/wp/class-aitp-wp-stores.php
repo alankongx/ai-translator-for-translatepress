@@ -68,6 +68,16 @@ final class AITP_WP_Failures implements AITP_Failure_Store {
 	private $ahead = array();
 
 	/**
+	 * "Out of time" holds a text back only while a visitor waits: a background visit has the
+	 * time to ask twice.
+	 *
+	 * @return string SQL condition.
+	 */
+	private static function binding() {
+		return AITP_Plugin::visitor_waits() ? '1 = 1' : "reason <> 'deferred'";
+	}
+
+	/**
 	 * Read many entries with few queries; the next held() of each answers from here.
 	 *
 	 * @param string[] $keys Keys.
@@ -78,7 +88,7 @@ final class AITP_WP_Failures implements AITP_Failure_Store {
 		foreach ( array_chunk( array_values( array_unique( $keys ) ), 200 ) as $part ) {
 			$this->ahead += array_fill_keys( $part, 0 );
 			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
-			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT fkey, next_retry_at FROM ' . AITP_Schema::table( 'failures' ) . ' WHERE fkey IN (' . implode( ',', array_fill( 0, count( $part ), '%s' ) ) . ')', $part ), ARRAY_A );
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT fkey, next_retry_at FROM ' . AITP_Schema::table( 'failures' ) . ' WHERE ' . self::binding() . ' AND fkey IN (' . implode( ',', array_fill( 0, count( $part ), '%s' ) ) . ')', $part ), ARRAY_A );
 			foreach ( (array) $rows as $r ) {
 				$this->ahead[ $r['fkey'] ] = (int) $r['next_retry_at'];
 			}
@@ -91,7 +101,7 @@ final class AITP_WP_Failures implements AITP_Failure_Store {
 			unset( $this->ahead[ $fkey ] );
 			return $next > time();
 		}
-		$next = $wpdb->get_var( $wpdb->prepare( 'SELECT next_retry_at FROM ' . AITP_Schema::table( 'failures' ) . ' WHERE fkey = %s', $fkey ) );
+		$next = $wpdb->get_var( $wpdb->prepare( 'SELECT next_retry_at FROM ' . AITP_Schema::table( 'failures' ) . ' WHERE ' . self::binding() . ' AND fkey = %s', $fkey ) );
 		return $next !== null && (int) $next > time();
 	}
 	public function failed( $fkey, array $info ) {

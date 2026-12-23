@@ -33,6 +33,7 @@ async function fetchRetry( url, opts ) {
 	}
 }
 const reset = () => { wp( 'eval-file', '/e2e/reset.php' ); return fetchRetry( MOCK + '/__mock/reset', { method: 'POST' } ); };
+const mockResetOnly = () => fetchRetry( MOCK + '/__mock/reset', { method: 'POST' } );
 const mock = ( cfg ) => fetchRetry( MOCK + '/__mock/config', { method: 'POST', body: JSON.stringify( cfg ) } );
 const mockStats = async () => ( await fetchRetry( MOCK + '/__mock/stats' ) ).json();
 const verify = ( langs ) => json( wp( 'eval-file', '/e2e/verify.php', langs.join( ',' ) ) );
@@ -120,7 +121,7 @@ const S = {
 			}
 			// Recovery: provider healthy again, admin presses "retry now" (or the backoff expires).
 			await mock( { mode: 'ok' } );
-			wp( 'eval', 'global $wpdb; delete_option("aitp_breaker"); $wpdb->query("DELETE FROM {$wpdb->prefix}aitp_failures"); echo 1;' );
+			wp( 'eval', 'global $wpdb; delete_option("aitp_breaker"); $wpdb->query("DELETE FROM {$wpdb->prefix}aitp_failures"); $wpdb->query("DELETE FROM {$wpdb->prefix}trp_machine_translation_locks"); echo 1;' ); // TranslatePress keeps a page's texts for 50 s once one of them was saved.
 			const v2 = await visit( c.lang, page );
 			if ( blocked !== null ) await visit( c.lang, 'okay-collection' );
 			const after = verify( [ c.lang ] )[ c.lang ];
@@ -133,7 +134,7 @@ const S = {
 				recovered: after.status1 >= after.rows * 0.95,
 			};
 			if ( c.expect === 'all' ) checks.all_translated_first_visit = ver.status1 >= ver.rows * 0.95;
-			if ( c.expect === 'none' ) checks.nothing_saved = ver.status1 === 0;
+			if ( c.expect === 'none' ) checks.nothing_saved = ver.status1 === ver.fixed;
 			if ( c.mode === 'e429' ) checks.breaker_open = st.breaker.status === 'open';
 			if ( c.mode === 'e401' ) checks.breaker_paused = st.breaker.status === 'paused';
 			if ( c.mode === 'e429' || c.mode === 'e401' ) checks.at_most_one_wave = ms.requests <= 3;
@@ -408,7 +409,7 @@ const S = {
 
 		// Fully translated site (backfill queue), then plant the HHG failure types.
 		await reset();
-		wp( 'eval', 'global $wpdb; foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_lock","aitp_repair_batches","aitp_audit_settings") as $o) delete_option($o); echo 1;' );
+		wp( 'eval', 'global $wpdb; foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_lock","aitp_repair_batches","aitp_audit_settings") as $o) delete_option($o); echo 1;' ); // Every language: another group may have left only one.
 		q( 'sync' );
 		q( 'start' );
 		json( q( 'run', '--ignore-rate', '--minutes=8' ) );
@@ -830,6 +831,109 @@ const S = {
 		} );
 		for ( const [ id ] of auto ) a( 'rollback', id );
 		af( 'settings', '--enabled=0' );
+
+		// 4b. A title TranslatePress links to no post, on a page nobody mapped and the queue does not list:
+		//     the auto repair reads the page of that post by itself, then repairs the row there. A text
+		//     that is on no page at all is left, and nothing is translated outside those pages.
+		const FT = 'Sizing card ninety three';
+		const FL = 'A line that is on no page any more';
+		wp( 'eval', `foreach (array('lost-card' => '${ FT }', 'lost-line' => 'Gone soon') as $n => $t) { $p = get_page_by_path($n); if ($p) wp_delete_post($p->ID, true); wp_insert_post(array('post_type' => 'page', 'post_status' => 'publish', 'post_name' => $n, 'post_title' => $t, 'post_content' => '')); } echo 1;` );
+		opt( 'aitp_e2e_footer', [ [ FT, 'lost-card' ], [ FL, 'lost-line' ] ] );
+		await visit( L, 'lost-card' );
+		await visit( L, 'lost-line' );
+		// No link to any post, not even to the pages of an earlier run.
+		const unlink = ( ...texts ) => wp( 'eval', `global $wpdb; foreach (${ '[' + texts.map( ( t ) => `'${ t }'` ).join( ',' ) + ']' } as $x) $wpdb->query($wpdb->prepare("DELETE m FROM {$wpdb->prefix}trp_original_meta m JOIN {$wpdb->prefix}trp_original_strings o ON o.id = m.original_id WHERE o.original = %s", $x)); echo 1;` );
+		unlink( FT, FL );
+		wp( 'eval', '$p = get_page_by_path("lost-line"); wp_delete_post($p->ID, true); global $wpdb; foreach (array("audit","pagemap","pagestr") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); $wpdb->query("TRUNCATE {$wpdb->prefix}trp_machine_translation_locks"); echo 1;' );
+		opt( 'aitp_e2e_footer', [ [ FT, 'lost-card' ] ] );
+		const rowT = h( 'find', L, FT );
+		const rowL = h( 'find', L, FL );
+		h( 'set', L, rowT.id, 1, FT );
+		h( 'set', L, rowL.id, 1, FL );
+		a( 'import', h( 'cand', L, `${ rowT.id },${ rowL.id }` ).file );
+		af( 'settings', '--enabled=1', `--languages=${ L }`, '--batch=20', '--max-batches=0' );
+		// First while the site cannot load its own pages: that is why it stops, not "no page shows them".
+		opt( 'aitp_e2e_block_visits', '/' );
+		wp( 'aitp', 'autofix', 'start' );
+		const refusedRun = af( 'run', '--ignore-rate', '--minutes=5' );
+		const cardStage = json( wp( 'eval', 'echo wp_json_encode(array("reason" => AITP_Autofix::state()["reason"], "searched" => AITP_Autofix::state()["searched"]));' ) );
+		// The request ended by the server between the last page and that check: the next step must not crash on it.
+		const cutOff = json( wp( 'eval', '$s = AITP_Autofix::state(); $s["status"] = "running"; $s["reason"] = ""; $s["mapping"] = array("lang" => "fr_FR", "items" => array(array("url" => "x", "source_url" => "x", "lang" => "fr_FR", "object_type" => "post", "object_id" => 1)), "i" => 1, "ok" => 0, "next_at" => 0, "why" => "search"); update_option("aitp_autofix_state", $s, false); AITP_Autofix::step(20); $s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "reason" => $s["reason"]));' ) );
+		opt( 'aitp_e2e_block_visits', '' ); // The owner repairs it and starts again: the pages that failed are read again.
+		record( 'pagemap: a search while the site cannot load its own pages says so', { status: refusedRun.state.status, reason: refusedRun.state.reason, cardStage, cutOff, T: h( 'find', L, FT ).status }, {
+			stopped_for_that: refusedRun.state.status === 'stopped' && refusedRun.state.reason === 'visit_check',
+			cut_off_there: cutOff.status === 'stopped' && cutOff.reason === 'visit_check',
+			nothing_reset: h( 'find', L, FT ).status === '1' && h( 'find', L, FT ).translated === FT,
+		} );
+		h( 'visits', 'clear' );
+		wp( 'aitp', 'autofix', 'start' );
+		const lost = af( 'run', '--ignore-rate', '--minutes=5' );
+		const visitsT = h( 'visits' ).visits;
+		const nowT = h( 'find', L, FT );
+		const nowL = h( 'find', L, FL );
+		const again = json( wp( 'eval', `echo wp_json_encode(array("n" => count(AITP_Pagemap::likely_plan("${ L }")), "lost" => AITP_Audit::homeless("${ L }")));` ) );
+		record( 'pagemap: the page of a lost title is found by itself', { meta: [ rowT.meta, rowL.meta ], result: lost.result, status: lost.state.status, reason: lost.state.reason, left: lost.state.left, T: [ nowT.status, nowT.translated ], L: [ nowL.status, nowL.translated ], again, visits: visitsT.filter( ( v ) => v.includes( 'lost-card' ) ) }, {
+			linked_to_no_post: rowT.meta === 0 && rowL.meta === 0,
+			repaired: nowT.status === '1' && nowT.translated !== FT && nowT.translated !== '',
+			read_before_reset: visitsT.some( ( v ) => v.includes( 'lost-card' ) && v.includes( 'aitp_map=1' ) ),
+			translated_only_there: visitsT.filter( ( v ) => ! v.includes( 'aitp_map=1' ) ).length > 0 && visitsT.filter( ( v ) => ! v.includes( 'aitp_map=1' ) ).every( ( v ) => v.includes( 'lost-card' ) ),
+			the_other_untouched: nowL.status === '1' && nowL.translated === FL,
+			ends_and_says_so: lost.state.status === 'stopped' && lost.state.reason === 'no_page' && lost.state.left.no_page === 1,
+			no_page_twice: again.n === 0 && again.lost.length === 1 && again.lost[ 0 ] === FL,
+		} );
+		for ( const [ id ] of Object.entries( batches() ).filter( ( [ , b ] ) => b.auto && ! b.rolled_back ) ) a( 'rollback', id );
+		af( 'settings', '--enabled=0' );
+		wp( 'eval', '$p = get_page_by_path("lost-card"); wp_delete_post($p->ID, true); echo 1;' );
+		opt( 'aitp_e2e_footer', [ [ FA, '' ], [ FB, 'okay-home' ] ] );
+
+		// 4c. A title seen on another page by chance only (WooCommerce shows other related products on
+		//     every view): not there any more when the batch comes, so the next round goes to its own page.
+		const FO = 'Folding case forty one';
+		wp( 'eval', `$p = get_page_by_path('lost-own'); if ($p) wp_delete_post($p->ID, true); wp_insert_post(array('post_type' => 'page', 'post_status' => 'publish', 'post_name' => 'lost-own', 'post_title' => '${ FO }', 'post_content' => '')); global $wpdb; foreach (array("audit","pagemap","pagestr") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); echo 1;` );
+		opt( 'aitp_e2e_footer', [ [ FO, 'lost-own' ], [ FO, 'okay-product' ] ] );
+		await visit( L, 'lost-own' );
+		wp( 'aitp', 'map', 'start', `--urls=${ product }`, `--languages=${ L }` );
+		m( 'run', '--ignore-rate', '--minutes=2' );
+		opt( 'aitp_e2e_footer', [ [ FO, 'lost-own' ] ] );
+		unlink( FO );
+		wp( 'eval', 'global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}trp_machine_translation_locks"); echo 1;' );
+		const rowO = h( 'find', L, FO );
+		h( 'set', L, rowO.id, 1, FO );
+		a( 'import', h( 'cand', L, `${ rowO.id }` ).file );
+		h( 'visits', 'clear' );
+		af( 'settings', '--enabled=1', `--languages=${ L }`, '--batch=20', '--max-batches=0' );
+		wp( 'aitp', 'autofix', 'start' );
+		const chance = af( 'run', '--ignore-rate', '--minutes=6' );
+		const nowO = h( 'find', L, FO );
+		const went = h( 'visits' ).visits.filter( ( v ) => ! v.includes( 'aitp_map=1' ) ).map( ( v ) => ( v.includes( 'lost-own' ) ? 'own' : 'other' ) );
+		const bO = Object.entries( batches() ).filter( ( [ , b ] ) => b.auto && ! b.rolled_back );
+		record( 'pagemap: a title seen elsewhere by chance is fixed on its own page', { meta: rowO.meta, result: chance.result, status: chance.state.status, reason: chance.state.reason, history: chance.state.history.slice( 0, 1 ), O: [ nowO.status, nowO.translated ], went, urls: bO.map( ( [ , b ] ) => ( b.urls || [] ).length ) }, {
+			linked_to_no_post: rowO.meta === 0,
+			other_page_first_then_its_own: went[ 0 ] === 'other' && went.includes( 'own' ),
+			repaired: nowO.status === '1' && nowO.translated !== FO && nowO.translated !== '',
+			nothing_left: chance.state.status === 'done' && chance.state.history[ 0 ].ok === 1 && chance.state.history[ 0 ].left === 0,
+			added_page_is_on_record: bO.length === 1 && bO[ 0 ][ 1 ].urls.length === 2,
+		} );
+		// Its own page does not load (moved, or behind a login): only a guess, so the run does not stop
+		// for it and does not ask again and again; the row is counted as not reached.
+		for ( const [ id ] of bO ) a( 'rollback', id );
+		wp( 'eval', 'global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_audit"); $wpdb->query("TRUNCATE {$wpdb->prefix}trp_machine_translation_locks"); echo 1;' );
+		a( 'import', h( 'cand', L, `${ rowO.id }` ).file );
+		opt( 'aitp_e2e_block_visits', 'lost-own' );
+		h( 'visits', 'clear' );
+		wp( 'aitp', 'autofix', 'start' );
+		const moved = af( 'run', '--ignore-rate', '--minutes=8' );
+		opt( 'aitp_e2e_block_visits', '' );
+		const asked = h( 'visits' ).visits.filter( ( v ) => ! v.includes( 'aitp_map=1' ) && v.includes( 'lost-own' ) ).length;
+		const bM = Object.entries( batches() ).filter( ( [ , b ] ) => b.auto && ! b.rolled_back );
+		record( 'pagemap: an own page that does not load does not stop the run', { status: moved.state.status, reason: moved.state.reason, history: moved.state.history.slice( 0, 1 ), asked }, {
+			not_visit_failed: moved.state.reason === 'many_left' && moved.state.history[ 0 ].left === 1,
+			asked_once: asked === 1,
+		} );
+		for ( const [ id ] of bM ) a( 'rollback', id );
+		af( 'settings', '--enabled=0' );
+		wp( 'eval', '$p = get_page_by_path("lost-own"); wp_delete_post($p->ID, true); echo 1;' );
+		opt( 'aitp_e2e_footer', [ [ FA, '' ], [ FB, 'okay-home' ] ] );
 
 		// 5. Test journal: rows translated during the test go back to their exact earlier state; new rows are listed.
 		const coll = h( 'dict', L );
@@ -1611,6 +1715,26 @@ const S = {
 			rolled_back_exactly: rb3.restored === 2 && same0(),
 		} );
 
+		// 3b. Later rounds visit only the pages of rows still untranslated: a text the article showed when
+		// the pages were read, but does not show any more (like related products picked at random).
+		const ghost = ev( `global $wpdb; $wpdb->insert("${ D }", array("original" => "A related product that is not shown any more", "translated" => "Faux.", "status" => 1, "block_type" => 0, "original_id" => 0)); $id = (int) $wpdb->insert_id; $wpdb->insert(AITP_Schema::table("pagestr"), array("page_id" => (int) $in, "lang" => "${ L }", "row_id" => $id)); update_option("aitp_e2e_visit_log", 1); @unlink(WP_CONTENT_DIR . "/e2e-state/visits.log"); echo wp_json_encode(array("id" => $id));`, maps.find( ( r ) => r.url === pg.article.url ).id ).id;
+		const onArticle = rowsOf( pg.article.url );
+		const homeOnly = usable( homeIds ).filter( ( r ) => ! onArticle.includes( Number( r.id ) ) ).slice( 0, 2 ).map( ( r ) => r.id );
+		const later = ev( 'echo wp_json_encode(AITP_Audit::repair($in, array("auto" => true, "site_purge_later" => true)));', findings( [ ...homeOnly, ghost ] ) );
+		af( 'settings', '--enabled=1', '--batch=20', `--languages=${ L }`, '--max-batches=1' );
+		wp( 'aitp', 'autofix', 'start' );
+		const run3b = af( 'run', '--ignore-rate', '--minutes=8' ).state;
+		const went = ev( 'echo wp_json_encode(array("v" => array_values(array_filter(array_map("trim", (array) @file(WP_CONTENT_DIR . "/e2e-state/visits.log"))))));' ).v.map( ( v ) => ( v.includes( 'okay-home' ) ? 'home' : v.includes( 'okay-article' ) ? 'article' : v ) );
+		const rb3b = a( 'rollback', String( later.batch ) );
+		af( 'settings', '--enabled=0' );
+		ev( `global $wpdb; $wpdb->delete("${ D }", array("id" => (int) $in)); $wpdb->delete(AITP_Schema::table("pagestr"), array("row_id" => (int) $in)); foreach (array("aitp_autofix_state","aitp_autofix_settings","aitp_autofix_lock","aitp_e2e_visit_log") as $o) delete_option($o); echo "{}";`, ghost );
+		record( 'batch3: later rounds visit only the pages of rows still untranslated', { reset: later.reset, went, history: run3b.history.map( ( x ) => [ x.result, x.ok, x.left, x.passes, x.pages ] ), rollback: rb3b.restored }, {
+			both_pages_first: went.slice( 0, 2 ).sort().join() === 'article,home',
+			then_only_the_article: went.length > 2 && went.slice( 2 ).every( ( x ) => x === 'article' ),
+			not_a_failure: run3b.history.length === 1 && run3b.history[ 0 ].result === 'ok' && run3b.history[ 0 ].ok === 2 && run3b.history[ 0 ].left === 1,
+			rolled_back_exactly: rb3b.restored === 3 && same0(),
+		} );
+
 		// 4. A row on very many pages ("wide"): the whole cache is cleared once; "since" rolls back newest first.
 		ev( 'global $wpdb; for ($i = 1; $i <= 25; $i++) $wpdb->insert($wpdb->prefix . "trp_original_meta", array("original_id" => (int) $in, "meta_key" => "post_parent_id", "meta_value" => (string) (990000 + $i))); echo wp_json_encode(array("ok" => 1));', X.original_id );
 		const since = Number( wp( 'eval', 'echo time();' ) );
@@ -1714,7 +1838,7 @@ const S = {
 		record( 'batch3: old batch records move to their table, tiers filled', mig, {
 			all_250_moved: mig.rows === 250 && mig.created === '2020-09-13 12:26:41' && mig.auto === 0,
 			existing_record_kept: mig.kept === 'table' && mig.kept_reset === 7,
-			option_copied_not_deleted: mig.option_left === true && mig.version === '8',
+			option_copied_not_deleted: mig.option_left === true && mig.version === '9',
 			tiers_filled_the_same: mig.tiers > 0 && mig.tiers_same === mig.tiers,
 		} );
 
@@ -1917,7 +2041,7 @@ const S = {
 
 		// 4. A repair by hand: after its pages were visited again, the page whose own text was repaired is recorded.
 		await reset();
-		wp( 'eval', 'global $wpdb; foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_lock","aitp_repair_batches","aitp_audit_settings") as $o) delete_option($o); echo 1;' );
+		wp( 'eval', 'global $wpdb; foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_lock","aitp_repair_batches","aitp_audit_settings") as $o) delete_option($o); echo 1;' ); // Every language: another group may have left only one.
 		q( 'sync' );
 		q( 'start' );
 		json( q( 'run', '--ignore-rate', '--minutes=8' ) );
@@ -2388,7 +2512,7 @@ const S = {
 				then_200_until_done: s1.stage === 'done' && s1.fx.phase === 'rest' && s1.set.batch === 200 && s1.set.max_batches === 0 && s1.fx.fixed > 0 && s1.batches >= 1,
 				rows_really_fixed: fixedRows.length > 0,
 				fixed_card: /修好了 [\d,]+ 段译文/.test( v2 ) && /撤销这次修复/.test( v2 ),
-				list_is_a_spreadsheet: ( lr.headers.get( 'content-type' ) || '' ).includes( 'text/csv' ) && csv.startsWith( 'language,original,translation' ),
+				list_is_a_spreadsheet: ( lr.headers.get( 'content-type' ) || '' ).includes( 'text/csv' ) && csv.startsWith( 'language,original,translation,reason' ),
 				undo_as_one: s2.stage === 'undone' && s2.batches === 0 && fixedRows.every( ( r ) => after[ k( r ) ].is_bad ) && /上一次修复已撤销/.test( v3 ),
 				plain_words: jargon( v1 + ' ' + v2 + ' ' + v3 ).length === 0,
 			} );
@@ -2931,6 +3055,110 @@ const S = {
 			parallel_as_before: withCurl.multi === true && Object.values( withCurl.types ).every( ( x ) => x !== 'skipped' ),
 		} );
 		ev( 'update_option("aitp_settings", $in["settings"]); update_option("trp_machine_translation_settings", $in["mt"]); echo "{}";', keep );
+	},
+	// 0.7.0, last part: results of the old check rules are counted again after the update, and a
+	// visitor's page text does not wait for the single texts of the page.
+	async oldresults() {
+		await reset();
+		await mock( { mode: 'ok' } );
+		const run = ( code ) => json( wp( 'eval', code ) );
+		const T = '$t = $wpdb->prefix . "trp_dictionary_en_us_fr_fr"; $a = AITP_Schema::table("audit");';
+		const seed = run( `global $wpdb; ${ T }
+			AITP_Audit::start_scan(); while (AITP_Audit::step(20)["result"] === "running"); $wpdb->query("DELETE FROM $a");
+			$o = "&lt;trp-post-container data-trp-post-id=&#039;%d&#039;&gt;%s&lt;/trp-post-container&gt;"; $r = '<trp-post-container data-trp-post-id="%d">%s</trp-post-container>';
+			$rows = array("title" => array(9001, "Sunglasses Across Age Groups", "Lunettes de soleil selon l’âge"), "code" => array(9002, "OK-NEW08", "OK-NOUVEAU08"), "tried" => array(9003, "OK-NEW09", "OK-NOUVEAU09"), "ai" => array(9004, "Kids frames", "Montures pour enfants"), "ai_too" => array(9005, "3-IN-1", "3-en-1"));
+			$codes = array("ai" => "shared_translation,ai_mismatch", "ai_too" => "protected_pattern_missing,ai_mismatch", "tried" => "markup_mismatch,number_mismatch,too_short,auto_retried");
+			$ids = array();
+			foreach ($rows as $k => $x) {
+				$wpdb->insert($t, array("original" => sprintf($o, $x[0], $x[1]), "translated" => sprintf($r, $x[0], $x[2]), "status" => 1, "block_type" => 0));
+				$ids[$k] = (int) $wpdb->insert_id;
+				$wpdb->insert($a, array("kind" => "dictionary", "lang" => "fr_FR", "row_id" => $ids[$k], "original_hash" => sha1(sprintf($o, $x[0], $x[1])), "translated_hash" => sha1(sprintf($r, $x[0], $x[2])), "severity" => "error", "codes" => isset($codes[$k]) ? $codes[$k] : "markup_mismatch,number_mismatch,too_short", "tier" => "a", "details" => "{}", "source" => "scan", "scan" => AITP_Audit::state()["scan"], "state" => "open", "ai" => "", "updated_at" => current_time("mysql", true)));
+			}
+			update_option("aitp_fixall", array("since" => time() - 900, "phase" => "trial", "wrong" => 2, "fixed" => 0, "still" => 2, "cdn" => "", "undone" => 0), false);
+			update_option("aitp_db_version", "8", false);
+			echo wp_json_encode(array("ids" => $ids, "wrong" => AITP_Fixall::wrong_by_lang(), "opt" => AITP_Fixall::OPTION, "stage" => AITP_Fixall::stage()));` );
+		const S9 = `global $wpdb; ${ T } echo wp_json_encode(array("db" => get_option("aitp_db_version"), "status" => AITP_Audit::state()["status"], "cron" => (bool) wp_next_scheduled(AITP_Audit::CRON), "stage" => AITP_Fixall::stage(), "wrong" => (object) AITP_Fixall::wrong_by_lang(), "codes" => $wpdb->get_col("SELECT CONCAT(row_id, ':', tier, ':', codes) FROM $a WHERE lang = 'fr_FR' AND state = 'open' AND row_id IN (${ Object.values( seed.ids ).join() })")));`;
+		const up = run( S9 ); // The first request after the update.
+		const ends = run( 'while (AITP_Audit::step(20)["result"] === "running"); echo "{}";' );
+		const s1 = run( S9 );
+		record( 'old results: checked again after the update, false alarms go, real ones stay', { seed, up, s1 }, {
+			starts_by_itself: up.db === '9' && up.status === 'running' && up.cron === true,
+			stopped_repair_can_still_be_undone: seed.stage === 'stopped' && up.stage === 'stopped' && s1.stage === 'stopped',
+			given_up_rows_stay_marked: s1.codes.some( ( c ) => c.startsWith( seed.ids.tried + ':a:' ) && c.endsWith( ',auto_retried' ) ) && ! ( s1.wrong.fr_FR > 3 ),
+			ai_findings_stay: s1.codes.includes( seed.ids.ai + ':a:shared_translation,ai_mismatch' ) && s1.codes.includes( seed.ids.ai_too + ':a:protected_pattern_missing,ai_mismatch' ),
+			finished: !! ends && s1.status === 'done',
+			title_is_fine_now: ! s1.codes.some( ( c ) => c.startsWith( seed.ids.title + ':' ) ),
+			changed_code_is_wrong: s1.codes.some( ( c ) => c === seed.ids.code + ':a:protected_pattern_missing,code_changed' ),
+			once_only: run( S9 ).status === 'done',
+		} );
+		// Findings of an older version are looked at again before a row is repaired.
+		const picked = run( `global $wpdb; ${ T } $wpdb->update($a, array("codes" => "markup_mismatch,too_short"), array("row_id" => ${ seed.ids.code }, "lang" => "fr_FR", "kind" => "dictionary"));
+			$bad = array("kind" => "dictionary", "lang" => "fr_FR", "row_id" => ${ seed.ids.title }, "severity" => "error", "codes" => "markup_mismatch,too_short", "tier" => "a", "details" => "{}", "source" => "scan", "scan" => 1, "state" => "open", "ai" => "", "updated_at" => current_time("mysql", true));
+			$wpdb->insert($a, $bad + array("original_hash" => "x", "translated_hash" => "y"));
+			$m = new ReflectionMethod("AITP_Audit", "table_for"); $m->setAccessible(true); $tb = $m->invoke(null, "dictionary", "fr_FR"); $m = new ReflectionMethod("AITP_Audit", "still_wrong"); $m->setAccessible(true); $v = new AITP_Validator(AITP_Settings::rules()); $out = array();
+			foreach (array("title" => ${ seed.ids.title }, "code" => ${ seed.ids.code }) as $k => $id) { $f = $wpdb->get_row("SELECT id, codes FROM $a WHERE lang = 'fr_FR' AND row_id = $id", ARRAY_A); $r = $wpdb->get_row("SELECT id, original, translated, status FROM $t WHERE id = $id", ARRAY_A); $out[$k] = $m->invoke(null, $f, $r, $v, $tb); }
+			$out["left"] = (int) $wpdb->get_var("SELECT COUNT(*) FROM $a WHERE lang = 'fr_FR' AND row_id = ${ seed.ids.title }"); echo wp_json_encode($out);` );
+		record( 'old results: a false alarm is not repaired', { picked }, { good_one_left_alone: picked.title === false && picked.left === 0, wrong_one_repaired: picked.code === true } );
+		// TranslatePress off during the update: the new check waits for it. A check half done starts over.
+		wp( 'plugin', 'deactivate', 'translatepress-multilingual' );
+		run( 'delete_option("aitp_fixall"); update_option("aitp_db_version", "8", false); echo "{}";' );
+		const off = run( 'echo wp_json_encode(array("db" => get_option("aitp_db_version"), "status" => AITP_Audit::state()["status"], "due" => (bool) get_option("aitp_recheck")));' );
+		wp( 'plugin', 'activate', 'translatepress-multilingual' );
+		const on = run( 'AITP_Audit::recheck_due(); $s = AITP_Audit::state(); $n = count($s["tables"]); $s["ti"] = 3; $s["phase"] = "rows"; update_option("aitp_audit_state", $s, false); AITP_Audit::recheck(); $r = AITP_Audit::state(); while (AITP_Audit::step(20)["result"] === "running"); echo wp_json_encode(array("status" => $s["status"], "tables" => $n, "due" => (bool) get_option("aitp_recheck"), "again" => $r["ti"], "end" => AITP_Audit::state()["status"]));' );
+		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '9' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
+		// Another request in the middle of a step: not started over under its feet, but with the next step.
+		const busy = run( 'global $wpdb; $s = AITP_Audit::state(); $s["started"] = 1; $s["status"] = "running"; $s["ti"] = 3; update_option("aitp_audit_state", $s, false); $wpdb->insert($wpdb->options, array("option_name" => "aitp_audit_lock", "option_value" => (time() + 60) . "|other||" . time(), "autoload" => "no")); AITP_Audit::recheck(); $o = array("due" => (bool) get_option("aitp_recheck"), "started" => AITP_Audit::state()["started"], "ti" => AITP_Audit::state()["ti"]); $wpdb->delete($wpdb->options, array("option_name" => "aitp_audit_lock")); AITP_Audit::tick(); while (AITP_Audit::step(20)["result"] === "running"); $o["due_after"] = (bool) get_option("aitp_recheck"); $o["started_after"] = AITP_Audit::state()["started"]; $o["end"] = AITP_Audit::state()["status"]; echo wp_json_encode($o);' );
+		record( 'old results: a step of another request is not disturbed', { busy }, { waits: busy.due === true && busy.started === 1 && busy.ti === 3, next_step_starts_over: busy.due_after === false && busy.started_after > 1 && busy.end === 'done' } );
+		// A repair that is only paused keeps its rows and its card.
+		run( 'update_option("aitp_fixall", array("since" => time() - 900, "phase" => "rest", "wrong" => 2, "fixed" => 1, "still" => 0, "cdn" => "", "undone" => 0), false); $s = AITP_Autofix::state(); $s["status"] = "stopped"; $s["reason"] = "manual"; update_option("aitp_autofix_state", $s, false); update_option("aitp_db_version", "8", false); echo "{}";' );
+		const paused = run( S9 );
+		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '9' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
+		run( `global $wpdb; ${ T } delete_option("aitp_fixall"); delete_option("aitp_recheck"); delete_option("aitp_autofix_state"); $wpdb->query("DELETE FROM $t WHERE id IN (${ Object.values( seed.ids ).join() })"); $wpdb->query("DELETE FROM $a"); echo "{}";` );
+		// "Out of time" holds a text back for visitors only, and is not a refusal of the AI.
+		const late = run( `$k = array(); foreach (array("deferred" => "Text that ran out of time", "too_short" => "Text the AI got wrong") as $why => $x) { $k[$why] = AITP_Translator::failure_key($x, "en_US", "fr_FR"); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); }
+			update_option("aitp_e2e_few_probe", array_values($k)); $f = new AITP_WP_Failures(); $f->prime(array_values($k)); $m = new ReflectionMethod("AITP_Audit", "refused"); $m->setAccessible(true);
+			echo wp_json_encode(array("held" => array_map(array($f, "held"), array_values($k)), "again" => array_map(array($f, "held"), array_values($k)), "refused" => array_keys($m->invoke(null, array(1 => array("original" => "Text that ran out of time"), 2 => array("original" => "Text the AI got wrong")), "en_US", "fr_FR"))));` );
+
+		await mockResetOnly();
+		await mock( { mode: 'ok', delay_ms: 1700 } );
+		const few = await ( await fetchRetry( `${ WP }/fr/okay-home/?aitp_e2e_few=5`, { headers: { 'user-agent': 'aitp-e2e' } } ) ).json();
+		const n = ( await mockStats() ).requests;
+		await mock( { mode: 'ok', delay_ms: 0 } );
+		run( 'delete_option("aitp_e2e_few_probe"); echo "{}";' );
+		record( 'visitor: page text is not kept waiting by single texts', { few, requests: n }, {
+			first_ones_translated: few.few[ 0 ] === 1 && few.few[ 1 ] === 3,
+			then_the_text_comes_first: few.few.slice( 2 ).join() === '0,0,0' && few.ms.slice( 2 ).every( ( x ) => x < 200 ),
+			short_text_translated: few.text === 4,
+			single_texts_again_afterwards: few.after === 1,
+			four_requests: n === 4,
+		} );
+		record( 'visitor: out of time holds back visitors only', { late, visitor: few.held }, {
+			background_goes_on: late.held.join() === 'false,true' && late.again.join() === 'false,true',
+			visitor_waits: few.held.join() === 'true,true',
+			not_a_refusal: late.refused.join() === '2',
+		} );
+
+		// A real page: ten questions in its structured data, and little text of its own.
+		const faq = JSON.stringify( { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: Array.from( { length: 10 }, ( _, i ) => ( { '@type': 'Question', name: `How do I care for pair number ${ i + 1 }?`, acceptedAnswer: { '@type': 'Answer', text: `Keep pair number ${ i + 1 } in its case.` } } ) ) } );
+		const pid = json( wp( 'eval', '$in = json_decode(stream_get_contents(STDIN), true); kses_remove_filters(); echo wp_json_encode(array("id" => wp_insert_post(wp_slash(array("post_type" => "page", "post_status" => "publish", "post_title" => "Care tips", "post_name" => "aitp-short", "post_content" => $in["c"])))));'.replace( 'stream_get_contents(STDIN)', `base64_decode("${ Buffer.from( JSON.stringify( { c: '<p>Rinse the lenses with clean water first.</p>\n\n<p>Dry them with a soft cloth.</p>\n\n<script type="application/ld+json">' + faq + '</script>' } ) ).toString( 'base64' ) }")` ) ) ).id;
+		const get = async ( p ) => ( await ( await fetchRetry( WP + p, { headers: { 'user-agent': 'aitp-e2e' } } ) ).text() );
+		await get( '/fr/okay-home/' ); // Header and footer are translated already, as on a site in use.
+		await get( '/fr/okay-home/' );
+		await mockResetOnly();
+		await mock( { mode: 'ok', delay_ms: 1700 } );
+		run( 'update_option("aitp_e2e_ldjson", 1); echo "{}";' );
+		const html = await get( '/fr/aitp-short/' );
+		const asked = ( await mockStats() ).requests;
+		await mock( { mode: 'ok', delay_ms: 0 } );
+		const bodyText = html.slice( html.indexOf( '<body' ) ).replace( /<script[\s\S]*?<\/script>/g, '' ); // Not the head: with Yoast SEO on, og:description quotes the text, and only SEO Pack translates that.
+		const ld = ( html.match( /<script type="application\/ld\+json">[\s\S]*?<\/script>/g ) || [] ).join( '' );
+		run( `delete_option("aitp_e2e_ldjson"); wp_delete_post(${ pid }, true); echo "{}";` );
+		record( 'visitor: a short page with many questions shows its text translated at once', { pid, asked, len: html.length, questions_left: ( ld.match( /How do I care/g ) || [] ).length }, {
+			page_shown: /<html[^>]*lang="fr/.test( html ) && ld !== '',
+			text_translated: ! /Rinse the lenses with clean water/.test( bodyText ) && ! /Dry them with a soft cloth/.test( bodyText ),
+			single_texts_then_the_text: asked >= 2 && asked <= 4, // Which single texts come first (a title, a question) depends on the other plugins.
+			the_others_waited: ( ld.match( /How do I care/g ) || [] ).length > 5,
+		} );
 	},
 };
 

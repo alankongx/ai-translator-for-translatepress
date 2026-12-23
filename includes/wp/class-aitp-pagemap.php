@@ -26,6 +26,8 @@ final class AITP_Pagemap {
 	const CRON      = 'aitp_map_tick';
 	const GAP       = 5;    // Seconds between two map visits.
 	const MAX_ITEMS = 3000; // Pages x languages of one run.
+	const LIKELY_PAGES   = 200; // About this many pages one search for lost rows reads at a time (it goes on with the next ones).
+	const LIKELY_SECONDS = 8;   // Seconds of looking through the posts' content per step.
 	const ROW_PAGES = 20;   // Pages kept per row: one is enough to translate it again; a footer line is on every page.
 
 	/** @var int Seconds between two map visits (WP-CLI --ignore-rate sets 0). */
@@ -158,19 +160,7 @@ final class AITP_Pagemap {
 		if ( ! $rows ) {
 			return array();
 		}
-		// Read lately: left out (one query per chunk of keys).
-		$recent = array();
-		$since  = gmdate( 'Y-m-d H:i:s', time() - 7 * DAY_IN_SECONDS );
-		foreach ( array_chunk( $rows, 500 ) as $chunk ) {
-			$keys = array();
-			foreach ( $chunk as $r ) {
-				$keys[] = sha1( $r['lang'] . '|' . $r['url'] );
-			}
-			$ph = implode( ',', array_fill( 0, count( $keys ), '%s' ) );
-			foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT ukey FROM ' . AITP_Schema::table( 'pagemap' ) . " WHERE ukey IN ($ph) AND mapped_at >= %s AND http BETWEEN 200 AND 299", array_merge( $keys, array( $since ) ) ) ) as $k ) {
-				$recent[ $k ] = true;
-			}
-		}
+		$recent = self::read_lately( $rows );
 		// Kind of each page.
 		$posts = array();
 		$terms = array();
@@ -222,6 +212,177 @@ final class AITP_Pagemap {
 		foreach ( AITP_Autofix_Logic::sample_pages( $items, AITP_Autofix_Logic::SAMPLE_PER_TYPE, (int) $max ) as $it ) {
 			unset( $it['group'] );
 			$out[] = $it;
+		}
+		return $out;
+	}
+
+	/**
+	 * Pages read in the last 7 days.
+	 *
+	 * @param array $pages  Each url, lang.
+	 * @param int   $failed Also those that could not be read since this time (0 = no).
+	 * @return array<string,true> Keys sha1( lang|url ).
+	 */
+	private static function read_lately( array $pages, $failed = 0 ) {
+		global $wpdb;
+		$out  = array();
+		$when = "mapped_at >= %s AND http BETWEEN 200 AND 299 AND note = ''"; // With a note: it answered, but the plugin in it did not.
+		$args = array( gmdate( 'Y-m-d H:i:s', time() - 7 * DAY_IN_SECONDS ) );
+		if ( $failed ) {
+			$when   = "( ( $when ) OR mapped_at >= %s )";
+			$args[] = gmdate( 'Y-m-d H:i:s', (int) $failed );
+		}
+		foreach ( array_chunk( $pages, 500 ) as $chunk ) {
+			$keys = array();
+			foreach ( $chunk as $r ) {
+				$keys[] = sha1( $r['lang'] . '|' . $r['url'] );
+			}
+			$ph = implode( ',', array_fill( 0, count( $keys ), '%s' ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT ukey FROM ' . AITP_Schema::table( 'pagemap' ) . " WHERE ukey IN ($ph) AND $when", array_merge( $keys, $args ) ) ) as $k ) {
+				$out[ $k ] = true;
+			}
+		}
+		return $out;
+	}
+
+	/** @return string Public post types as a list for SQL ("''" when there is none). */
+	private static function post_types_sql() {
+		return "'" . implode( "','", array_map( 'esc_sql', array_diff( array_values( get_post_types( array( 'public' => true ) ) ), array( 'attachment' ) ) ) ) . "'";
+	}
+
+	/**
+	 * Published posts some texts belong to: the one a text names itself (see
+	 * AITP_Autofix_Logic::post_id_in()), or those whose title it is. Pages the queue leaves out
+	 * on purpose (cart, checkout) are left out here too.
+	 *
+	 * @param string[] $texts Key => original as stored.
+	 * @return array<int|string,int[]> Key => post ids (the oldest and the newest with this title); texts that name none are left out.
+	 */
+	public static function posts_named( array $texts ) {
+		global $wpdb;
+		$skip = AITP_Queue::skipped_ids();
+		$out  = array();
+		$keys = array(); // Spelling, lower case => keys (the database compares titles without case).
+		foreach ( $texts as $k => $text ) {
+			$id = AITP_Autofix_Logic::post_id_in( $text );
+			if ( $id ) {
+				$out[ $k ] = array( $id );
+				continue;
+			}
+			foreach ( AITP_Autofix_Logic::spellings( $text ) as $s ) {
+				$keys[ strtolower( $s ) ][] = $k;
+			}
+		}
+		$types = self::post_types_sql();
+		foreach ( array_chunk( array_map( 'strval', array_keys( $keys ) ), 1000 ) as $chunk ) {
+			$ph = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT MIN(ID) AS a, MAX(ID) AS b, MIN(post_title) AS t FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ($types) AND post_title IN ($ph) GROUP BY BINARY post_title", $chunk ), ARRAY_A ) as $p ) {
+				$s = strtolower( trim( (string) $p['t'] ) );
+				foreach ( isset( $keys[ $s ] ) ? array_unique( $keys[ $s ] ) : array() as $k ) {
+					$out[ $k ] = array_values( array_unique( array_merge( isset( $out[ $k ] ) ? $out[ $k ] : array(), array( (int) $p['a'], (int) $p['b'] ) ) ) );
+				}
+			}
+		}
+		foreach ( $out as $k => $ids ) {
+			$out[ $k ] = array_values( array_diff( $ids, $skip ) );
+		}
+		return array_filter( $out );
+	}
+
+	/**
+	 * Pages likely to show the wrong rows of a language that are on no known page. A product
+	 * title is not linked to its page by TranslatePress, so on the hosted test site 630 of 672
+	 * such rows were titles, shown on their own product page (2026-12-23). In this order: the
+	 * post the text names itself, posts with this title, posts whose content has the text.
+	 * Only a guess: the pages are read (nothing translated or saved), and a row is repaired
+	 * only when its page did show it. Pages read lately are left out.
+	 *
+	 * Looking through the content takes a few seconds per call: $from says where the next call
+	 * goes on. The search of a language is over when a call returns no page and $from is 0.
+	 *
+	 * @param string $lang Language.
+	 * @param int    $max  Pages (about: the last posts looked at are not cut off).
+	 * @param int    $from In: post id the content was looked through up to. Out: the same for the next call, 0 = all of it.
+	 * @param int    $run  Start of the run: pages that failed since then are left out (not those of an
+	 *                     earlier run: the owner may have repaired what kept them from loading).
+	 * @return array Each url, source_url, lang, object_type, object_id.
+	 */
+	public static function likely_plan( $lang, $max = self::LIKELY_PAGES, &$from = 0, $run = 0 ) {
+		global $wpdb;
+		$last = max( 0, (int) $from );
+		$from = 0;
+		$out  = array();
+		if ( ! in_array( $lang, AITP_Queue::published_languages(), true ) ) {
+			return $out; // Visits are anonymous: 404.
+		}
+		$seen = array();
+		$take = function ( array $ids ) use ( $lang, $run, &$out, &$seen ) {
+			$new = array();
+			foreach ( $ids as $id ) {
+				if ( ! isset( $seen[ $id ] ) ) {
+					$seen[ $id ] = true;
+					$p           = AITP_Audit::post_page( $lang, (int) $id );
+					if ( $p ) {
+						$new[ $p['url'] ] = $p;
+					}
+				}
+			}
+			$recent = self::read_lately( array_values( $new ), $run );
+			foreach ( $new as $url => $it ) {
+				if ( ! isset( $recent[ sha1( $it['lang'] . '|' . $url ) ] ) ) {
+					$out[] = $it;
+				}
+			}
+		};
+		// Texts that neither name a post nor are the title of one.
+		$find = array();
+		foreach ( array_chunk( array_values( array_unique( AITP_Audit::homeless( $lang ) ) ), 1000 ) as $part ) {
+			$named = self::posts_named( $part );
+			foreach ( $part as $i => $text ) {
+				$forms = isset( $named[ $i ] ) ? array() : AITP_Autofix_Logic::spellings( $text );
+				if ( $forms && strlen( $forms[0] ) >= 4 ) {
+					$find[] = array( 'forms' => $forms, 'left' => 3 ); // Three posts per text are enough.
+				}
+			}
+			if ( ! $last ) {
+				$take( array_merge( array(), ...array_values( $named ) ) );
+				if ( count( $out ) >= $max ) {
+					return $out; // The next call finds these read and goes on with the others.
+				}
+			}
+		}
+		// Those: read the posts' content once and look for all of them at the same time.
+		$types = self::post_types_sql();
+		$skip  = AITP_Queue::skipped_ids();
+		$end   = microtime( true ) + self::LIKELY_SECONDS;
+		while ( $find ) {
+			if ( count( $out ) >= $max || microtime( true ) > $end ) {
+				$from = $last;
+				break;
+			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$list = (array) $wpdb->get_results( $wpdb->prepare( "SELECT ID, post_content FROM {$wpdb->posts} WHERE ID > %d AND post_status = 'publish' AND post_type IN ($types) AND post_content <> '' AND LENGTH(post_content) < 1000000 ORDER BY ID LIMIT 20", $last ), ARRAY_A );
+			if ( ! $list ) {
+				break;
+			}
+			$hits = array();
+			foreach ( $list as $p ) {
+				$last = (int) $p['ID'];
+				foreach ( $find as $k => $f ) {
+					foreach ( $f['forms'] as $s ) {
+						if ( strpos( $p['post_content'], $s ) !== false ) {
+							$hits[] = $last;
+							if ( --$find[ $k ]['left'] < 1 ) {
+								unset( $find[ $k ] );
+							}
+							break;
+						}
+					}
+				}
+			}
+			$take( array_diff( $hits, $skip ) );
 		}
 		return $out;
 	}

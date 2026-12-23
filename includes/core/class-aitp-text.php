@@ -105,6 +105,18 @@ final class AITP_Text {
 	}
 
 	/**
+	 * Whether a string is only a tag cut off in the middle ('<span id="footnote'), left over
+	 * from broken page code. There is nothing in it to translate.
+	 *
+	 * @param string $s Input.
+	 * @return bool
+	 */
+	public static function is_tag_fragment( $s ) {
+		$t = trim( self::decode_entities( $s ) );
+		return (bool) preg_match( '~^<[a-z][a-z0-9-]*(?:\s+[a-z_:@][\w:.@-]*(?:\s*=\s*(?:"[^"<>]*"|\'[^\'<>]*\'|[^\s"\'<>]+))?)*\s+[a-z_:@][\w:.@-]*\s*=\s*(?:"[^"<>\s]*"?|\'[^\'<>\s]*\'?|[^\s"\'<>]*)\s*/?$~i', $t );
+	}
+
+	/**
 	 * Case-, spacing-, punctuation- and entity-insensitive form used to compare texts
 	 * ("TR90 &amp; TPEE" and "TR90 & TPEE", "Men's" and "Men’s" are the same text).
 	 *
@@ -340,6 +352,24 @@ final class AITP_Text {
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * Whether every run of characters of one writing system in a text is also in another text.
+	 *
+	 * @param string $script Script name.
+	 * @param string $s      Text.
+	 * @param string $in     Text that may have them.
+	 * @return bool
+	 */
+	public static function runs_within( $script, $s, $in ) {
+		preg_match_all( '~' . self::script_class( $script ) . '+~u', $s, $m );
+		foreach ( array_unique( $m[0] ) as $run ) {
+			if ( strpos( $in, $run ) === false ) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/**

@@ -81,6 +81,7 @@ final class AITP_Admin_Home {
 
 	/** Render the home page. */
 	public static function render() {
+		AITP_Audit::recheck_due();
 		$f    = self::facts();
 		$view = AITP_Home_Logic::view( $f );
 		// Where the monthly limit form is on this page: the tile of the normal view, or the step in progress.
@@ -1051,6 +1052,9 @@ final class AITP_Admin_Home {
 				echo esc_html__( 'This month\'s limit does not leave enough for the next ones; fixing goes on next month, or as soon as you raise the limit.', 'ai-translator-for-translatepress' );
 			} elseif ( $wait ) {
 				echo esc_html__( 'Today\'s allowance is used up; fixing goes on tomorrow.', 'ai-translator-for-translatepress' );
+			} elseif ( ! empty( $af['mapping']['items'] ) ) {
+				/* translators: 1: page, 2: pages */
+				echo esc_html( sprintf( __( 'Now it looks for the pages that show the next ones: page %1$s of %2$s (this costs nothing).', 'ai-translator-for-translatepress' ), number_format_i18n( min( (int) $af['mapping']['i'] + 1, count( $af['mapping']['items'] ) ) ), number_format_i18n( count( $af['mapping']['items'] ) ) ) );
 			} elseif ( $stage === 'trial' ) {
 				echo esc_html__( 'First a few are fixed as a trial…', 'ai-translator-for-translatepress' );
 			} else {
@@ -1077,6 +1081,11 @@ final class AITP_Admin_Home {
 				self::action_button( 'fix_list', __( 'Download the list', 'ai-translator-for-translatepress' ), 'button-link' );
 				echo '</p>';
 			}
+			$left = array_sum( array_map( 'intval', (array) AITP_Autofix::state()['left'] ) );
+			if ( $stage === 'done' && $left > 0 ) {
+				/* translators: %s: number of rows */
+				echo '<p>' . esc_html( sprintf( __( '%s more were left as they are: no page was found that shows them, or visitors never see them (data for Google).', 'ai-translator-for-translatepress' ), number_format_i18n( $left ) ) ) . ' <a href="' . esc_url( AITP_Admin::url( 'audit' ) ) . '">' . esc_html__( 'Look', 'ai-translator-for-translatepress' ) . '</a></p>';
+			}
 			if ( $stage === 'done' && ! empty( $fx['cdn'] ) ) {
 				$urls = AITP_Fixall::urls();
 				/* translators: %s: name of the CDN */
@@ -1086,11 +1095,13 @@ final class AITP_Admin_Home {
 			}
 			// Stopped because too many came out wrong: the owner looks at the list, then may go on.
 			$may_go_on = $stage === 'stopped' && in_array( (string) AITP_Autofix::state()['reason'], array( 'too_many_failures', 'many_left' ), true );
+			// Stopped by the site, not by the results: nothing to look at first, just try again.
+			$retry     = $stage === 'stopped' && in_array( (string) AITP_Autofix::state()['reason'], array( 'visit_failed', 'visit_signature', 'visit_check', 'search_cut' ), true );
 			if ( $may_go_on ) {
 				echo '<p>' . esc_html__( 'It stopped so you can look at these first. If they are acceptable, go on; it stops again if the next ones are no better.', 'ai-translator-for-translatepress' ) . '</p>';
 			}
 			echo '<p>';
-			if ( $stage === 'paused' || $may_go_on ) {
+			if ( $stage === 'paused' || $may_go_on || $retry ) {
 				self::action_button( 'fix_resume', __( 'Go on fixing', 'ai-translator-for-translatepress' ), 'button button-primary' );
 				echo ' ';
 			}
@@ -1168,6 +1179,9 @@ final class AITP_Admin_Home {
 		}
 		if ( $r === 'english_saved' ) {
 			return __( 'a translation came back in English, so it stopped to be safe.', 'ai-translator-for-translatepress' );
+		}
+		if ( $r === 'search_cut' ) {
+			return __( 'the server broke off the search for the pages that show the rest. Go on to look again.', 'ai-translator-for-translatepress' );
 		}
 		if ( in_array( $r, array( 'many_left', 'visit_failed', 'visit_signature', 'visit_check', 'no_pages', 'no_page' ), true ) ) {
 			return __( 'the site could not open its own pages to translate them again.', 'ai-translator-for-translatepress' );

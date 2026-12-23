@@ -278,6 +278,7 @@ final class AITP_Admin_Audit {
 			'provider_paused'     => __( 'the AI provider is failing (engine paused)', 'ai-translator-for-translatepress' ),
 			'many_left'           => __( 'more than half of the last batch was not translated, and the engine refused none of it: the pages visited probably do not show these rows', 'ai-translator-for-translatepress' ),
 			'no_page'             => __( 'the rows left are on no known page', 'ai-translator-for-translatepress' ),
+			'search_cut'          => __( 'the server ended the search for the pages of the rows left; start again to go on', 'ai-translator-for-translatepress' ),
 			'language_paused'     => __( 'translation of the language of the next batch is paused after provider errors', 'ai-translator-for-translatepress' ),
 		);
 		if ( isset( $map[ $r ] ) ) {
@@ -348,12 +349,12 @@ final class AITP_Admin_Audit {
 		}
 		if ( ! empty( $s['mapping'] ) ) {
 			/* translators: 1: language, 2: page, 3: pages */
-			self::kv( __( 'Finding pages first', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s: reading sample page %2$s of %3$s (read only: nothing is translated or changed)', 'ai-translator-for-translatepress' ), AITP_Admin::language_label( $s['mapping']['lang'] ), number_format_i18n( min( (int) $s['mapping']['i'] + 1, count( $s['mapping']['items'] ) ) ), number_format_i18n( count( $s['mapping']['items'] ) ) ) );
+			self::kv( __( 'Finding pages first', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s: reading page %2$s of %3$s (read only: nothing is translated or changed)', 'ai-translator-for-translatepress' ), AITP_Admin::language_label( $s['mapping']['lang'] ), number_format_i18n( min( (int) $s['mapping']['i'] + 1, count( $s['mapping']['items'] ) ) ), number_format_i18n( count( $s['mapping']['items'] ) ) ) );
 		}
 		if ( $s['batch'] ) {
 			$b = $s['batch'];
 			/* translators: 1: language, 2: rows, 3: pages visited, 4: pages, 5: round, 6: max rounds */
-			self::kv( __( 'Current batch', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s, %2$s rows — page %3$s of %4$s, round %5$s of %6$s', 'ai-translator-for-translatepress' ), AITP_Admin::language_label( $b['lang'] ), number_format_i18n( (int) $b['reset'] ), number_format_i18n( min( (int) $b['ui'], count( $b['urls'] ) ) ), number_format_i18n( count( $b['urls'] ) ), number_format_i18n( (int) $b['pass'] ), number_format_i18n( AITP_Autofix_Logic::MAX_PASSES ) ) );
+			self::kv( __( 'Current batch', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s, %2$s rows — page %3$s of %4$s, round %5$s of %6$s', 'ai-translator-for-translatepress' ), AITP_Admin::language_label( $b['lang'] ), number_format_i18n( (int) $b['reset'] ), number_format_i18n( min( (int) $b['ui'], count( AITP_Autofix::round_urls( $b ) ) ) ), number_format_i18n( count( AITP_Autofix::round_urls( $b ) ) ), number_format_i18n( (int) $b['pass'] ), number_format_i18n( AITP_Autofix_Logic::MAX_PASSES ) ) );
 		}
 		/* translators: 1: used, 2: cap */
 		self::kv( __( 'Characters today', 'ai-translator-for-translatepress' ), sprintf( __( '%1$s of %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['day_chars'] ), number_format_i18n( (int) $set['cap'] ) ) );
@@ -992,7 +993,7 @@ final class AITP_Admin_Audit {
 		$text = sprintf( __( '%1$s batches done, %2$s rows passing', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['batches'] ), number_format_i18n( (int) $s['rows_ok'] ) );
 		if ( $s['batch'] ) {
 			/* translators: 1: pages visited, 2: pages, 3: round */
-			$text .= ' — ' . sprintf( __( 'current batch: page %1$s of %2$s, round %3$s', 'ai-translator-for-translatepress' ), number_format_i18n( min( (int) $s['batch']['ui'], count( $s['batch']['urls'] ) ) ), number_format_i18n( count( $s['batch']['urls'] ) ), number_format_i18n( (int) $s['batch']['pass'] ) );
+			$text .= ' — ' . sprintf( __( 'current batch: page %1$s of %2$s, round %3$s', 'ai-translator-for-translatepress' ), number_format_i18n( min( (int) $s['batch']['ui'], count( AITP_Autofix::round_urls( $s['batch'] ) ) ) ), number_format_i18n( count( AITP_Autofix::round_urls( $s['batch'] ) ) ), number_format_i18n( (int) $s['batch']['pass'] ) );
 		}
 		if ( $s['status'] === 'stopped' ) {
 			$text .= ' — ' . __( 'stopped', 'ai-translator-for-translatepress' ) . ': ' . self::autofix_reason( $s['reason'] );

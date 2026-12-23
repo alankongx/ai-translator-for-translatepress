@@ -520,14 +520,20 @@ final class AITP_Home_Logic {
 	 * byte about 0.25 to 0.55 input tokens (the text plus the instructions sent with every
 	 * request) and 0.2 to 0.5 output tokens (languages differ a lot).
 	 *
-	 * @param int     $bytes Source bytes still to translate.
-	 * @param float[] $price [input, output].
+	 * A repair translates rows scattered over many pages, so its requests are small and the
+	 * instructions (about 560 tokens a request) weigh more than the text: one request for 5
+	 * rows at best, nearly one for each at worst (hosted test site: 24 requests for 77 rows).
+	 *
+	 * @param int     $bytes     Source bytes still to translate.
+	 * @param float[] $price     [input, output].
+	 * @param int     $scattered Rows of a repair; 0 for whole pages.
 	 * @return float[] [low, high] USD.
 	 */
-	public static function estimate_cost( $bytes, array $price ) {
+	public static function estimate_cost( $bytes, array $price, $scattered = 0 ) {
 		$bytes = max( 0, (int) $bytes );
-		$low   = ( $bytes * 0.25 * $price[0] + $bytes * 0.2 * $price[1] ) / 1000000;
-		$high  = ( $bytes * 0.55 * $price[0] + $bytes * 0.5 * $price[1] ) / 1000000;
+		$extra = 560 * max( 0, (int) $scattered );
+		$low   = ( ( $bytes * 0.25 + $extra * 0.2 ) * $price[0] + $bytes * 0.2 * $price[1] ) / 1000000;
+		$high  = ( ( $bytes * 0.55 + $extra * 0.8 ) * $price[0] + $bytes * 0.5 * $price[1] ) / 1000000;
 		return array( $low, $high );
 	}
 

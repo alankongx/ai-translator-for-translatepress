@@ -2379,8 +2379,8 @@ msgstr "翻好并通过检查 %1$s 条，仍然错 %2$s 条，引擎拒绝 %3$s 
 msgid "Finding pages first"
 msgstr "先找页面"
 
-msgid "%1$s: reading sample page %2$s of %3$s (read only: nothing is translated or changed)"
-msgstr "%1$s：正在读第 %2$s / %3$s 个样本页（只读，不翻译也不改任何东西）"
+msgid "%1$s: reading page %2$s of %3$s (read only: nothing is translated or changed)"
+msgstr "%1$s：正在读第 %2$s / %3$s 页（只读，不翻译也不改任何东西）"
 
 msgid "Languages: %1$s. Page text certainly wrong: %2$s. Rows per batch: %3$s; batches per start: %4$s; characters per day at most: %5$s."
 msgstr "语言：%1$s。确定是错的页面文字：%2$s 条。每批 %3$s 行；这次最多 %4$s 批；每天最多 %5$s 字符。"
@@ -4040,3 +4040,21 @@ msgstr "今天的额度用完了，明天接着修。"
 
 msgid "To keep the cost in check, you can set a monthly limit first."
 msgstr "想控制花费，可以先设每月上限。"
+
+msgid "the text is only a product code, and it was changed"
+msgstr "原文只是一个产品型号，译文把型号改了"
+
+msgid "the same words with more capital letters; perhaps not translated"
+msgstr "只是多了大写字母，词没变，可能没翻译"
+
+msgid "the server ended the search for the pages of the rows left; start again to go on"
+msgstr "找剩下这些行显示在哪个页面时，被服务器中途掐断了；再点一次开始就会接着找"
+
+msgid "the server broke off the search for the pages that show the rest. Go on to look again."
+msgstr "找剩下这些显示在哪些页面时，被服务器中途掐断了。点「接着修」会再找一遍。"
+
+msgid "Now it looks for the pages that show the next ones: page %1$s of %2$s (this costs nothing)."
+msgstr "正在找剩下这些显示在哪些页面上：第 %1$s 页，共 %2$s 页（不花钱）。"
+
+msgid "%s more were left as they are: no page was found that shows them, or visitors never see them (data for Google)."
+msgstr "还有 %s 条没动：找不到显示它们的页面，或者访客根本看不到（只给 Google 看的数据）。"

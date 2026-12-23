@@ -32,6 +32,14 @@ final class AITP_Translator {
 	 */
 	const LANGUAGE_CODES = array( 'foreign_script', 'source_residue', 'wrong_script', 'english_residue', 'untranslated' );
 
+	/**
+	 * How much text a request can translate in the time left. Measured on the hosted test site
+	 * (73 requests, gemini-3.8-flash, 2026-12-23): 2.2 s plus one second per 99 tokens of the
+	 * answer, which is about 1.6 times as long as the text. With a margin.
+	 */
+	const START_SECONDS     = 3.5;
+	const TOKENS_PER_SECOND = 60; // Of the text sent.
+
 	/** Extra passes allowed only to narrow down a batch that failed as a whole. */
 	const MAX_SPLIT_PASSES = 8;
 
@@ -208,9 +216,10 @@ final class AITP_Translator {
 				$out['failed'][ $key ] = 'structured_data';
 				continue;
 			}
-			// Code-like interface strings (date formats, text direction): a model would turn
-			// "F j, Y" into words that break date(); they are answered here and never sent.
-			$fixed = self::fixed_translation( $text, $ti );
+			// Code-like strings (date formats, text direction, bare or cut-off tags, a product code
+			// alone): a model would turn "F j, Y" into words that break date(), or answer with the
+			// text itself at the price of a request; they are answered here and never sent.
+			$fixed = $this->rules->code_guard && AITP_Rules::is_code_only( $text ) ? $text : self::fixed_translation( $text, $ti );
 			if ( $fixed !== null ) {
 				$out['translations'][ $key ] = $fixed;
 				$out['stats']['fixed']++;
@@ -370,9 +379,10 @@ final class AITP_Translator {
 				$max_items = max( 1, (int) floor( $this->opt['batch_items'] / pow( 2, min( $round, (int) $this->opt['max_rounds'] ) - 1 ) ) );
 				// Little time left (a visitor is waiting): smaller requests, which come back in
 				// time instead of being cut off by the deadline after they were paid for.
-				$scale     = max( 0.25, min( 1.0, ( $deadline - $this->now() ) / max( 1.0, (float) $this->opt['http_timeout'] ) ) );
+				$seconds   = $deadline - $this->now();
+				$scale     = max( 0.25, min( 1.0, $seconds / max( 1.0, (float) $this->opt['http_timeout'] ) ) );
 				$max_items = max( 1, (int) floor( $max_items * $scale ) );
-				$max_tok   = max( 300, (int) floor( (int) $this->opt['batch_tokens'] * $scale ) );
+				$max_tok   = max( 300, (int) floor( min( (int) $this->opt['batch_tokens'] * $scale, ( $seconds - self::START_SECONDS ) * self::TOKENS_PER_SECOND ) ) );
 				$queue_txt = array();
 				foreach ( $queue as $uid ) {
 					if ( isset( $grouped[ $uid ] ) ) {
@@ -823,7 +833,6 @@ final class AITP_Translator {
 				break;
 			}
 			if ( $skipped || $cut ) {
-				$out['stats']['requests'] -= $skipped;
 				$stop_reason = 'deferred';
 				break;
 			}
@@ -927,7 +936,11 @@ final class AITP_Translator {
 
 			if ( $reason !== '' ) {
 				$out['failed'][ $key ] = $reason;
-				if ( ! in_array( $reason, self::SYSTEMIC, true ) ) {
+				// Out of time after an answer that needs another one (a name to confirm, a rejected
+				// answer): counted, or a slow model would be asked and paid again on every view.
+				// Not a long text in segments: it goes on from the ones it has.
+				$answered = $reason === 'deferred' && count( $uids ) === 1 && $units[ $uids[0] ]['note'] !== '';
+				if ( $answered || ! in_array( $reason, self::SYSTEMIC, true ) ) {
 					$this->failures->failed(
 						$fkey,
 						array(
@@ -1201,7 +1214,7 @@ final class AITP_Translator {
 		if ( $t === 'ltr' || $t === 'rtl' ) {
 			return in_array( $ti['script'], array( 'Arab', 'Hebr', 'Thaa', 'Syrc' ), true ) ? 'rtl' : 'ltr';
 		}
-		if ( AITP_Text::is_date_format( $t ) ) {
+		if ( AITP_Text::is_date_format( $t ) || AITP_Text::is_tag_fragment( $t ) || AITP_Markup::is_markup_only( $t ) ) {
 			return (string) $text;
 		}
 		return null;

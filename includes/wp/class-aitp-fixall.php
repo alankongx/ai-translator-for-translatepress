@@ -46,7 +46,7 @@ class AITP_Fixall {
 	}
 
 	/**
-	 * What fixing the rows of wrong_by_lang() costs, from the length of their originals.
+	 * What fixing the rows of wrong_by_lang() costs, from their number and the length of their originals.
 	 *
 	 * @param array<string,int> $wrong wrong_by_lang().
 	 * @return float[]|null [low, high] US dollars, null when the price is not known.
@@ -70,7 +70,7 @@ class AITP_Fixall {
 			}
 			set_transient( $key, $bytes, HOUR_IN_SECONDS );
 		}
-		return AITP_Home_Logic::estimate_cost( (int) $bytes, $price );
+		return AITP_Home_Logic::estimate_cost( (int) $bytes, $price, array_sum( $wrong ) );
 	}
 
 	/**
@@ -190,7 +190,8 @@ class AITP_Fixall {
 		if ( $s['status'] === 'running' ) {
 			return (string) $f['phase'];
 		}
-		if ( $s['status'] === 'done' || ( $s['status'] === 'stopped' && $s['reason'] === 'max_batches' ) ) {
+		// no_page: all that could be found on a page is fixed; what is left is shown nowhere.
+		if ( $s['status'] === 'done' || ( $s['status'] === 'stopped' && in_array( $s['reason'], array( 'max_batches', 'no_page' ), true ) ) ) {
 			return 'done';
 		}
 		return $s['status'] === 'stopped' && $s['reason'] === 'manual' ? 'paused' : 'stopped';
@@ -256,6 +257,17 @@ class AITP_Fixall {
 		return AITP_Home_Logic::cdn_name( $h );
 	}
 
+	/**
+	 * Why a row still counts as wrong, in words.
+	 *
+	 * @param string $codes Codes, comma separated.
+	 * @return string
+	 */
+	private static function why( $codes ) {
+		$codes = array_diff( array_filter( explode( ',', $codes ) ), array( 'auto_retried', 'near_misaligned' ) );
+		return implode( '; ', array_map( array( 'AITP_Admin', 'code_label' ), $codes ) );
+	}
+
 	/** Send the rows the AI could not fix either, as a spreadsheet (CSV), and stop. */
 	public static function send_list() {
 		$r = AITP_Audit::find( array( 'code' => 'auto_retried', 'kind' => 'dictionary' ), 1, 5000 );
@@ -264,9 +276,9 @@ class AITP_Fixall {
 		header( 'Content-Disposition: attachment; filename="not-fixed-' . gmdate( 'Y-m-d' ) . '.csv"' );
 		$out = fopen( 'php://output', 'w' ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen
 		fwrite( $out, "\xEF\xBB\xBF" ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- So spreadsheet programs read UTF-8.
-		AITP_Admin::csv_row( $out, array( 'language', 'original', 'translation' ) );
+		AITP_Admin::csv_row( $out, array( 'language', 'original', 'translation', 'reason' ) );
 		foreach ( $r['rows'] as $row ) {
-			AITP_Admin::csv_row( $out, array( $row['lang'], $row['original'], $row['translated'] ) );
+			AITP_Admin::csv_row( $out, array( $row['lang'], $row['original'], $row['translated'], self::why( (string) $row['codes'] ) ) );
 		}
 		fclose( $out ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose
 		exit;

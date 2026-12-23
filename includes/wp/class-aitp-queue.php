@@ -286,7 +286,7 @@ final class AITP_Queue {
 	 *
 	 * @return int[]
 	 */
-	private static function skipped_ids() {
+	public static function skipped_ids() {
 		$ids = array();
 		if ( function_exists( 'wc_get_page_id' ) ) {
 			foreach ( array( 'cart', 'checkout', 'myaccount' ) as $p ) {

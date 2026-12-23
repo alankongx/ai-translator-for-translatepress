@@ -25,6 +25,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class AITP_Audit {
 
 	const STATE    = 'aitp_audit_state';
+	const RECHECK  = 'aitp_recheck'; // A new check is due as soon as it can run (see recheck()).
 	const LOCK     = 'aitp_audit_lock';
 	const BATCHES  = 'aitp_repair_batches';
 	const SETTINGS = 'aitp_audit_settings';
@@ -261,9 +262,12 @@ final class AITP_Audit {
 	/**
 	 * Start a new scan of all tables.
 	 *
+	 * @param bool $keep_tried Started by an update, not by a person: what was paid for stays (rows
+	 *                         the auto repair gave up on, and rows the AI check found wrong).
 	 * @return array State.
 	 */
-	public static function start_scan() {
+	public static function start_scan( $keep_tried = false ) {
+		delete_option( self::RECHECK );
 		$set    = self::settings();
 		$tables = array();
 		foreach ( self::tables() as $t ) {
@@ -274,7 +278,7 @@ final class AITP_Audit {
 		}
 		$s = array(
 			'status'   => 'running',
-			'scan'     => time(),
+			'scan'     => max( time(), (int) ( self::state()['scan'] ?? 0 ) + 1 ), // Never the same twice, also within one second.
 			'tables'   => $tables,
 			'ti'       => 0,
 			'phase'    => 'shared',
@@ -284,12 +288,43 @@ final class AITP_Audit {
 			'finished' => 0,
 			'rows'     => array(),
 			'tp_kept'  => 0,
+			'keep'     => (bool) $keep_tried,
 		);
 		self::set_state( $s );
 		if ( ! wp_next_scheduled( self::CRON ) ) {
 			wp_schedule_event( time() + 30, AITP_Queue::SCHEDULE, self::CRON );
 		}
 		return $s;
+	}
+
+	/**
+	 * Check again after an update that changed the rules (read-only, no cost). A check that was
+	 * under way starts over, since half of it used the old rules. Waits while a repair is running
+	 * or paused, while TranslatePress is off (no tables to read), and while another request is in
+	 * the middle of a step (it would write its old state over the new one): tried again with the
+	 * next background step, on the home page and every day.
+	 */
+	public static function recheck() {
+		if ( ! in_array( self::state()['status'], array( 'done', 'running' ), true ) ) {
+			delete_option( self::RECHECK );
+			return; // Never checked, or stopped by a person.
+		}
+		if ( ! self::tables() || AITP_Autofix::state()['status'] === 'running' || in_array( AITP_Fixall::stage(), array( 'trial', 'rest', 'paused' ), true ) || ! self::lock( 30 ) ) {
+			update_option( self::RECHECK, 1, false );
+			return;
+		}
+		if ( AITP_Fixall::stage() === 'undone' ) {
+			delete_option( AITP_Fixall::OPTION ); // Says nothing about the new result. A stopped repair keeps its card: it can be undone there.
+		}
+		self::start_scan( true );
+		self::unlock();
+	}
+
+	/** The new check that had to wait. */
+	public static function recheck_due() {
+		if ( get_option( self::RECHECK ) ) {
+			self::recheck();
+		}
 	}
 
 	/** Stop a running scan (findings so far are kept). */
@@ -304,6 +339,7 @@ final class AITP_Audit {
 
 	/** WP-Cron tick. */
 	public static function tick() {
+		self::recheck_due();
 		$s = self::state();
 		if ( $s['status'] !== 'running' ) {
 			wp_clear_scheduled_hook( self::CRON );
@@ -326,10 +362,12 @@ final class AITP_Audit {
 		if ( ! self::lock( $seconds + 60 ) ) {
 			return array( 'result' => 'busy', 'state' => $s );
 		}
+		wp_cache_delete( self::STATE, 'options' );
+		$s   = self::state(); // Another request may have started the check anew just before.
 		$end = microtime( true ) + $seconds;
 		$v   = new AITP_Validator( AITP_Settings::rules() );
 		try {
-			while ( microtime( true ) < $end && $s['ti'] < count( $s['tables'] ) ) {
+			while ( microtime( true ) < $end && $s['status'] === 'running' && $s['ti'] < count( $s['tables'] ) ) {
 				list( $kind, $lang ) = $s['tables'][ $s['ti'] ];
 				$t                   = self::table_for( $kind, $lang );
 				if ( ! $t ) {
@@ -351,7 +389,7 @@ final class AITP_Audit {
 				}
 				self::set_state( $s );
 			}
-			if ( $s['ti'] >= count( $s['tables'] ) ) {
+			if ( $s['status'] === 'running' && $s['ti'] >= count( $s['tables'] ) ) {
 				self::finish( $s );
 				$s = self::state();
 			}
@@ -397,7 +435,7 @@ final class AITP_Audit {
 			}
 			if ( $f ) {
 				$found[ $i ] = $f;
-				if ( $f['codes'] === array( 'untranslated' ) && is_string( $r['translated'] ) && trim( $r['translated'] ) === trim( (string) $r['original'] ) ) {
+				if ( $f['codes'] === array( 'untranslated' ) && AITP_Audit_Logic::unchanged( $r['original'], $r['translated'] ) ) {
 					$same[ (string) $r['original'] ] = true;
 				}
 			}
@@ -551,6 +589,10 @@ final class AITP_Audit {
 			$sev  = $rank[ $old['severity'] ] >= $rank[ $sev ] ? $old['severity'] : $sev;
 			$cod  = array_values( array_unique( array_merge( array_filter( explode( ',', $old['codes'] ) ), $cod ) ) );
 			$det  = array_merge( (array) json_decode( (string) $old['details'], true ), $det );
+		} elseif ( $same && $source === 'scan' && ! empty( self::state()['keep'] ) ) {
+			$paid = array_intersect( explode( ',', $old['codes'] ), array( 'ai_mismatch', 'auto_retried' ) );
+			$cod  = array_values( array_unique( array_merge( $cod, $paid ) ) );
+			$sev  = in_array( 'ai_mismatch', $paid, true ) ? AITP_Audit_Logic::ERROR : $sev;
 		}
 		$data = array(
 			'kind'            => $t['kind'],
@@ -592,19 +634,20 @@ final class AITP_Audit {
 	private static function finish( array $s ) {
 		global $wpdb;
 		$table = AITP_Schema::table( 'audit' );
+		$ai    = empty( $s['keep'] ) ? '1 = 0' : "FIND_IN_SET('ai_mismatch', codes) > 0"; // Found by the AI check (paid for): a check after an update keeps it.
 		$kinds = array();
 		foreach ( $s['tables'] as $tl ) {
 			$kinds[] = $wpdb->prepare( '(kind = %s AND lang = %s)', $tl[0], $tl[1] );
 		}
 		if ( $kinds ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-			$wpdb->query( $wpdb->prepare( "DELETE FROM $table WHERE source = 'scan' AND state IN ('open','dismissed') AND scan <> %d AND (" . implode( ' OR ', $kinds ) . ')', (int) $s['scan'] ) );
+			$wpdb->query( $wpdb->prepare( "DELETE FROM $table WHERE source = 'scan' AND state IN ('open','dismissed') AND scan <> %d AND NOT ($ai) AND (" . implode( ' OR ', $kinds ) . ')', (int) $s['scan'] ) );
 		}
 		// Imported findings are kept until handled; those whose row no longer matches are moved aside.
 		foreach ( $s['tables'] as $tl ) {
 			$t = self::table_for( $tl[0], $tl[1] );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			$imp = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, row_id, original_hash, translated_hash FROM $table WHERE source = 'import' AND state = 'open' AND kind = %s AND lang = %s", $tl[0], $tl[1] ), ARRAY_A );
+			$imp = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, row_id, original_hash, translated_hash FROM $table WHERE (source = 'import' OR $ai) AND state = 'open' AND kind = %s AND lang = %s", $tl[0], $tl[1] ), ARRAY_A );
 			foreach ( array_chunk( $imp, 500 ) as $chunk ) {
 				$cur = $t ? self::rows( $t, wp_list_pluck( $chunk, 'row_id' ) ) : array();
 				foreach ( $chunk as $f ) {
@@ -1712,7 +1755,7 @@ final class AITP_Audit {
 	 * @param int    $post_id Post.
 	 * @return array|null
 	 */
-	private static function post_page( $lang, $post_id ) {
+	public static function post_page( $lang, $post_id ) {
 		global $wpdb;
 		static $cache = array();
 		$k = $lang . '|' . $post_id;
@@ -1917,7 +1960,8 @@ final class AITP_Audit {
 				}
 				$wide = $wide || $w;
 			}
-			$out['purge'] = AITP_Cache_Purge::urls( self::all_urls( $pages_of ) );
+			// Also the pages a later round added: they showed the new translation, but no row is known there.
+			$out['purge'] = AITP_Cache_Purge::urls( array_values( array_unique( array_merge( self::all_urls( $pages_of ), array_column( isset( $mine['urls'] ) ? (array) $mine['urls'] : array(), 'url' ) ) ) ) );
 			if ( $wide && ! empty( $opts['site_purge_later'] ) ) {
 				$out['wide'] = true; // The caller clears the whole cache once for several batches.
 			} elseif ( $wide ) {
@@ -2080,13 +2124,15 @@ final class AITP_Audit {
 	 *
 	 * @param string[] $langs Languages in order (empty = all).
 	 * @param int      $limit Rows.
-	 * @return array{lang:string,ids:int[],structured:int,no_page:int,unmapped:string[]} ids:
-	 *         finding ids; unmapped: languages looked at where most rows are on no known page.
+	 * @return array{lang:string,ids:int[],structured:int,no_page:int,unmapped:string[],lost:string[]} ids:
+	 *         finding ids; unmapped: languages looked at where most rows are on no known page;
+	 *         lost: languages looked at with any such row.
 	 */
 	public static function autofix_pick( array $langs, $limit ) {
 		global $wpdb;
 		$audit = AITP_Schema::table( 'audit' );
-		$out   = array( 'lang' => '', 'ids' => array(), 'structured' => 0, 'no_page' => 0, 'unmapped' => array() );
+		$out   = array( 'lang' => '', 'ids' => array(), 'structured' => 0, 'no_page' => 0, 'unmapped' => array(), 'lost' => array() );
+		$v     = new AITP_Validator( AITP_Settings::rules() );
 		if ( ! $langs ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$langs = (array) $wpdb->get_col( "SELECT DISTINCT lang FROM $audit WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary' AND NOT FIND_IN_SET('auto_retried', codes) ORDER BY lang" );
@@ -2101,7 +2147,7 @@ final class AITP_Audit {
 			$on_page = 0; // Rows looked at that are on a known page (not capped at the batch size).
 			while ( count( $out['ids'] ) < $limit ) {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$list = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, row_id FROM $audit WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary' AND lang = %s AND id > %d AND NOT FIND_IN_SET('auto_retried', codes) ORDER BY id LIMIT 1000", $t['lang'], $last ), ARRAY_A );
+				$list = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, row_id, codes FROM $audit WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary' AND lang = %s AND id > %d AND NOT FIND_IN_SET('auto_retried', codes) ORDER BY id LIMIT 1000", $t['lang'], $last ), ARRAY_A );
 				if ( ! $list ) {
 					break;
 				}
@@ -2124,14 +2170,20 @@ final class AITP_Audit {
 						$skip['no_page']++;
 						continue;
 					}
-					$on_page++;
 					if ( count( $out['ids'] ) < $limit ) {
+						if ( ! self::still_wrong( $f, $r, $v, $t ) ) {
+							continue;
+						}
 						$out['ids'][] = (int) $f['id'];
 					}
+					$on_page++;
 				}
 			}
 			if ( $skip['no_page'] > $on_page ) {
 				$out['unmapped'][] = $t['lang']; // Most rows looked at are on no known page.
+			}
+			if ( $skip['no_page'] ) {
+				$out['lost'][] = $t['lang'];
 			}
 			if ( $out['ids'] ) {
 				$out['lang']       = $t['lang'];
@@ -2143,6 +2195,74 @@ final class AITP_Audit {
 			$out['no_page']    += $skip['no_page'];
 		}
 		return $out;
+	}
+
+	/**
+	 * Original texts of the open "wrong" findings of one language that are on no known page
+	 * (those autofix_pick() counts as no_page).
+	 *
+	 * @param string $lang Language.
+	 * @param int    $max  Texts.
+	 * @return string[]
+	 */
+	public static function homeless( $lang, $max = 20000 ) {
+		global $wpdb;
+		$t   = self::table_for( 'dictionary', $lang );
+		$out = array();
+		if ( ! $t ) {
+			return $out;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$ids = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT row_id FROM ' . AITP_Schema::table( 'audit' ) . " WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary' AND lang = %s AND NOT FIND_IN_SET('auto_retried', codes) ORDER BY id", $t['lang'] ) );
+		foreach ( array_chunk( $ids, 1000 ) as $chunk ) {
+			$cur   = self::rows( $t, $chunk );
+			$pages = self::row_pages( $t, $cur );
+			foreach ( $cur as $id => $r ) {
+				if ( empty( $pages[ (int) $id ] ) && ! self::tp_kept( $r ) && ! AITP_Text::is_structured_data( (string) $r['original'] ) ) {
+					$out[] = (string) $r['original'];
+				}
+			}
+			if ( count( $out ) >= $max ) {
+				return array_slice( $out, 0, $max );
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * Whether a row about to be repaired is certainly wrong by the rules of today. The check may
+	 * be older than the last update, or than a change of the protected words; a good translation
+	 * must not be thrown away (and paid for again) because of it. The finding is corrected.
+	 *
+	 * @param array          $f Finding: id, codes.
+	 * @param array          $r Current row.
+	 * @param AITP_Validator $v Validator.
+	 * @param array          $t Table entry.
+	 * @return bool
+	 */
+	private static function still_wrong( array $f, array $r, AITP_Validator $v, array $t ) {
+		global $wpdb;
+		$new = AITP_Audit_Logic::again( explode( ',', (string) $f['codes'] ), AITP_Audit_Logic::check_row( $v, (string) $r['original'], $r['translated'], self::source_info( $t['kind'] ), AITP_Languages::info( $t['lang'] ) ) );
+		if ( ! $new ) {
+			$wpdb->delete( AITP_Schema::table( 'audit' ), array( 'id' => (int) $f['id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			return false;
+		}
+		$tier = AITP_Audit_Logic::tier( $new['severity'], $new['codes'] );
+		if ( $tier === AITP_Audit_Logic::TIER_A ) {
+			return true;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		$wpdb->update(
+			AITP_Schema::table( 'audit' ),
+			array(
+				'severity' => $new['severity'],
+				'codes'    => substr( implode( ',', $new['codes'] ), 0, 255 ),
+				'tier'     => $tier,
+				'details'  => (string) wp_json_encode( $new['details'] ),
+			),
+			array( 'id' => (int) $f['id'] )
+		);
+		return false;
 	}
 
 	/**
@@ -2320,6 +2440,77 @@ final class AITP_Audit {
 	}
 
 	/**
+	 * Pages for the next round of a batch: those that show its rows still untranslated. A row
+	 * nothing asked for ("left") may have been seen on its page by chance only (WooCommerce
+	 * shows other related products on every view), so the page of the post it is the title of
+	 * is added, also when the batch did not have it (one a round; marked 'own', as it is a guess).
+	 *
+	 * @param array<string,string> $cats "kind|lang|row id" => state (batch_check() with details).
+	 * @param array[]              $urls Pages of the batch (url, lang).
+	 * @param string[]             $skip Added pages that did not load.
+	 * @return array[] Some of $urls (all of them when such a row is on none that is known), and the added ones.
+	 */
+	public static function urls_left( array $cats, array $urls, array $skip = array() ) {
+		$by = array();
+		foreach ( $cats as $k => $cat ) {
+			if ( $cat === 'left' || $cat === 'refused' ) {
+				list( $kind, $lang, $id )     = explode( '|', $k );
+				$by[ $kind . '|' . $lang ][] = (int) $id;
+			}
+		}
+		$need = array();
+		$new  = array();
+		$all  = false;
+		foreach ( $by as $k => $ids ) {
+			list( $kind, $lang ) = explode( '|', $k );
+			$t                   = self::table_for( $kind, $lang );
+			$rows                = $t ? self::rows( $t, $ids ) : array();
+			$pages               = $t ? self::row_pages( $t, $rows ) : array();
+			$known               = array();
+			foreach ( $urls as $u ) {
+				if ( $u['lang'] === $lang ) {
+					$known[ $u['url'] ] = true;
+				}
+			}
+			$left = array();
+			foreach ( $ids as $id ) {
+				if ( $kind === 'dictionary' && $cats[ $k . '|' . $id ] === 'left' && isset( $rows[ $id ] ) ) {
+					$left[ $id ] = (string) $rows[ $id ]['original'];
+				}
+			}
+			$own = $left ? AITP_Pagemap::posts_named( $left ) : array();
+			foreach ( $ids as $id ) {
+				$on = array_intersect_key( $known, array_flip( array_column( isset( $pages[ $id ] ) ? $pages[ $id ] : array(), 'url' ) ) );
+				$added = false;
+				foreach ( isset( $own[ $id ] ) ? $own[ $id ] : array() as $post_id ) {
+					$p = self::post_page( $lang, $post_id );
+					if ( ! $p || in_array( $p['url'], $skip, true ) ) {
+						continue;
+					}
+					if ( isset( $known[ $p['url'] ] ) ) {
+						$on[ $p['url'] ] = true;
+					} elseif ( ! $added ) {
+						$added                          = true;
+						$on[ $p['url'] ]                = true;
+						$new[ $lang . '|' . $p['url'] ] = array( 'url' => $p['url'], 'lang' => $lang, 'own' => 1 );
+					}
+				}
+				$all = $all || ! $on;
+				foreach ( $on as $url => $x ) {
+					$need[ $lang . '|' . $url ] = true;
+				}
+			}
+		}
+		$old = array_filter(
+			$urls,
+			function ( $u ) use ( $need, $all, $skip ) {
+				return ! in_array( $u['url'], $skip, true ) && ( $all || isset( $need[ $u['lang'] . '|' . $u['url'] ] ) );
+			}
+		);
+		return array_merge( array_values( $old ), array_values( $new ) );
+	}
+
+	/**
 	 * What a repair batch changed on which pages, for the sitemap records (AITP_Sitemap_Feed):
 	 * the page-text rows whose new translation passes the checks, with the translation
 	 * before and now, and the pages TranslatePress links each row to (content_pages()). Reads only.
@@ -2367,7 +2558,7 @@ final class AITP_Audit {
 	}
 
 	/**
-	 * Rows whose text the engine refused (a failure is on record for it).
+	 * Rows whose text the engine refused (a failure is on record for it; running out of time is none).
 	 *
 	 * @param array  $rows Row id => row.
 	 * @param string $src  Source language.
@@ -2389,7 +2580,7 @@ final class AITP_Audit {
 		foreach ( array_chunk( array_keys( $keys ), 200 ) as $chunk ) {
 			$ph = implode( ',', array_fill( 0, count( $chunk ), '%s' ) );
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-			foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT fkey FROM ' . AITP_Schema::table( 'failures' ) . " WHERE fkey IN ($ph)", $chunk ) ) as $fk ) {
+			foreach ( (array) $wpdb->get_col( $wpdb->prepare( 'SELECT fkey FROM ' . AITP_Schema::table( 'failures' ) . " WHERE reason <> 'deferred' AND fkey IN ($ph)", $chunk ) ) as $fk ) {
 				$out[ $keys[ $fk ] ] = true;
 			}
 		}

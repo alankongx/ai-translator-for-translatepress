@@ -131,6 +131,36 @@ test( 'D11: little time left -> smaller requests', function () {
 	eq( 1, count( $tr->calls ), 'plenty of time: one request' );
 } );
 
+test( 'a visitor waiting: no request longer than the model can answer in time; unsent ones are not counted', function () {
+	$items = array();
+	for ( $i = 0; $i < 60; $i++ ) {
+		$items[] = "Sentence number $i explains how the soft and flexible frames of our glasses for children are made and checked.";
+	}
+	$biggest = function ( $calls ) {
+		$max = 0;
+		foreach ( $calls as $r ) {
+			$n = 0;
+			foreach ( req_items( $r )[0] as $text ) {
+				$n += AITP_Text::estimate_tokens( $text );
+			}
+			$max = max( $max, $n );
+		}
+		return $max;
+	};
+	$tr = new AITP_Test_Transport( pseudo_responder() );
+	make_translator( $tr )->translate( $items, 'en_US', 'fr_FR', microtime( true ) + 10 );
+	ok( $biggest( $tr->calls ) <= 420, '10 s: ' . $biggest( $tr->calls ) . ' tokens in one request' );
+	$tr = new AITP_Test_Transport( pseudo_responder() );
+	make_translator( $tr )->translate( $items, 'en_US', 'fr_FR', later() );
+	ok( $biggest( $tr->calls ) > 800, 'no hurry: big requests, ' . $biggest( $tr->calls ) );
+	// Only the first request is sent, the others wait for the next view.
+	$tr = new AITP_Test_Transport( function ( $r, $n ) {
+		return $n === 1 ? pseudo_responder()( $r, $n ) : array( 'status' => 0, 'headers' => array(), 'body' => '', 'error' => 'Not sent', 'error_type' => 'skipped', 'duration_ms' => 0 );
+	} );
+	$r = make_translator( $tr )->translate( $items, 'en_US', 'fr_FR', microtime( true ) + 10 );
+	eq( 1, $r['stats']['requests'], 'requests really sent' );
+} );
+
 test( 'A22: a request cut off by the call\'s own deadline is not the provider\'s fault', function () {
 	$state = new AITP_Memory_State();
 	$f     = new AITP_Memory_Failures();
