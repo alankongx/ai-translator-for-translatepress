@@ -1197,5 +1197,6 @@ return array (
     'nothing reset: there is no room for this many under this month\'s spending limit; raise the limit on the home page, or choose fewer' => '没有重置任何内容：本月花费上限剩下的钱不够翻这么多；可以在首页调高上限，或者少选一些',
     'Counted from the provider\'s answers, for comparison with its bill. "Thinking" tokens are billed like output by most providers. A request that got no answer in time counts as an estimate, because most providers bill it too.' => '按服务商返回的数字统计，方便和它的账单对照。多数服务商把“思考” token 按输出计费。等太久没收到回答的请求按估算计入，因为多数服务商照样收费。',
     'Today\'s allowance is used up; fixing goes on tomorrow.' => '今天的额度用完了，明天接着修。',
+    'To keep the cost in check, you can set a monthly limit first.' => '想控制花费，可以先设每月上限。',
   ),
 );

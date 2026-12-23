@@ -2163,6 +2163,33 @@ const S = {
 			plain_words: jargon( Object.values( checks ).map( ( c ) => c.text ).join( ' ' ) ).length === 0,
 		} );
 
+		// 3b. The monthly limit can be set before the switch: the site still uses its old service.
+		const goto = async ( html, fields ) => ( await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _wpnonce: formNonce( html ), ...fields } ) } ) ).headers.get( 'location' ) || '';
+		const capNow = () => ev( 'AITP_Settings::flush(); echo wp_json_encode(array("cap" => (string) AITP_Settings::get()["month_cap"]));' ).cap;
+		const inStep = ( html, n ) => { const h = plain( html ); const i = h.indexOf( `id="aitp-step-${ n }"` ); const j = h.indexOf( '<li class="aitp-step ', i ); return i < 0 ? '' : h.slice( i, j < 0 ? h.indexOf( 'aitp-home-footer', i ) : j ); };
+		const boxes = ( html ) => ( plain( html ).match( /id="aitp-cap"/g ) || [] ).length;
+		const capKeep = capNow();
+		await goto( p2.html, { do: 'cap', month_cap: '' } );
+		const c0 = await page();
+		await goto( c0.html, { do: 'cap', month_cap: '20' } );
+		const c1 = await page();
+		const v1 = capNow();
+		const bad = await goto( c1.html, { do: 'cap', month_cap: 'abc' } );
+		const c2 = await page( '&edit=cap' );
+		const v2 = capNow();
+		await goto( c2.html, { do: 'cap', month_cap: '' } );
+		const v3 = capNow();
+		record( 'home: the monthly limit can be set in step 2, before the switch', { v1, v2, v3, engine: tp().engine }, {
+			offered_once_in_step2: boxes( c0.html ) === 1 && inStep( c0.html, 2 ).includes( '没设每月上限（去设）' ) && inStep( c0.html, 2 ).includes( '想控制花费，可以先设每月上限。' ) && ! /id="aitp-cap" open/.test( c0.html ),
+			not_in_the_other_steps: ! inStep( c0.html, 1 ).includes( 'aitp-cap' ) && ! inStep( c0.html, 3 ).includes( 'aitp-cap' ),
+			saved_and_shown: v1 === '20' && c1.html.includes( '已保存：每月最多花 20 美元。' ) && inStep( c1.html, 2 ).includes( '上限：每月 20 美元（改）' ) && ! inStep( c1.html, 2 ).includes( '想控制花费' ),
+			nonsense_refused_and_form_open: v2 === '20' && /edit=cap/.test( bad ) && /id="aitp-cap-error" role="alert">每月上限要填美元数字/.test( inStep( c2.html, 2 ) ) && /aria-invalid="true"/.test( inStep( c2.html, 2 ) ) && /id="aitp-cap" open/.test( inStep( c2.html, 2 ) ),
+			error_said_once: ( c2.html.match( /每月上限要填美元数字/g ) || [] ).length === 1,
+			empty_removes_it: v3 === '',
+			nothing_else_changed: tp().engine === 'demo_old' && /aitp-step is-current" id="aitp-step-2"/.test( c2.html ),
+			plain_words: jargon( visible( c0.html ) + ' ' + visible( c2.html ) ).length === 0,
+		} );
+
 		// 4. Start using it: snapshot, then the switch.
 		const st = await post( formNonce( p2.html ), { do: 'start' } );
 		const s4 = tp();
@@ -2175,6 +2202,16 @@ const S = {
 			switch_back_offered: /value="switch_back"/.test( p4.html ) && /data-confirm="[^"]*Demo Old Translator/.test( p4.html ),
 			plain_words: jargon( visible( p4.html ) ).length === 0,
 		} );
+
+		// 4b. Step 3 offers to translate the whole site, so the limit is there too; once it is
+		//     reached, the banner's button leads to a form that is on the page.
+		const usageKeep = ev( '$u = get_option("aitp_usage", array()); $s = get_option("aitp_settings"); $s["month_cap"] = "5"; update_option("aitp_settings", $s); update_option("aitp_usage", array(gmdate("Y-m-d") => array("fr_FR" => array("input" => 0, "output" => 0, "thinking" => 0, "requests" => 1, "usd" => 6, "pin" => 0, "pout" => 0)))); echo wp_json_encode($u);' );
+		const r3 = await page( '&edit=cap' );
+		record( 'home: the monthly limit is in step 3 as well', { boxes: boxes( p4.html ), reached: boxes( r3.html ) }, {
+			offered_once_in_step3: boxes( p4.html ) === 1 && inStep( p4.html, 3 ).includes( '没设每月上限（去设）' ),
+			banner_leads_to_the_form: /data-banner="month_cap"/.test( r3.html ) && /edit=cap#aitp-cap/.test( r3.html ) && boxes( r3.html ) === 1 && /id="aitp-cap" open/.test( inStep( r3.html, 3 ) ),
+		} );
+		ev( 'update_option("aitp_usage", $in["usage"]); $s = get_option("aitp_settings"); $s["month_cap"] = $in["cap"]; update_option("aitp_settings", $s); echo "{}";', { usage: usageKeep, cap: capKeep } );
 
 		// 5. Switch back: the snapshot is written back and read again key by key.
 		const sb = await post( formNonce( p4.html ), { do: 'switch_back' } );
@@ -2519,7 +2556,7 @@ const S = {
 		record( 'spend: the monthly limit is set on the home page', { c1, c2, c3 }, {
 			none_by_default: h0.includes( '没设每月上限（去设）' ) && ! /id="aitp-cap" open/.test( h0 ),
 			saved_and_shown: c1 === '12.5' && h1.includes( '已保存：每月最多花 12.5 美元。' ) && h1.includes( '上限：每月 12.5 美元（改）' ),
-			nonsense_refused_and_form_open: c2 === '12.5' && /edit=cap/.test( l2 ) && h2.includes( '每月上限要填美元数字' ) && /id="aitp-cap" open/.test( h2 ),
+			nonsense_refused_and_form_open: c2 === '12.5' && /edit=cap/.test( l2 ) && /id="aitp-cap-error" role="alert">每月上限要填美元数字/.test( h2 ) && /id="aitp-cap" open/.test( h2 ),
 			also_in_the_settings_tab: /id="aitp_month_cap"[^>]* value="12\.5"/.test( tab ),
 			empty_removes_it: c3 === '',
 		} );

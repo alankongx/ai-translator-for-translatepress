@@ -11,7 +11,7 @@
 - `includes/providers/`：接口适配。3 个文件：基类、Gemini 原生、OpenAI 兼容。
 - `includes/wp/`：WP 集成。35 个文件，含 TP 引擎、存储、传输、队列、页面映射、清缓存、体检/修复/回滚/自动修复/测试记录、站点地图同步（6 个 + 1 个兼容函数文件）、后台页、命令行、更新器、schema。
 - `admin/assets/`：`admin.js`（接口类型/服务联动，五个「从本页立即推进」轮询，第五个是读子地图；0.7.0 第 4 批加首页的保存并测试、逐项检查、「修旧译文」每秒推进、复制网址；共 12.5 KB，上限 20 KB）、`admin.css`。
-- `languages/`：`.pot` 和 zh_CN 的 `.po/.mo/.l10n.php`（1188 条，全部已译；`php dev/tools/i18n.php missing` 查漏、`build` 生成 .mo 和 .l10n.php，`.pot` 用 `wp i18n make-pot` 生成）。
+- `languages/`：`.pot` 和 zh_CN 的 `.po/.mo/.l10n.php`（1189 条，全部已译；`php dev/tools/i18n.php missing` 查漏、`build` 生成 .mo 和 .l10n.php，`.pot` 用 `wp i18n make-pot` 生成）。
 - `tests/`：`run.php`、`bootstrap.php`、`results.json`、`lib/{harness,fakes}.php`、`fixtures/private`、`unit/` 下 17 个：already-target / audit / autofix / breaker / home / log / protocol / providers / queue / segmenter / sitemap / spend / translator / v070-interfaces / v070-queue / v070-repair / validator（`test-home` 是首页：价格、花费、时间、CDN、表格单元格、首页文字不带术语）。
 - `dev/`：`build-zip.sh`、`mock-llm/server.js`、`e2e/`（docker 本机 WP+TP 3.3.9）、`tools/`（okay-scan、okay-audit-scan、okay-bad-scan、build-okay-fixtures.py、okay-build-phase4.py）。
 - `docs/`：架构与维护.md、开发计划.md、测试报告-第一/二/三期、CODEMAP.md（本文件）。
@@ -282,7 +282,7 @@
 
   以上由 e2e 首页组第 11b 条、第 16 条管着。
 - **收尾一批（2026-12-22，Alan：「直到这个专题的所有问题都开发完成」）**：
-  1. **每月花费上限**：首页「本月花费」里设（也在专业工具 → 全部设置）。每次要发请求前看一次：访客翻译（`AITP_Translator`）、AI 复核（`AITP_Pair_Checker`）、补翻队列（`budget_block()` 的 `month_cap`）、自动修复和「全部修好」。到了就不发新请求，翻好的照常显示，下月 1 号（UTC）或调高上限后接着做。修到一半碰到上限时，没翻的行放回原来的译文，不会留英文。花费按请求当时的价格记进 `aitp_usage`，以后改价格表不影响已经记下的。
+  1. **每月花费上限**：首页「本月花费」里设（也在专业工具 → 全部设置）；设置向导的第 2、3 步也有同一个表单（`render_cap_in_setup()`，2026-12-22 测试站 v5 复验后补：站点还在用旧翻译服务时首页只有向导，而换过去之前就该能设上限）。填错时提示写在输入框下面（`set_flash( …, 'cap' )`），手机上不用往上翻。每次要发请求前看一次：访客翻译（`AITP_Translator`）、AI 复核（`AITP_Pair_Checker`）、补翻队列（`budget_block()` 的 `month_cap`）、自动修复和「全部修好」。到了就不发新请求，翻好的照常显示，下月 1 号（UTC）或调高上限后接着做。修到一半碰到上限时，没翻的行放回原来的译文，不会留英文。花费按请求当时的价格记进 `aitp_usage`，以后改价格表不影响已经记下的。
      独立审查后补上的（2026-12-22）：
      - 手动重置也先看上限：剩下的钱不够翻选中的行就不重置（`AITP_Audit::repair_blocker( 行数 )`）。上限到了时，手动重置过、还没人访问到的行，由一次性任务 `aitp_month_cut`（`AITP_Audit::month_cut()`）从新到旧逐批放回；人暂停在半路的自动修复也一样（`AITP_Autofix::month_cut()`）。
      - 等不到回答的请求按估算计费（`AITP_Spend_Logic::unanswered()`）：多数服务商照样收钱。
@@ -294,7 +294,7 @@
   5. **后台列表**：语言写「法语 (fr_FR)」；待复核列表带「在编辑器里打开」「看这一页」（`AITP_Audit::page_of_texts()`）；测出来的模型能力写成人话；密钥不能加密、地址在内网时提醒；每个输入框都有名字，页面里没有重复 id；手机宽度下每个页签都不撑出屏幕（日志、待复核在手机上一条一块）。
   6. **没有 curl 并行的服务器**：一次发一个请求，每发一个先看时间（`AITP_WP_Transport`）。
 
-  由 e2e 的 `spend`（4 条）、`spend2`（4 条）、`tools`（7 条）三组和 `test-spend.php`、`test-log.php` 管着。
+  由 e2e 的 `spend`（4 条）、`spend2`（4 条）、`tools`（7 条）三组、`home` 组第 3b、4b 条和 `test-spend.php`、`test-log.php` 管着。
 
 ## 8. 站点地图同步（2026-12-19 并入，方案见 `docs/站点地图并入方案.md`）
 

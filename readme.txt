@@ -48,7 +48,7 @@ Without visitors, pages are never translated. The backfill queue (Settings → A
 * The queue only visits pages; TranslatePress translates them through its normal pipeline, so every check above applies and nothing is written to TranslatePress directly.
 * The page list is built from published content (home page, pages, posts, products, categories) plus extra addresses; edited content is queued again automatically.
 * Limits: pages per minute, a daily character limit of its own, and a reserve of the TranslatePress daily limit kept for visitors. The queue waits while the provider has a problem (invalid key, rate limit, repeated bad answers).
-* An optional monthly spending limit in US dollars (home page) holds for everything that costs money: visitors, the queue, repairs and the AI check. Once it is reached nothing new is translated until the next month or until you raise it; finished translations stay.
+* An optional monthly spending limit in US dollars (home page, and in the setup steps before you start) holds for everything that costs money: visitors, the queue, repairs and the AI check. Once it is reached nothing new is translated until the next month or until you raise it; finished translations stay.
 * Page caches are bypassed for these visits, and a visit answered by a cache is detected instead of being counted as done.
 * Internal visits are signed (HMAC, valid 5 minutes, single use). A forged or replayed signature is treated as an ordinary page view.
 * Runs through WP-Cron, from the open admin page, or with WP-CLI: `wp aitp queue sync|start|pause|status|run|retry|clear`.

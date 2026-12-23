@@ -78,6 +78,7 @@
 .aitp-home .aitp-muted { color: #646970; }
 .aitp-home .aitp-ok { color: #007017; font-weight: 600; }
 .aitp-home .aitp-ok::before { content: "✓ "; }
+.aitp-home .aitp-field-error { color: #b32d2e; font-weight: 600; }
 .aitp-home .aitp-card { background: #fff; border: 1px solid #c3c4c7; border-left: 4px solid #8c8f94; padding: 4px 16px 12px; margin: 16px 0; box-sizing: border-box; }
 .aitp-home .aitp-card.is-ok { border-left-color: #00a32a; }
 .aitp-home .aitp-card.is-warn { border-left-color: #dba617; }
@@ -105,6 +106,7 @@
 .aitp-home .aitp-tile-num, .aitp-home .aitp-tile-number { display: block; font-size: 22px; font-weight: 600; margin: 4px 0; }
 .aitp-home .aitp-tile p { margin: 4px 0; }
 .aitp-home .aitp-tile-label { font-weight: 600; color: #1d2327; }
+.aitp-home .aitp-step details.aitp-cap { margin: 8px 0 12px; }
 .aitp-home .aitp-optional { border: 1px dashed #c3c4c7; padding: 4px 12px 8px; margin: 8px 0 12px; }
 .aitp-home .aitp-checklist { list-style: none; margin: 8px 0; padding: 0; }
 .aitp-home .aitp-checklist li { padding: 4px 0 4px 0; }

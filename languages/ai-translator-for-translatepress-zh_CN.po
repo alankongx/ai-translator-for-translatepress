@@ -4037,3 +4037,6 @@ msgstr "按服务商返回的数字统计，方便和它的账单对照。多数
 
 msgid "Today's allowance is used up; fixing goes on tomorrow."
 msgstr "今天的额度用完了，明天接着修。"
+
+msgid "To keep the cost in check, you can set a monthly limit first."
+msgstr "想控制花费，可以先设每月上限。"
