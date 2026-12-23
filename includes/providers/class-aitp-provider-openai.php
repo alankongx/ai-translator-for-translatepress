@@ -238,12 +238,13 @@ class AITP_Provider_OpenAI extends AITP_Provider {
 			if ( is_array( $err ) ) {
 				$msg = trim( ( isset( $err['type'] ) ? $err['type'] . ' ' : '' ) . ( isset( $err['code'] ) && ! is_array( $err['code'] ) ? $err['code'] . ' ' : '' ) . ( isset( $err['message'] ) && is_string( $err['message'] ) ? $err['message'] : '' ) );
 				if ( $code === 200 ) {
-					$code = isset( $err['code'] ) && is_numeric( $err['code'] ) ? (int) $err['code'] : 500;
+					// Relays answer 200 with the error inside, its code often a word ("invalid_api_key").
+					$code = isset( $err['code'] ) && is_numeric( $err['code'] ) && (int) $err['code'] >= 400 ? (int) $err['code'] : self::status_from_text( $msg );
 				}
 			} elseif ( is_string( $err ) ) {
 				$msg = $err;
 				if ( $code === 200 ) {
-					$code = 500;
+					$code = self::status_from_text( $msg );
 				}
 			}
 			return $this->error_result( $code, $headers, is_string( $body ) ? substr( $body, 0, 2000 ) : '', $msg, $caps );

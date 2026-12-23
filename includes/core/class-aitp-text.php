@@ -128,9 +128,26 @@ final class AITP_Text {
 		return trim( (string) preg_replace( '~[\s\p{P}]+~u', ' ', $s ) );
 	}
 
+	/** "千" as a number, not of a measure ("5千克", "30千米"; "5千欧元", "5千米色镜框" are numbers). */
+	const CJK_THOUSAND = '千(?!克|米(?!色)|瓦|卡(?![车車片])|伏|帕|赫|焦|安(?![全装裝排])|[欧歐](?![元洲式美]))';
+
 	/**
-	 * Write Chinese/Japanese/Korean number units out ("1万" → "10000", "3.5万" → "35000",
-	 * "5千" → "5000"), so they compare with "10,000" in a translation.
+	 * A range that names its unit once ("5-10万", "3~5千") with the unit on both numbers.
+	 *
+	 * @param string $s Input, digits normalized.
+	 * @return string
+	 */
+	private static function cjk_ranges( $s ) {
+		return (string) preg_replace(
+			'~(\d+(?:[.,]\d+)?)(\s*(?:[\-–—\~〜～至到]|から|부터|에서)\s*)(\d+(?:[.,]\d+)?\s*[多余餘]?\s*)((?:' . self::CJK_THOUSAND . '|[百万萬亿億만천억백兆])+)~u',
+			'$1$4$2$3$4',
+			(string) $s
+		);
+	}
+
+	/**
+	 * Write 万 / 千 / 亿 out as digits, so that "1万" equals "10,000" and "1.2亿" equals
+	 * "120,000,000". Korean 만 / 천 / 억 likewise. "300多万" counts as "300万".
 	 *
 	 * @param string $s Input.
 	 * @return string
@@ -138,13 +155,157 @@ final class AITP_Text {
 	public static function expand_cjk_units( $s ) {
 		$units = array( '千' => 1000, '万' => 10000, '萬' => 10000, '만' => 10000, '천' => 1000, '亿' => 100000000, '億' => 100000000, '억' => 100000000 );
 		return (string) preg_replace_callback(
-			'~(\d+(?:[.,]\d+)?)\s*(千|万|萬|亿|億|만|천|억)~u',
+			'~(\d{1,3}(?:,\d{3})+|\d+(?:[.,]\d+)?)\s*[多余餘]?\s*(' . self::CJK_THOUSAND . '|万|萬|亿|億|만|천|억)~u',
 			function ( $m ) use ( $units ) {
-				$v = (float) str_replace( ',', '.', $m[1] ) * $units[ $m[2] ];
+				// "3,000万": the comma groups thousands. "3,5万": it is a decimal comma.
+				$n = preg_match( '~^\d{1,3}(?:,\d{3})+$~', $m[1] ) ? str_replace( ',', '', $m[1] ) : str_replace( ',', '.', $m[1] );
+				$v = (float) $n * $units[ $m[2] ];
 				return abs( $v - round( $v ) ) < 1e-6 ? (string) (int) round( $v ) : $m[0];
 			},
-			self::normalize_digits( (string) $s )
+			self::cjk_ranges( self::normalize_digits( (string) $s ) )
 		);
+	}
+
+	/**
+	 * Write number words out ("100 million" → "100000000", "1,5 Millionen" → "1500000"), so
+	 * they compare with "1亿" on the other side.
+	 *
+	 * @param string $s    Input.
+	 * @param string $base Language of the text (base code), when known.
+	 * @return string
+	 */
+	public static function expand_number_words( $s, $base = '' ) {
+		$units = array(
+			// "mil" and "bin" only where they are the word for a thousand: in English "3 mil film"
+			// is a thickness, "3 bin system" a row of bins.
+			1000          => 'thousand|mille|tausend|mila|duizend|nghìn|ngàn|ribu|тыс|тысяч\\w*|tysiąc\\w*|tys|ألف|آلاف' . ( in_array( $base, array( 'es', 'pt', 'gl', 'ca' ), true ) ? '|mil' : '' ) . ( $base === 'tr' ? '|bin' : '' ),
+			1000000       => 'millions?|millionen|mio|millones|millón|milhões|milhão|milioni|milione|миллион\\w*|млн|miljoen|milyon|triệu|juta|milion\\w*|mln|مليون|ملايين',
+			1000000000    => 'billions?|milliarden?|mrd|milliards?|mil millones|bilhões|bilhão|miliardi|miliardo|миллиард\\w*|млрд|miljard|milyar|tỷ|tỉ|miliar|miliard\\w*|mld|مليار',
+			1000000000000 => 'trillions?|billionen|billones|billón|trilhões|trilhão',
+		);
+		$s     = self::normalize_digits( (string) $s );
+		// A range that names its unit once ("5-10 million", "1 to 2 million") gets it on both numbers.
+		$s = (string) preg_replace(
+			'~(\d+(?:[.,]\d+)?)(\s*[\-–—\~]\s*|\s+(?:to|bis|à|a|até|hasta|et|und|and|or|oder|ou|tot|до|إلى)\s+)(\d+(?:[.,]\d+)?[\s\x{00A0}]?)(' . implode( '|', $units ) . ')(?![\p{L}\p{N}])~iu',
+			'$1 $4$2$3$4',
+			$s
+		);
+		// "1.500 mil" where a point groups thousands, "1,500 million" elsewhere.
+		$g = in_array( $base, array( 'de', 'es', 'pt', 'it', 'nl', 'id', 'tr', 'da', 'nb', 'nn', 'no', 'el', 'ro', 'hr', 'sl', 'sr', 'bs', 'vi', 'ca', 'gl' ), true ) ? '.' : ',';
+		foreach ( $units as $mult => $words ) {
+			$s = (string) preg_replace_callback(
+				'~(\d{1,3}(?:' . preg_quote( $g, '~' ) . '\d{3})+|\d+(?:[.,]\d+)?)[\s\x{00A0}]?(?:' . $words . ')(?![\p{L}\p{N}])~iu',
+				function ( $m ) use ( $mult, $g ) {
+					$n = preg_match( '~^\d{1,3}(?:' . preg_quote( $g, '~' ) . '\d{3})+$~', $m[1] ) ? str_replace( $g, '', $m[1] ) : str_replace( ',', '.', $m[1] );
+					$v = (float) $n * $mult;
+					return abs( $v - round( $v ) ) < 1e-6 ? sprintf( '%.0f', $v ) : $m[0];
+				},
+				$s
+			);
+		}
+		return $s;
+	}
+
+	/**
+	 * Numbers written with Chinese, Japanese or Korean units, each with what it is worth:
+	 * one unit ("300万", "300多万"), several ("3千万", "1万2千", "3만 5천"), numerals in
+	 * characters ("三万", "五百"). Not a unit without a number ("千万不要", "十分"), not "千" of a
+	 * measure ("5千克").
+	 *
+	 * With $loose also a unit alone in front of what it counts ("十大", "上千种", "百万副",
+	 * "百分之百") and a year in characters ("二〇一〇年"). For the side where a number is looked
+	 * for, not the side whose numbers must all be found.
+	 *
+	 * @param string $s     Input.
+	 * @param bool   $loose See above.
+	 * @return array<int,array{text:string,value:string|null}> Value in digits only, as numbers() gives them; null when it is not a whole number.
+	 */
+	public static function cjk_numbers( $s, $loose = false ) {
+		$digit = array( '〇' => 0, '零' => 0, '一' => 1, '二' => 2, '两' => 2, '兩' => 2, '三' => 3, '四' => 4, '五' => 5, '六' => 6, '七' => 7, '八' => 8, '九' => 9 );
+		$small = array( '十' => 10, '百' => 100, '千' => 1000, '천' => 1000, '백' => 100, '십' => 10 );
+		$big   = array( '万' => 1e4, '萬' => 1e4, '만' => 1e4, '亿' => 1e8, '億' => 1e8, '억' => 1e8, '兆' => 1e12 );
+		$han   = '[〇零一二两兩三四五六七八九]+';
+		$num   = '\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?|' . $han;
+		$unit  = '十|百|' . self::CJK_THOUSAND . '|천|백|십|万|萬|만|亿|億|억|兆';
+		$one   = '(?:' . $num . ')?[多余餘]?\s?(?:' . $unit . ')';
+		$out   = array();
+		$s     = self::cjk_ranges( self::normalize_digits( (string) $s ) );
+		preg_match_all( '~' . $one . '(?:\s?' . $one . ')*(?:' . $num . ')?~u', $s, $all );
+		foreach ( $all[0] as $text ) {
+			$text = trim( $text );
+			preg_match_all( '~' . $num . '|' . $unit . '~u', $text, $t );
+			$total   = 0.0;
+			$section = 0.0;
+			$n       = null;
+			$seen    = false;
+			foreach ( $t[0] as $tok ) {
+				if ( isset( $big[ $tok ] ) ) {
+					$section += $n === null ? 0 : $n;
+					$total   += ( $section > 0 ? $section : 1 ) * $big[ $tok ];
+					$section  = 0.0;
+					$n        = null;
+				} elseif ( isset( $small[ $tok ] ) ) {
+					$section += ( $n === null ? 1 : $n ) * $small[ $tok ];
+					$n        = null;
+				} else {
+					$seen = true;
+					if ( preg_match( '~^[\d.,]+$~', $tok ) ) {
+						$n = (float) str_replace( ',', '', $tok );
+					} else {
+						$n = 0.0;
+						foreach ( preg_split( '~~u', $tok, -1, PREG_SPLIT_NO_EMPTY ) as $ch ) {
+							$n = $n * 10 + $digit[ $ch ];
+						}
+					}
+				}
+			}
+			if ( ! $seen ) {
+				continue;
+			}
+			$total += $section + ( $n === null ? 0 : $n );
+			$out[]  = array(
+				'text'  => $text,
+				'value' => abs( $total - round( $total ) ) < 1e-6 ? sprintf( '%.0f', $total ) : null,
+			);
+		}
+		if ( $loose ) {
+			// A unit alone where it counts ("十大", "上千种", "百万副", "百分之百"), not where it is a
+			// word ("十分", "千万不要"); a year in characters ("二〇一〇年"). Not single numerals:
+			// "一般", "第三者" are words, and a list number lost from "1. …" must still be missed.
+			$alone = '(?<![\d〇零一二两兩三四五六七八九十百千万萬亿億])(?:[十百千](?=[万萬亿億])[万萬亿億]|[十百千万萬亿億](?=[大个個种種倍年人件款多余餘名台本枚回次点項项色位家条條張张副双雙对對套箱のつ]))';
+			if ( preg_match_all( '~' . $alone . '~u', $s, $a ) ) {
+				$worth = $small + $big;
+				foreach ( $a[0] as $text ) {
+					$v = 1.0;
+					foreach ( preg_split( '~~u', $text, -1, PREG_SPLIT_NO_EMPTY ) as $ch ) {
+						$v *= $worth[ $ch ];
+					}
+					$out[] = array(
+						'text'  => $text,
+						'value' => sprintf( '%.0f', $v ),
+					);
+				}
+			}
+			if ( strpos( $s, '百分之百' ) !== false ) {
+				$out[] = array(
+					'text'  => '百分之百',
+					'value' => '100',
+				);
+			}
+			if ( preg_match_all( '~[〇零一二两兩三四五六七八九]{3,}~u', $s, $a ) ) {
+				foreach ( $a[0] as $text ) {
+					$n = 0.0;
+					foreach ( preg_split( '~~u', $text, -1, PREG_SPLIT_NO_EMPTY ) as $ch ) {
+						$n = $n * 10 + $digit[ $ch ];
+					}
+					$out[] = array(
+						'text'  => $text,
+						'value' => sprintf( '%.0f', $n ),
+					);
+				}
+			}
+		}
+		return $out;
 	}
 
 	/**

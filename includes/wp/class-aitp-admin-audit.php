@@ -376,7 +376,7 @@ final class AITP_Admin_Audit {
 				}
 			}
 			/* translators: 1: languages, 2: open findings, 3: rows per batch, 4: batches per start, 5: characters per day */
-			$scope = sprintf( __( 'Languages: %1$s. Page text certainly wrong: %2$s. Rows per batch: %3$s; batches per start: %4$s; characters per day at most: %5$s.', 'ai-translator-for-translatepress' ), $set['languages'] ? implode( ', ', $set['languages'] ) : __( 'all', 'ai-translator-for-translatepress' ), number_format_i18n( $avail ), number_format_i18n( (int) $set['batch'] ), $set['max_batches'] ? number_format_i18n( (int) $set['max_batches'] ) : __( 'no limit', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $set['cap'] ) );
+			$scope = sprintf( __( 'Languages: %1$s. Page text certainly wrong: %2$s. Rows per batch: %3$s; batches per start: %4$s; characters per day at most: %5$s.', 'ai-translator-for-translatepress' ), $set['languages'] ? AITP_Admin::lang_label( $set['languages'] ) : __( 'all', 'ai-translator-for-translatepress' ), number_format_i18n( $avail ), number_format_i18n( (int) $set['batch'] ), $set['max_batches'] ? number_format_i18n( (int) $set['max_batches'] ) : __( 'no limit', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $set['cap'] ) );
 			$q     = ( $s['batch'] ? __( 'Resume the auto repair with the current batch?', 'ai-translator-for-translatepress' ) : __( 'Start the batch auto repair? Each batch is backed up first and can be rolled back.', 'ai-translator-for-translatepress' ) ) . "\n\n" . $scope;
 			echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;" onsubmit="return confirm(this.dataset.q)" data-q="' . esc_attr( $q ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="autofix_start">';
 			self::once_field();
@@ -523,13 +523,16 @@ final class AITP_Admin_Audit {
 
 	/** Repair batches. */
 	private static function render_batches() {
-		$b = AITP_Audit::batches( 0, 30 ); // The newest ones (records are no longer capped).
+		// The newest ones (records are no longer capped); older ones 100 at a time, on request.
+		$show = isset( $_GET['batches'] ) ? max( 30, min( 1000, (int) $_GET['batches'] ) ) : 30; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$b    = AITP_Audit::batches( 0, $show );
 		if ( ! $b ) {
 			return;
 		}
 		$sm = AITP_Sitemap::owner(); // The column shows only where the sitemap sync runs.
 		echo '<h2 id="aitp-repairs">' . esc_html__( 'Repairs', 'ai-translator-for-translatepress' ) . '</h2><p class="description" style="max-width:860px;">' . esc_html__( 'A rollback puts back only the rows its repair reset. Other text that was translated while the pages were visited is not in the backup and stays.', 'ai-translator-for-translatepress' ) . '</p><div class="aitp-scroll"><table class="widefat striped" style="max-width:1100px;"><thead><tr><th>' . esc_html__( 'Time', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Reset', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Skipped', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Pages queued', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Rolled back', 'ai-translator-for-translatepress' ) . '</th>' . ( $sm ? '<th>' . esc_html__( 'Sitemap', 'ai-translator-for-translatepress' ) . '</th>' : '' ) . '<th></th></tr></thead><tbody>';
-		foreach ( array_slice( $b, 0, 30, true ) as $id => $info ) {
+		$auto_now = AITP_Autofix::state()['batch'];
+		foreach ( array_slice( $b, 0, $show, true ) as $id => $info ) {
 			$rolled = '';
 			if ( ! empty( $info['rolled_back'] ) ) {
 				$rolled = wp_date( 'Y-m-d H:i', (int) $info['rolled_back'] ) . ' — ' . number_format_i18n( (int) $info['restored'] ) . ( ! empty( $info['restore_skipped'] ) ? ' (' . self::skipped_text( $info['restore_skipped'] ) . ')' : '' );
@@ -541,12 +544,13 @@ final class AITP_Admin_Audit {
 			} else {
 				$inc = '';
 			}
-			$inc .= $inc !== '' && ! empty( $info['langs'] ) ? ' — ' . $info['langs'] : '';
+			$inc .= $inc !== '' && ! empty( $info['langs'] ) ? ' — ' . AITP_Admin::lang_label( $info['langs'] ) : '';
 			if ( empty( $info['rolled_back'] ) && ! empty( $info['partial_rollback'] ) ) {
 				/* translators: 1: time, 2: rows */
 				$rolled = sprintf( __( 'rows that did not come out well: %1$s — %2$s', 'ai-translator-for-translatepress' ), wp_date( 'Y-m-d H:i', (int) $info['partial_rollback'] ), number_format_i18n( (int) $info['restored'] ) );
 			}
 			$auto = ! empty( $info['auto'] ) ? ' · ' . __( 'auto repair', 'ai-translator-for-translatepress' ) . ( isset( $info['auto_result'] ) && $info['auto_result'] !== 'ok' ? ' (' . self::autofix_reason( $info['auto_result'] ) . ')' : '' ) : '';
+			$auto .= ! empty( $info['quick'] ) ? ' · ' . __( 'repaired by rule, no AI', 'ai-translator-for-translatepress' ) : '';
 			echo '<tr><td>' . esc_html( wp_date( 'Y-m-d H:i:s', (int) $info['time'] ) . $auto ) . ( $inc !== '' ? '<br><strong>' . esc_html( $inc ) . '</strong>' : '' ) . '<br><span class="description">#' . esc_html( (string) $id ) . '</span></td><td>' . esc_html( number_format_i18n( (int) $info['reset'] ) ) . '</td><td>' . esc_html( self::skipped_text( (array) $info['skipped'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $info['pages'] ) ) . '</td><td>' . esc_html( $rolled ) . '</td>' . ( $sm ? '<td>' . AITP_Admin_Sitemap::batch_cell( (int) $id, $info ) . '</td>' : '' ) . '<td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- batch_cell() returns escaped HTML.
 			echo '<a class="button" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=aitp_audit_backup&batch=' . rawurlencode( (string) $id ) ), 'aitp_audit_backup' ) ) . '">' . esc_html__( 'Download backup', 'ai-translator-for-translatepress' ) . '</a> ';
 			if ( empty( $info['rolled_back'] ) || ! empty( $info['todo'] ) ) {
@@ -554,14 +558,27 @@ final class AITP_Admin_Audit {
 				self::once_field();
 				AITP_Admin::nonce_field( 'aitp_audit' );
 				echo '<button class="button">' . esc_html__( 'Roll back', 'ai-translator-for-translatepress' ) . '</button></form>';
+				if ( empty( $info['rolled_back'] ) && empty( $info['quick'] ) && ! ( $auto_now && (int) $auto_now['id'] === (int) $id ) ) {
+					// C12: the same as "wp aitp audit rollback <batch> --only-bad". Not for the batch the
+					// auto repair is working on: its pages are still being visited, so every row would
+					// count as "not come out well", and the auto repair would then judge what was put back.
+					echo ' <form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '" style="display:inline-block;" onsubmit="return confirm(' . esc_attr( wp_json_encode( __( 'Put back only the rows of this repair that did not come out well (still not translated, or the new translation fails the checks)? The good new translations stay, and the batch can still be rolled back as a whole later.', 'ai-translator-for-translatepress' ) ) ) . ');"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="rollback"><input type="hidden" name="only_bad" value="1"><input type="hidden" name="batch" value="' . esc_attr( (string) $id ) . '">';
+					self::once_field();
+					AITP_Admin::nonce_field( 'aitp_audit' );
+					echo '<button class="button-link">' . esc_html__( 'Only what did not come out well', 'ai-translator-for-translatepress' ) . '</button></form>';
+				}
 			}
 			echo '</td></tr>';
 		}
 		echo '</tbody></table></div>';
-		$older = count( $b ) >= 30 ? AITP_Audit::batches_before( (int) min( array_keys( $b ) ) ) : array( 'count' => 0 );
+		$older = count( $b ) >= $show ? AITP_Audit::batches_before( (int) min( array_keys( $b ) ) ) : array( 'count' => 0 );
 		if ( $older['count'] > 0 ) {
 			/* translators: 1: batches not listed, 2: of them not rolled back */
-			echo '<p class="description">' . esc_html( sprintf( __( '%1$s older batches are not listed; %2$s of them are not (fully) rolled back. Their backups stay in the database.', 'ai-translator-for-translatepress' ), number_format_i18n( $older['count'] ), number_format_i18n( $older['open'] ) ) ) . '</p>';
+			echo '<p class="description">' . esc_html( sprintf( __( '%1$s older batches are not listed; %2$s of them are not (fully) rolled back. Their backups stay in the database.', 'ai-translator-for-translatepress' ), number_format_i18n( $older['count'] ), number_format_i18n( $older['open'] ) ) );
+			if ( $show < 1000 ) {
+				echo ' <a href="' . esc_url( add_query_arg( 'batches', min( 1000, $show + 100 ) ) . '#aitp-repairs' ) . '">' . esc_html__( 'Show 100 more', 'ai-translator-for-translatepress' ) . '</a>';
+			}
+			echo '</p>';
 		}
 	}
 
@@ -822,7 +839,7 @@ final class AITP_Admin_Audit {
 				}
 				if ( $r['all_pages'] ) {
 					/* translators: %s: languages */
-					$msg .= ' ' . sprintf( __( 'Rows on no known page were reset as requested: every page of %s was queued again.', 'ai-translator-for-translatepress' ), implode( ', ', $r['all_pages'] ) );
+					$msg .= ' ' . sprintf( __( 'Rows on no known page were reset as requested: every page of %s was queued again.', 'ai-translator-for-translatepress' ), AITP_Admin::lang_label( $r['all_pages'] ) );
 				}
 				if ( $r['reset'] && $r['urls'] ) {
 					$msg .= ' ' . __( 'Use "Translate just these pages" at the top to have them translated now (only these pages; the rest of the queue waits).', 'ai-translator-for-translatepress' );
@@ -840,7 +857,7 @@ final class AITP_Admin_Audit {
 				$msg = sprintf( __( '%s pages are being translated now. The rest of the backfill queue waits until they are done, then goes on as it was.', 'ai-translator-for-translatepress' ), number_format_i18n( $r['queued'] ) );
 				if ( $r['all_pages'] ) {
 					/* translators: %s: languages */
-					$msg .= ' ' . sprintf( __( 'Rows of %s on no known page come back with the whole queue.', 'ai-translator-for-translatepress' ), implode( ', ', $r['all_pages'] ) );
+					$msg .= ' ' . sprintf( __( 'Rows of %s on no known page come back with the whole queue.', 'ai-translator-for-translatepress' ), AITP_Admin::lang_label( $r['all_pages'] ) );
 				}
 				break;
 			case 'purge_clear':
@@ -848,8 +865,15 @@ final class AITP_Admin_Audit {
 				$msg = __( 'The list of page caches to clear was emptied.', 'ai-translator-for-translatepress' );
 				break;
 			case 'rollback':
-				$batch = isset( $_POST['batch'] ) ? (int) $_POST['batch'] : 0;
-				$r     = AITP_Audit::rollback( $batch );
+				$batch    = isset( $_POST['batch'] ) ? (int) $_POST['batch'] : 0;
+				$auto_now = AITP_Autofix::state()['batch'];
+				if ( ! empty( $_POST['only_bad'] ) && $auto_now && (int) $auto_now['id'] === $batch ) {
+					self::action_record( $form, array( 'state' => 'done', 'batch' => $batch, 'n' => 0 ) );
+					$msg  = __( 'The auto repair has not finished this batch yet. Let it finish (go on with the repair if it is paused), or roll the whole batch back.', 'ai-translator-for-translatepress' );
+					$type = 'warning';
+					break;
+				}
+				$r        = AITP_Audit::rollback( $batch, array( 'only_bad' => ! empty( $_POST['only_bad'] ) ) );
 				self::action_record( $form, array( 'state' => 'done', 'batch' => $batch, 'n' => (int) $r['restored'] ) );
 				if ( ! empty( $r['busy'] ) ) {
 					$msg  = self::busy_message( $r['busy'] );

@@ -21,9 +21,10 @@ class AITP_Fixall {
 	/** Hooks (every request: the auto repair runs from cron, AJAX and WP-CLI). */
 	public static function boot() {
 		add_action( 'aitp_repair_checked', array( __CLASS__, 'checked' ), 10, 2 );
+		add_action( 'aitp_quick_fixed', array( __CLASS__, 'quick_fixed' ), 10, 2 );
 	}
 
-	/** @return array|null since, phase (trial|rest), wrong, fixed, still, cdn, undone. */
+	/** @return array|null since, phase (trial|rest), wrong, fixed, quick (of fixed: by rule, no AI), still, cdn, undone. */
 	public static function get() {
 		wp_cache_delete( self::OPTION, 'options' );
 		$f = get_option( self::OPTION, null );
@@ -32,6 +33,7 @@ class AITP_Fixall {
 
 	/**
 	 * Open findings the auto repair can fix (wrong for sure, on the page text), by language.
+	 * What the AI already tried in vain is left out, unless a rule repairs it.
 	 *
 	 * @return array<string,int>
 	 */
@@ -39,7 +41,7 @@ class AITP_Fixall {
 		global $wpdb;
 		$out = array();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		foreach ( (array) $wpdb->get_results( 'SELECT lang, COUNT(*) n FROM ' . AITP_Schema::table( 'audit' ) . " WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary' AND NOT FIND_IN_SET('auto_retried', codes) GROUP BY lang ORDER BY lang", ARRAY_A ) as $r ) {
+		foreach ( (array) $wpdb->get_results( 'SELECT lang, COUNT(*) n FROM ' . AITP_Schema::table( 'audit' ) . " WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary' AND ( NOT FIND_IN_SET('auto_retried', codes) OR " . AITP_Audit_Logic::quick_sql() . ' ) GROUP BY lang ORDER BY lang', ARRAY_A ) as $r ) {
 			$out[ (string) $r['lang'] ] = (int) $r['n'];
 		}
 		return $out;
@@ -47,6 +49,7 @@ class AITP_Fixall {
 
 	/**
 	 * What fixing the rows of wrong_by_lang() costs, from their number and the length of their originals.
+	 * Rows a rule repairs for good (AITP_Audit::quick_count()) cost nothing and are left out.
 	 *
 	 * @param array<string,int> $wrong wrong_by_lang().
 	 * @return float[]|null [low, high] US dollars, null when the price is not known.
@@ -56,21 +59,23 @@ class AITP_Fixall {
 		if ( ! $price || ! $wrong ) {
 			return null;
 		}
-		$key   = 'aitp_fix_bytes_' . md5( (string) wp_json_encode( array( AITP_Audit::state()['scan'], $wrong ) ) );
-		$bytes = get_transient( $key );
-		if ( $bytes === false ) {
+		$key = 'aitp_fix_est_' . md5( (string) wp_json_encode( array( AITP_Audit::state()['scan'], $wrong ) ) );
+		$est = get_transient( $key ); // [bytes, rows] of what the AI repairs.
+		if ( ! is_array( $est ) ) {
 			global $wpdb;
-			$bytes = 0;
+			$est = array( 0, 0 );
 			foreach ( AITP_Audit::tables() as $t ) {
 				if ( $t['kind'] !== 'dictionary' || empty( $wrong[ $t['lang'] ] ) ) {
 					continue;
 				}
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-				$bytes += (int) $wpdb->get_var( $wpdb->prepare( 'SELECT SUM(LENGTH(d.original)) FROM ' . AITP_Schema::table( 'audit' ) . ' a JOIN ' . $t['table'] . " d ON d.id = a.row_id WHERE a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND a.lang = %s AND NOT FIND_IN_SET('auto_retried', a.codes)", $t['lang'] ) );
+				$r = (array) $wpdb->get_row( $wpdb->prepare( 'SELECT SUM(LENGTH(d.original)) b, COUNT(*) n FROM ' . AITP_Schema::table( 'audit' ) . ' a JOIN ' . $t['table'] . " d ON d.id = a.row_id WHERE NOT " . AITP_Audit_Logic::quick_only_sql( 'a.codes' ) . " AND a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND a.lang = %s AND NOT FIND_IN_SET('auto_retried', a.codes)", $t['lang'] ), ARRAY_A );
+				$est[0] += isset( $r['b'] ) ? (int) $r['b'] : 0;
+				$est[1] += isset( $r['n'] ) ? (int) $r['n'] : 0;
 			}
-			set_transient( $key, $bytes, HOUR_IN_SECONDS );
+			set_transient( $key, $est, HOUR_IN_SECONDS );
 		}
-		return AITP_Home_Logic::estimate_cost( (int) $bytes, $price, array_sum( $wrong ) );
+		return AITP_Home_Logic::estimate_cost( (int) $est[0], $price, (int) $est[1] );
 	}
 
 	/**
@@ -89,8 +94,8 @@ class AITP_Fixall {
 			return 'nothing';
 		}
 		$few = min( AITP_Autofix::MIN_ROWS, $wrong );
-		if ( AITP_Spend::rows( $few ) < $few ) {
-			return 'month_cap';
+		if ( AITP_Spend::rows( $few ) < $few && ! AITP_Audit::quick_count() ) {
+			return 'month_cap'; // Nothing can be done for free either.
 		}
 		$before = AITP_Autofix::settings();
 		$old    = get_option( self::OPTION, null );
@@ -101,6 +106,7 @@ class AITP_Fixall {
 				'phase'  => 'trial',
 				'wrong'  => $wrong,
 				'fixed'  => 0,
+				'quick'  => 0,
 				'still'  => 0,
 				'cdn'    => self::cdn_probe(),
 				'undone' => 0,
@@ -144,6 +150,22 @@ class AITP_Fixall {
 			AITP_Autofix::save_settings( array( 'enabled' => 1, 'languages' => array(), 'batch' => self::REST, 'cap' => $set['cap'], 'max_batches' => 0 ) );
 			$f['phase'] = 'rest';
 		}
+		update_option( self::OPTION, $f, false );
+	}
+
+	/**
+	 * Rows repaired by rule (no AI) in this run: counted as fixed.
+	 *
+	 * @param int $fixed Rows.
+	 * @param int $batch Batch id (milliseconds).
+	 */
+	public static function quick_fixed( $fixed, $batch ) {
+		$f = self::get();
+		if ( ! $f || ! empty( $f['undone'] ) || (int) floor( (int) $batch / 1000 ) < (int) $f['since'] ) {
+			return;
+		}
+		$f['fixed'] = (int) $f['fixed'] + (int) $fixed;
+		$f['quick'] = ( isset( $f['quick'] ) ? (int) $f['quick'] : 0 ) + (int) $fixed;
 		update_option( self::OPTION, $f, false );
 	}
 

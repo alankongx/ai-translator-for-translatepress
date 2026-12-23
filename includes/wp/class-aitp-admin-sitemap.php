@@ -198,7 +198,7 @@ final class AITP_Admin_Sitemap {
 		$langs   = array();
 		foreach ( $stats as $row ) {
 			$routes += (int) $row['n'];
-			$langs[] = $row['lang'] . ' ' . number_format_i18n( (int) $row['n'] );
+			$langs[] = AITP_Admin::lang_label( $row['lang'] ) . ' ' . number_format_i18n( (int) $row['n'] );
 		}
 		$records = count( $store->dates() );
 		echo '<table class="widefat striped aitp-kv" style="max-width:860px;"><tbody>';
@@ -260,7 +260,7 @@ final class AITP_Admin_Sitemap {
 		if ( ! empty( $sum['sample'] ) ) {
 			echo '<div class="aitp-scroll"><table class="widefat striped"><thead><tr><th>' . esc_html__( 'Translated address', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Date of the record', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Reference', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 			foreach ( $sum['sample'] as $r ) {
-				echo '<tr><td>' . esc_html( $r['url'] ) . '</td><td>' . esc_html( $r['language'] ) . '</td><td>' . esc_html( $r['date'] ) . '</td><td>' . esc_html( $r['evidence'] ) . '</td></tr>';
+				echo '<tr><td>' . esc_html( $r['url'] ) . '</td><td>' . esc_html( AITP_Admin::lang_label( $r['language'] ) ) . '</td><td>' . esc_html( $r['date'] ) . '</td><td>' . esc_html( $r['evidence'] ) . '</td></tr>';
 			}
 			echo '</tbody></table></div>';
 			if ( (int) $sum['add'] > count( $sum['sample'] ) ) {
@@ -387,7 +387,7 @@ final class AITP_Admin_Sitemap {
 		echo '<p>' . esc_html( sprintf( __( '%s repaired pages could not be recorded by themselves. Nothing is wrong with their translation; only the sitemap date of these addresses stays as it is.', 'ai-translator-for-translatepress' ), number_format_i18n( $total ) ) ) . '</p>';
 		echo '<div class="aitp-scroll"><table class="widefat striped aitp-sm-hist"><thead><tr><th>' . esc_html__( 'Translated address', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Repair', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Why, and what to do', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 		foreach ( AITP_Sitemap_Feed::pending( 50 ) as $e ) {
-			echo '<tr><td>' . esc_html( $e['url'] ) . '</td><td data-label="' . esc_attr__( 'Language', 'ai-translator-for-translatepress' ) . '">' . esc_html( $e['lang'] ) . '</td><td data-label="' . esc_attr__( 'Repair', 'ai-translator-for-translatepress' ) . '">#' . esc_html( (string) (int) $e['batch'] ) . '</td><td data-label="' . esc_attr__( 'Why, and what to do', 'ai-translator-for-translatepress' ) . '">' . esc_html( AITP_Sitemap_Feed::reason_text( (string) $e['reason'] ) ) . '</td></tr>';
+			echo '<tr><td>' . esc_html( $e['url'] ) . '</td><td data-label="' . esc_attr__( 'Language', 'ai-translator-for-translatepress' ) . '">' . esc_html( AITP_Admin::lang_label( $e['lang'] ) ) . '</td><td data-label="' . esc_attr__( 'Repair', 'ai-translator-for-translatepress' ) . '">#' . esc_html( (string) (int) $e['batch'] ) . '</td><td data-label="' . esc_attr__( 'Why, and what to do', 'ai-translator-for-translatepress' ) . '">' . esc_html( AITP_Sitemap_Feed::reason_text( (string) $e['reason'] ) ) . '</td></tr>';
 		}
 		echo '</tbody></table></div>';
 		if ( $total > 50 ) {

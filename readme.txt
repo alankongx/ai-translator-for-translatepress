@@ -43,7 +43,7 @@ The guiding rule: **a wrong translation is worse than none.** A string that cann
 
 = Backfill queue =
 
-Without visitors, pages are never translated. The backfill queue (Settings → AI Translator → Backfill queue) visits the translated version of your pages in the background, one page at a time, so TranslatePress translates them before a visitor arrives.
+Without visitors, pages are never translated. The backfill queue (Settings → AI Translator → Pro tools → Backfill queue) visits the translated version of your pages in the background, one page at a time, so TranslatePress translates them before a visitor arrives.
 
 * The queue only visits pages; TranslatePress translates them through its normal pipeline, so every check above applies and nothing is written to TranslatePress directly.
 * The page list is built from published content (home page, pages, posts, products, categories) plus extra addresses; edited content is queued again automatically.
@@ -55,7 +55,9 @@ Without visitors, pages are never translated. The backfill queue (Settings → A
 
 = Check and repair old translations =
 
-Translations saved earlier by another engine may be misaligned, left in English or cut short. Settings → AI Translator → Audit & repair finds and repairs them.
+Translations saved earlier by another engine may be misaligned, left in English or cut short. Settings → AI Translator → Pro tools → Audit & repair finds and repairs them. The home page does the same in two clicks ("Fix old translations": check, then "Fix them all").
+
+* Repair by rule, without the AI and at no cost (0.7.0): a number cut off at the start of a translation ("4. Official…" saved without its "4.", "0.4 mm" as "4 mm") is put back, and a full stop added after the translation's own (Japanese "…です。.") goes. Older engines left both behind. "Fix them all" does these first and says how many there are; they are backed up and rolled back like any repair. Where it is not sure, it leaves the row for the AI or a person: a translation that numbers its own way ("Premièrement,", "一、"), a source language that writes "first" as "1." (German "1. Platz"). WP-CLI: `wp aitp audit quick-fix` (counts only; `--yes` repairs).
 
 * Check: scans every machine translation in the TranslatePress tables (page text and interface strings) with the same validation as new translations, plus a cross-row check for one translation saved on unrelated texts and for runs of misplaced rows. No AI cost; runs in chunks through WP-Cron, from the admin page or with WP-CLI.
 * Review: filter by language, problem and severity, compare original and translation side by side, select the rows to repair. A candidate list from another tool can be imported; a row counts only when its ID, original and old translation still match.
@@ -66,13 +68,13 @@ Translations saved earlier by another engine may be misaligned, left in English 
 * Rollback per batch restores the backed-up text exactly; rows translated by hand in between are kept.
 * Accepted list: translations people have already reviewed (for example rows fixed in an earlier clean-up) can be imported by ID, original and text. The check still lists them, but they are never counted as open and never repaired while their text is unchanged.
 * Repair is refused, and the backfill queue waits, while TranslatePress uses another engine or automatic translation is off — otherwise another engine would translate the reset rows.
-* Batch auto repair (off by default): works through the "wrong" findings of page text one batch at a time (20–500 rows, one language at a time). Each batch is backed up and reset, only the pages that show those strings are visited until they are translated again, the new translations are checked, and the next batch starts only if the batch came out clean. It stops by itself when more than 5% of a batch is still wrong or untranslated, when English is stored as a translation, on provider errors or failed page loads, when TranslatePress stops using this engine, or when a batch is rolled back. It has its own daily character cap (default: half the TranslatePress limit). "Probably misplaced" and "check meaning" findings, the accepted list, manual translations, structured data and interface text are never touched; rows still wrong afterwards are left for a person. Every batch can be rolled back.
+* Batch auto repair (off by default): works through the "Certainly wrong" findings of page text one batch at a time (20–500 rows, one language at a time). Each batch is backed up and reset, only the pages that show those strings are visited until they are translated again, the new translations are checked, and the next batch starts only if the batch came out clean. It stops by itself when more than 5% of a batch is still wrong or untranslated, when English is stored as a translation, on provider errors or failed page loads, when TranslatePress stops using this engine, or when a batch is rolled back. It has its own daily character cap (default: half the TranslatePress limit). "Probably misplaced" and "check meaning" findings, the accepted list, manual translations, structured data and interface text are never touched; rows still wrong afterwards are left for a person. Every batch can be rolled back.
 * Human translations (status "manually translated") are never listed, changed or restored over. No table is emptied, no row deleted, at most 1000 rows per action.
-* WP-CLI: `wp aitp audit scan|status|list|repair|rollback|import|ai-check|dismiss`, `wp aitp autofix status|settings|start|stop|run`, `wp aitp map start|run|stop|status|list|export|clear`, `wp aitp journal start|stop|status|undo|new-rows`. Commands that clear, roll back or undo ask first; without a terminal they need `--yes`.
+* WP-CLI: `wp aitp audit scan|status|list|repair|quick-fix|rollback|import|ai-check|dismiss`, `wp aitp autofix status|settings|start|stop|run`, `wp aitp map start|run|stop|status|list|export|clear`, `wp aitp journal start|stop|status|undo|new-rows`. Commands that clear, roll back or undo ask first; without a terminal they need `--yes`.
 
 = Sitemap sync (optional) =
 
-With Yoast SEO and TranslatePress SEO Pack active, Settings → AI Translator → Sitemap sync keeps the `<lastmod>` of translated addresses in step with translation fixes. Without those two plugins this part does nothing.
+With Yoast SEO and TranslatePress SEO Pack active, Settings → AI Translator → Pro tools → Sitemap sync keeps the `<lastmod>` of translated addresses in step with translation fixes. Without those two plugins this part does nothing.
 
 * Starts in observe mode: it only notes which translated addresses the sitemaps list and changes nothing. Sync mode has to be switched on by a person and can be switched off at any time; the sitemap is then exactly as before.
 * A repair made in Audit & repair is recorded by itself once its new translation passed the check: one record per page and language whose own content changed, dated at the time of the check. Text shared by the whole site (menus, footer) is not recorded. Rolling a repair back takes its records back.
@@ -99,33 +101,33 @@ With Yoast SEO and TranslatePress SEO Pack active, Settings → AI Translator �
    1. Connect the AI service: choose the service, paste the key, press "Save and test" (one sentence is translated into every language).
    2. Start using it: a pre-launch check runs first (it only looks; about a minute). TranslatePress' settings are saved before the switch, and "Switch back to the old translation service" is always at the foot of the page.
    3. Done: optionally translate the whole site now.
-3. Add your brand names under Pro tools → Settings → Protected terms.
+3. Brand names, model numbers and fixed wordings: enter them under Pro tools → All settings (Protected terms, Glossary) before the first translations are made — best before step 2 of the home page, or right after it.
 
-The manual way still works: Pro tools → Settings, then TranslatePress → Settings → Automatic Translation → "AI Translator (Gemini / OpenAI-compatible)".
+The manual way still works: Pro tools → All settings, then TranslatePress → Settings → Automatic Translation → "AI Translator (Gemini / OpenAI-compatible)".
 
 = Switching from another engine (for example HHG for TranslatePress) =
 
 Sites that used another AI engine often have pages that were never translated and some wrong translations. Recommended order:
 
 1. Make a full backup (at least the database).
-2. Install and configure AI Translator (steps above), run the connection test.
-3. Choose "AI Translator" as the engine in TranslatePress → Automatic Translation.
+2. Install AI Translator and do step 1 of its home page (connect the AI service; every language is tested).
+3. Enter your protected terms and glossary (Pro tools → All settings), then do step 2 of the home page ("Start using it"): it switches TranslatePress to this engine. By hand: TranslatePress → Automatic Translation → "AI Translator (Gemini / OpenAI-compatible)".
 4. Do not deactivate the other engine plugin right away: the pre-launch check lists what it still does besides translating (for example right-to-left for Arabic, or extra page code). Deactivate it once those are covered and the site has run well for a while, and do not delete it yet, so you can switch back quickly. Until the engine is switched, the backfill queue does not run and repair is refused; the plugin list and the dashboard point to the home page.
-5. Settings → AI Translator → Backfill queue → "Build page list and start" to translate pages nobody has visited yet.
-6. Settings → AI Translator → Audit & repair → "Start check". The check is read-only and costs nothing.
+5. Settings → AI Translator → Pro tools → Backfill queue → "Build page list and start" to translate pages nobody has visited yet.
+6. Settings → AI Translator → Pro tools → Audit & repair → "Start check". The check is read-only and costs nothing.
 7. If you have translations people already reviewed, add them to the accepted list first; they are never repaired.
-8. Map the pages you care about (Page map & test journal), so repairs know which pages show which strings. Then repair a small batch first (one language, "error" findings, a few dozen rows), let the queue translate them again, check the pages, then continue in batches of at most 1000. Purge your CDN yourself.
-9. If a batch looks wrong, roll it back under "Repairs"; the old text is restored exactly.
+8. Map the pages you care about (Page map & test journal), so repairs know which pages show which strings. Then repair a small batch first (one language, "Certainly wrong" findings, a few dozen rows), let the queue translate them again, check the pages, then continue in batches of at most 1000. Purge your CDN yourself.
+9. If a batch looks wrong, roll it back under "Repairs"; the old text is restored exactly. "Only what did not come out well" puts back just the rows that are still untranslated or fail the checks.
 
 == Frequently Asked Questions ==
 
 = Why are some strings still in English? =
 
-They failed validation or were not reached within the page view's time budget. They are retried on later page views. Settings → AI Translator → Status & log shows the reasons.
+They failed validation or were not reached within the page view's time budget. They are retried on later page views. Settings → AI Translator → Pro tools → Status & log shows the reasons.
 
 = Does it replace existing translations? =
 
-Not by itself. The engine only translates strings TranslatePress sends to it, which are strings without a translation. Old machine translations change only when you select them under Audit & repair and press Repair; they are backed up first and can be rolled back. Manual translations are never sent or changed.
+Not by itself. The engine only translates strings TranslatePress sends to it, which are strings without a translation. Old machine translations change only when you ask for it: "Fix them all" on the home page, or under Audit & repair with "Reset selected (backup first)" or "Reset all certainly wrong matching"; they are backed up first and can be rolled back. Manual translations are never sent or changed.
 
 = Updates =
 
@@ -138,6 +140,15 @@ Updates come from the GitHub releases of this plugin. To turn update checks off:
 * New: pre-launch check — TranslatePress, the AI service, server limits, internal access, scheduled tasks, right-to-left languages, WordPress language files, what the old translation plugin still does to pages. Optional right-to-left fix for themes that do not set the direction.
 * New: "Switch back to the old translation service": TranslatePress' settings are saved before the switch (last three) and written back in one go. Deactivating this plugin pauses automatic translation if this engine was selected; activating it again resumes it.
 * New: "Fix old translations" card — check (read-only), then "Fix them all": a trial batch first, then batches of 200 until done; it stops by itself when more than 5% of a batch is still wrong; undone as one; a spreadsheet of what the AI could not fix; behind a CDN, the addresses to purge.
+* New: repairs by rule, without the AI and at no cost — a number cut off at the start of a translation is put back, a full stop added after the translation's own goes (both left behind by older engines; 16,768 and 25,000 rows on one real site). "Fix them all" does them first; `wp aitp audit quick-fix` from the command line. Backed up, rolled back and undone like every repair.
+* The check counts as certainly wrong: a translation several times too long (it belongs to other text), Chinese stored as Japanese, page data or the stand-in for "%" stored as text ("8%" as "81%"), and a product code changed inside a sentence. It no longer flags "ASTM F803-rated", "100MB" written "100 MB", ordinary wording such as "make sure", "medical-grade" or "on hand" as an added claim, or a code with one word left as it is. After the update a finished check is repeated by itself in the background (read-only).
+* Chinese, Japanese and Korean sources: "1亿" and "100 million" are the same number.
+* An error inside an answer with status 200 (relays) is read for what it is: a wrong key or an empty account pauses the engine instead of being retried as a server error.
+* A long text keeps its translated parts when the provider limits the rate, times out or is paused; only the missing parts are sent again.
+* Requests sent side by side respect WP_HTTP_BLOCK_EXTERNAL and the filter pre_http_request, like all other requests.
+* A visitor's page: a later wave of requests is not sent when the time left cannot bring an answer (it would be paid for and cut off).
+* All settings: choosing another AI service removes the API address of the previous one (the new key is not sent there); the connection test is disabled while changes are not saved.
+* Pro tools: languages are shown by name with their code; the repair list has "Only what did not come out well" and "Show 100 more".
 * New: "Sitemap" card with one switch (only with Yoast SEO and the SEO Pack).
 * Answers of the admin's AJAX requests are in the admin's own language (TranslatePress switched them to the site language).
 * Updates from GitHub keep the plugin's folder name, so a site that installed it under another folder name (for example from "Download ZIP") stays active after the update.

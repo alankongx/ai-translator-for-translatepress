@@ -2,7 +2,7 @@
 /**
  * WP-CLI: wp aitp <status|test|doctor|switch|switch-back>
  *         wp aitp queue <sync|start|pause|status|run|retry|clear|target|check|selftest>
- *         wp aitp audit <scan|status|list|repair|rollback|import|ai-check|dismiss>
+ *         wp aitp audit <scan|status|list|repair|quick-fix|rollback|import|ai-check|dismiss>
  *         wp aitp autofix <status|settings|start|stop|run>
  *         wp aitp map <start|run|stop|status|list|export|clear>
  *         wp aitp journal <start|stop|status|undo|new-rows>
@@ -321,7 +321,11 @@ final class AITP_CLI {
 	 * ## OPTIONS
 	 *
 	 * <action>
-	 * : scan | status | list | repair | rollback | import | ai-check | dismiss | protect | unprotect | protected
+	 * : scan | status | list | repair | quick-fix | rollback | import | ai-check | dismiss | protect | unprotect | protected
+	 *
+	 * "quick-fix" repairs by rule, without the AI and at no cost: a number cut off at the start
+	 * of a translation is put back, a full stop added after its own goes. Backed up first, and
+	 * rolled back like any repair ("rollback --since=<time> --all"). Without --yes it only counts.
 	 *
 	 * [<arg>]
 	 * : For "rollback": batch id. For "import" and "protect": file path.
@@ -383,6 +387,8 @@ final class AITP_CLI {
 	 *     wp aitp audit scan
 	 *     wp aitp audit list --lang=fr_FR --severity=error
 	 *     wp aitp audit repair --ids=12,13
+	 *     wp aitp audit quick-fix
+	 *     wp aitp audit quick-fix --lang=ja --yes
 	 *     wp aitp audit rollback 1762700000000 --yes
 	 *     wp aitp audit rollback 1762700000000 --only-bad --yes
 	 *     wp aitp audit rollback --since="2026-11-15 09:00" --yes
@@ -424,6 +430,39 @@ final class AITP_CLI {
 					$only = array_values( array_filter( array_map( 'trim', is_readable( $u ) ? preg_split( '~\R~', (string) file_get_contents( $u ) ) : explode( ',', $u ) ) ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 				}
 				WP_CLI::log( wp_json_encode( AITP_Audit::repair( $ids, array( 'unlinked' => ! empty( $assoc['include-unlinked'] ), 'pages' => $only ) ) ) );
+				break;
+			case 'quick-fix':
+				$n = AITP_Audit::quick_count( false, $f['lang'] );
+				if ( empty( $assoc['yes'] ) || ! $n ) {
+					WP_CLI::log( wp_json_encode( array( 'repairable_by_rule' => $n, 'of_them_nothing_else_wrong' => AITP_Audit::quick_count( true, $f['lang'] ), 'changed' => 0 ) + ( $n ? array( 'note' => 'Nothing was changed. Add --yes to repair them (all languages, or --lang).' ) : array() ) ) );
+					break;
+				}
+				$end   = time() + 60 * ( isset( $assoc['minutes'] ) ? max( 1, (int) $assoc['minutes'] ) : 10 );
+				$sum   = array( 'changed' => 0, 'nothing_wrong_left' => 0, 'skipped' => array(), 'batches' => array(), 'started' => wp_date( 'Y-m-d H:i:s' ) );
+				$batch = 0;
+				do {
+					$r     = AITP_Audit::quick_fix( 500, array( 'batch' => $batch, 'langs' => $f['lang'] !== '' ? array( $f['lang'] ) : array(), 'site_purge_later' => true ) );
+					$batch = (int) $r['batch'];
+					$sum['changed']            += (int) $r['fixed'];
+					$sum['nothing_wrong_left'] += (int) $r['clean'];
+					if ( $r['fixed'] ) {
+						$sum['batches'][ $batch ] = true;
+					}
+					foreach ( $r['skipped'] as $k => $c ) {
+						$sum['skipped'][ $k ] = ( isset( $sum['skipped'][ $k ] ) ? $sum['skipped'][ $k ] : 0 ) + (int) $c;
+					}
+				} while ( $r['more'] && empty( $r['busy'] ) && ! isset( $r['skipped']['backup_failed'] ) && ( $r['fixed'] || $r['skipped'] ) && time() < $end );
+				$sum['batches'] = array_keys( $sum['batches'] );
+				$sum['more']    = (bool) $r['more'];
+				if ( $sum['changed'] ) {
+					AITP_Cache_Purge::site( 'repair' ); // The rows may show on any page: the whole page cache, once.
+				}
+				WP_CLI::log( wp_json_encode( $sum ) );
+				if ( ! empty( $r['busy'] ) ) {
+					WP_CLI::warning( 'Another repair, rollback or undo is running (' . $r['busy'] . '): run the same command again later.' );
+				} elseif ( $sum['more'] ) {
+					WP_CLI::warning( 'Some are left: run the same command again.' );
+				}
 				break;
 			case 'rollback':
 				if ( ! isset( $assoc['since'] ) && empty( $args[1] ) ) {
@@ -479,7 +518,7 @@ final class AITP_CLI {
 				WP_CLI::log( wp_json_encode( array( 'state' => AITP_Audit::state(), 'counts' => AITP_Audit::counts(), 'batches' => AITP_Audit::batches( 0, 30 ) ), JSON_PRETTY_PRINT ) );
 				break;
 			default:
-				self::unknown( $action, 'scan, status, list, repair, rollback, import, ai-check, dismiss, protect, unprotect, protected' );
+				self::unknown( $action, 'scan, status, list, repair, quick-fix, rollback, import, ai-check, dismiss, protect, unprotect, protected' );
 		}
 	}
 

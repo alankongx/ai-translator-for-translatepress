@@ -31,7 +31,7 @@ final class AITP_Claims {
 		return array(
 			'guarantee'  => array(
 				'en_target' => array( 'guarantee', 'guaranteed$', 'warranty', 'warranted$' ),
-				'en' => array( 'guarantee', 'warrant', 'ensure', 'assure', 'promise', 'secure', 'commit' ),
+				'en' => array( 'guarantee', 'warrant', 'ensur', 'assur', 'insur', 'promis', 'secur', 'commit', 'make sure', 'makes sure', 'making sure', 'made sure', 'safeguard' ),
 				'fr' => array( 'garanti', 'assur' ),
 				'es' => array( 'garantiz', 'garantía', 'asegur' ),
 				'pt' => array( 'garanti', 'assegur' ),
@@ -46,7 +46,7 @@ final class AITP_Claims {
 			),
 			'certified'  => array(
 				'en_target' => array( 'certified$', 'certification', 'accredited$' ),
-				'en' => array( 'certif', 'accredit', 'approv', 'complian', 'compli', 'conform', 'tested', 'test', 'standard', 'regulat' ),
+				'en' => array( 'certif', 'cert$', 'certs$', 'uncert', 'accredit', 'approv', 'complian', 'compli', 'conform', 'tested', 'test', 'standard', 'regulat', 'rated', 'grade', 'document', 'verif', 'qualif', 'licens' ),
 				'fr' => array( 'certifi', 'homologu' ),
 				'es' => array( 'certific', 'homolog' ),
 				'pt' => array( 'certific', 'homolog' ),
@@ -76,8 +76,8 @@ final class AITP_Claims {
 			),
 			'in_stock'   => array(
 				'en_target' => array( 'in stock', 'ships immediately', 'immediate delivery', 'ready to ship' ),
-				'en' => array( 'stock', 'ready', 'inventory', 'immediate', 'availab', 'ships', 'shipping', 'warehouse' ),
-				'fr' => array( 'en stock', 'livraison immédiate', 'disponible immédiatement' ),
+				'en' => array( 'stock', 'overstock', 'ready', 'inventory', 'immediate', 'availab', 'ships', 'shipping', 'warehouse', 'on hand', 'on file', 'shelf', 'shelves', 'held', 'storage', 'stored', 'storing', 'deadstock', 'unsold', 'leftover', 'surplus', 'keep', 'kept', 'reserve' ),
+				'fr' => array( 'en stock$', 'livraison immédiate', 'disponible immédiatement' ),
 				'es' => array( 'en existencia', 'en stock', 'entrega inmediata' ),
 				'pt' => array( 'em estoque', 'pronta entrega' ),
 				'de' => array( 'auf lager', 'sofort lieferbar', 'lagerware' ),
@@ -147,13 +147,13 @@ final class AITP_Claims {
 			),
 			'best'       => array(
 				'en_target' => array( 'best$', 'number one', 'no. 1', '#1', 'finest$', 'industry-leading' ),
-				'en' => array( 'best', 'leading', 'top', 'number one', 'no. 1', '#1', 'finest', 'premier', 'superior', 'better', 'most', 'optimal' ),
-				'fr' => array( 'meilleur', 'numéro un' ),
-				'es' => array( 'mejor$', 'mejores$', 'número uno' ),
-				'pt' => array( 'melhor$', 'melhores$' ),
+				'en' => array( 'best', 'leading', 'top', 'number one', 'number-one', 'no. 1', '#1', 'finest', 'premier', 'superior', 'better', 'most', 'optimal', 'ideal', 'greatest', 'highest', 'ultimate', 'winner', 'unbeat', 'unmatched', 'outperform' ),
+				'fr' => array( 'le meilleur', 'la meilleure', 'les meilleur', 'numéro un' ),
+				'es' => array( 'el mejor$', 'la mejor$', 'los mejores$', 'las mejores$', 'lo mejor$', 'número uno' ),
+				'pt' => array( 'o melhor$', 'a melhor$', 'os melhores$', 'as melhores$', 'número um' ),
 				'de' => array( 'beste$', 'besten$', 'bester$', 'bestes$', 'bestem$' ),
 				'it' => array( 'migliore$', 'migliori$' ),
-				'ja' => array( '最高', '最良', 'ナンバーワン', '一番' ),
+				'ja' => array( '最高', '最良', 'ナンバーワン' ),
 				'zh' => array( '最好', '最佳', '第一名', '排名第一', '第一品牌', '首屈一指' ),
 				'ko' => array( '최고' ),
 				'ar' => array( 'أفضل' ),

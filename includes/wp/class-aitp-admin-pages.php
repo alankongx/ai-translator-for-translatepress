@@ -292,7 +292,7 @@ final class AITP_Admin_Pages {
 						$msg = __( 'Nothing was undone: TranslatePress still translates automatically with this engine, so visits would translate the rows again at once. In TranslatePress → Automatic Translation switch automatic translation off (or choose another engine), then undo.', 'ai-translator-for-translatepress' );
 					} elseif ( $r['blocked'] === 'open_batches' ) {
 						/* translators: %s: batch ids */
-						$msg = sprintf( __( 'Nothing was undone: repair batches of this test are not rolled back yet. Roll them back first (tab "Check & repair" → Repairs, newest first), then undo: %s.', 'ai-translator-for-translatepress' ), '#' . implode( ', #', array_slice( $r['open'], 0, 20 ) ) . ( count( $r['open'] ) > 20 ? ' …' : '' ) );
+						$msg = sprintf( __( 'Nothing was undone: repair batches of this test are not rolled back yet. Roll them back first (tab "Audit & repair" → Repairs, newest first), then undo: %s.', 'ai-translator-for-translatepress' ), '#' . implode( ', #', array_slice( $r['open'], 0, 20 ) ) . ( count( $r['open'] ) > 20 ? ' …' : '' ) );
 					} else {
 						$msg = __( 'Nothing to undo: no test was recorded.', 'ai-translator-for-translatepress' );
 					}

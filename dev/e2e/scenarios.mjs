@@ -1588,6 +1588,20 @@ const S = {
 			no_mismatch: s.mismatch === 0,
 			all_translated: s.status1 >= s.rows * 0.99,
 		} );
+
+		// A20: requests sent side by side obey the site like the others do — whoever answers
+		// requests with pre_http_request is asked, and WP_HTTP_BLOCK_EXTERNAL holds.
+		const req = '$mk = function ($n) { $o = array(); for ($i = 0; $i < $n; $i++) $o["r$i"] = array("url" => "http://mock:8080/v1/chat/completions", "headers" => array("Content-Type" => "application/json"), "body" => wp_json_encode(array("messages" => array(array("role" => "user", "content" => wp_json_encode(array("target_language" => "fr_FR", "items" => array())))))), "timeout" => 5); return $o; };';
+		const pre = json( wp( 'eval', `${ req } $seen = 0; add_filter("pre_http_request", function ($pre, $args, $url) use (&$seen) { $seen++; return array("headers" => array("x-by" => "filter"), "body" => "answered " . $args["method"], "response" => array("code" => 299, "message" => "OK"), "cookies" => array(), "filename" => null); }, 10, 3); $r = (new AITP_WP_Transport())->send($mk(3), 3); echo wp_json_encode(array("seen" => $seen, "status" => array_values(array_unique(wp_list_pluck($r, "status"))), "body" => array_values(array_unique(wp_list_pluck($r, "body"))), "n" => count($r)));` ) );
+		await mockResetOnly();
+		const blocked = json( wp( 'eval', `${ req } define("WP_HTTP_BLOCK_EXTERNAL", true); $r = (new AITP_WP_Transport())->send($mk(3), 3); $one = (new AITP_WP_Transport())->send($mk(1), 1); echo wp_json_encode(array("errors" => count(array_filter(wp_list_pluck($r, "error"))), "types" => array_values(array_unique(wp_list_pluck($r, "error_type"))), "single" => (string) $one["r0"]["error"], "n" => count($r)));` ) );
+		const through = ( await mockStats() ).requests;
+		const open = json( wp( 'eval', `${ req } $r = (new AITP_WP_Transport())->send($mk(3), 3); echo wp_json_encode(array("status" => array_values(array_unique(wp_list_pluck($r, "status"))), "n" => count($r)));` ) );
+		record( 'requests side by side obey the site (pre_http_request, WP_HTTP_BLOCK_EXTERNAL)', { pre, blocked, through, open, reached: ( await mockStats() ).requests }, {
+			filter_asked_for_each: pre.seen === 3 && pre.n === 3 && pre.status.join() === '299' && pre.body.join() === 'answered POST',
+			blocked_site_sends_nothing: blocked.n === 3 && blocked.errors === 3 && blocked.types.join() === 'network' && blocked.single !== '' && through === 0,
+			otherwise_sent_as_before: open.n === 3 && ( await mockStats() ).requests === 3,
+		} );
 	},
 
 	async batch3() {
@@ -1838,7 +1852,7 @@ const S = {
 		record( 'batch3: old batch records move to their table, tiers filled', mig, {
 			all_250_moved: mig.rows === 250 && mig.created === '2020-09-13 12:26:41' && mig.auto === 0,
 			existing_record_kept: mig.kept === 'table' && mig.kept_reset === 7,
-			option_copied_not_deleted: mig.option_left === true && mig.version === '9',
+			option_copied_not_deleted: mig.option_left === true && mig.version === '10',
 			tiers_filled_the_same: mig.tiers > 0 && mig.tiers_same === mig.tiers,
 		} );
 
@@ -3061,6 +3075,150 @@ const S = {
 		} );
 		ev( 'update_option("aitp_settings", $in["settings"]); update_option("trp_machine_translation_settings", $in["mt"]); echo "{}";', keep );
 	},
+	// 0.7.0 (2026-12-23): what older engines left behind and a rule repairs — a number cut off at
+	// the start of a translation, a full stop added after its own. No AI, nothing to pay, backed
+	// up and rolled back like any repair.
+	async quickfix() {
+		const b64 = ( v ) => Buffer.from( JSON.stringify( v ) ).toString( 'base64' );
+		const ev = ( php, v ) => json( wp( 'eval', `$in = json_decode(base64_decode('${ b64( v === undefined ? null : v ) }'), true); ${ php }` ) );
+		const ADMIN = 'http://localhost:8088/wp-admin/';
+		const cookie = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));' ).c;
+		const page = async () => ( await fetchRetry( ADMIN + 'options-general.php?page=aitp', { headers: { cookie } } ) ).text();
+		const tools = async ( tab ) => ( await fetchRetry( ADMIN + 'options-general.php?page=aitp&tab=' + tab, { headers: { cookie } } ) ).text();
+		const nonce = ( html ) => ( html.match( /name="_wpnonce" value="([a-z0-9]+)"/ ) || [] )[ 1 ] || '';
+		const post = async ( html, fields ) => ( await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _wpnonce: nonce( html ), ...fields } ) } ) ).headers.get( 'location' ) || '';
+		const text = ( html ) => html.replace( /<(style|script)\b[\s\S]*?<\/\1>/g, ' ' ).replace( /<[^>]+>/g, ' ' ).replace( /\s+/g, ' ' );
+		const a = ( ...x ) => json( wp( 'aitp', 'audit', ...x ) );
+		const seedc = ( m ) => json( wp( 'eval-file', '/e2e/quick-seed.php', m ) );
+		const CLEAR = 'global $wpdb; foreach (array("queue","audit","repair","batches","protect") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_settings","aitp_autofix_state","aitp_autofix_settings","aitp_autofix_lock","aitp_fixall","aitp_recheck","aitp_usage") as $o) delete_option($o); echo "{}";';
+		const keep = ev( 'echo wp_json_encode(array("usage" => get_option("aitp_usage", array()), "settings" => get_option("aitp_settings"), "onb" => get_option("aitp_onboarding")));' );
+		const QUICK = [ 'lead', 'decimal', 'thousand', 'period', 'both', 'page1', 'page2', 'page3' ]; // Repaired, nothing wrong left.
+		const KEPT = [ 'changed', 'accepted', 'manual', 'good' ]; // Never touched.
+
+		await reset();
+		ev( CLEAR );
+		ev( 'update_option("aitp_onboarding", array("configured" => time(), "tested" => time(), "switched" => time()), false); echo "{}";' );
+		for ( const l of [ 'ja', 'fr_FR' ] ) for ( const p of [ 'okay-article', 'okay-home' ] ) await visit( l, p );
+		const seed = seedc( 'seed' ).rows;
+		// After the check one row is edited by somebody, and one is put on the accepted list.
+		const scan1 = a( 'scan', '--minutes=5' );
+		ev( 'global $wpdb; $wpdb->update($wpdb->prefix . "trp_dictionary_en_us_ja", array("translated" => "柔軟なフレームは曲げても元に戻ります。."), array("id" => (int) $in["changed"]["id"])); file_put_contents(WP_CONTENT_DIR . "/e2e-state/quick-acc.json", wp_json_encode(array("rows" => array(array("language" => "ja", "id" => (int) $in["accepted"]["id"], "original" => $in["accepted"]["original"], "new" => $in["accepted"]["bad"], "table" => "dictionary"))))); echo "{}";', seed );
+		a( 'protect', '/var/www/html/wp-content/e2e-state/quick-acc.json', '--label=quick e2e' );
+		let c = seedc( 'check' );
+		const sums = () => ev( 'global $wpdb; $o = array(); foreach (array("ja", "fr_fr", "de_de", "ar", "es_mx", "pt_br") as $l) { $t = $wpdb->prefix . "trp_dictionary_en_us_" . $l; $o[$l] = md5(implode("\n", $wpdb->get_col("SELECT CONCAT(id, \'|\', status, \'|\', MD5(translated)) FROM $t ORDER BY id"))); } echo wp_json_encode($o);' );
+		const before = sums();
+		const found = Object.fromEntries( Object.entries( c.rows ).map( ( [ k, v ] ) => [ k, v.finding ] ) );
+		record( 'quick fix: the check finds what a rule repairs, as wrong for sure', { scan: scan1.counts.open, found, quick: c.quick, only: c.quick_only }, {
+			number_at_start: [ 'lead', 'decimal', 'thousand' ].every( ( k ) => found[ k ] === 'open:a:number_mismatch,lead_lost' ),
+			doubled_full_stop: [ 'period', 'page1', 'page2', 'page3' ].every( ( k ) => found[ k ] === 'open:a:extra_period' ) && found.both === 'open:a:number_mismatch,lead_lost,extra_period',
+			with_something_else: found.more === 'open:a:too_long,extra_period',
+			manual_and_good_not_listed: found.manual === '' && found.good === '',
+			pages_seeded: [ 'page1', 'page2', 'page3', 'ai1', 'ai2' ].every( ( k ) => seed[ k ] ),
+			english_is_for_the_ai: /^open:a:/.test( found.ai1 ) && ! /lead_lost|extra_period/.test( found.ai1 ),
+			counted: c.quick === 10 && c.quick_only === 9 && found.accepted === 'accepted:a:extra_period', // "changed" is still listed as it was found.
+		} );
+
+		// 1. Without --yes nothing is changed; with it, no request goes to the AI.
+		await mockResetOnly();
+		const dry = a( 'quick-fix' );
+		const same = JSON.stringify( sums() ) === JSON.stringify( before );
+		const run = a( 'quick-fix', '--yes' );
+		c = seedc( 'check' );
+		const sent = ( await mockStats() ).requests;
+		const info = ev( 'echo wp_json_encode((object) AITP_Audit::batches());' );
+		const bid = String( run.batches[ 0 ] );
+		const pro = await tools( 'audit' );
+		record( 'quick fix: repairs by rule, without the AI', { dry, run, sent, batch: info[ bid ], rows: Object.fromEntries( Object.entries( c.rows ).map( ( [ k, v ] ) => [ k, ( v.is_fixed ? 'fixed ' : v.is_bad ? 'as it was ' : 'other ' ) + v.finding ] ) ) }, {
+			count_only_changes_nothing: dry.changed === 0 && dry.repairable_by_rule === 10 && same,
+			repaired: QUICK.every( ( k ) => c.rows[ k ].is_fixed && c.rows[ k ].status === 1 && c.rows[ k ].finding.startsWith( 'fixed:' ) && String( c.rows[ k ].batch ) === bid ),
+			other_fault_stays_open: c.rows.more.is_fixed && c.rows.more.finding === 'open:a:too_long',
+			edited_accepted_manual_good_kept: c.rows.changed.finding.startsWith( 'changed:' ) && c.rows.changed.text.endsWith( '。.' ) && c.rows.accepted.is_bad && c.rows.accepted.finding.startsWith( 'accepted:' ) && c.rows.manual.is_bad && c.rows.manual.status === 2 && c.rows.good.is_bad,
+			english_untouched: c.rows.ai1.is_bad && c.rows.ai2.is_bad,
+			numbers: run.changed === 9 && run.nothing_wrong_left === 8 && run.skipped.changed === 1 && run.more === false,
+			no_ai_request: sent === 0,
+			one_batch_recorded: run.batches.length === 1 && info[ bid ].quick === 1 && info[ bid ].reset === 9 && info[ bid ].state === 'done',
+			shown_in_the_tools: pro.includes( '#' + bid ) && /repaired by rule, no AI|按规则修的，没用 AI/.test( pro ),
+		} );
+
+		// 2. Rolled back: every row is what it was, byte for byte, and listed again.
+		const rb = a( 'rollback', bid );
+		c = seedc( 'check' );
+		const back = sums();
+		const again = a( 'quick-fix', '--yes' );
+		const c2 = seedc( 'check' );
+		const rb2 = a( 'rollback', String( again.batches[ 0 ] ) );
+		record( 'quick fix: a rollback puts every row back exactly', { rb, again, rb2 }, {
+			restored: rb.restored === 9 && Object.keys( rb.skipped ).length === 0,
+			byte_for_byte: [ ...QUICK, 'more' ].every( ( k ) => c.rows[ k ].md5 === c.rows[ k ].bad_md5 ) && back.de_de === before.de_de && back.ar === before.ar && back.es_mx === before.es_mx && back.fr_fr === before.fr_fr,
+			listed_again: [ 'period', 'page1' ].every( ( k ) => c.rows[ k ].finding === 'open:a:extra_period' ) && c.rows.lead.finding === 'open:a:number_mismatch,lead_lost' && c.rows.more.finding === 'open:a:too_long,extra_period',
+			repaired_again: again.changed === 9 && QUICK.every( ( k ) => c2.rows[ k ].is_fixed ),
+			and_back_again: rb2.restored === 9 && JSON.stringify( sums() ) === JSON.stringify( back ),
+		} );
+
+		// 3. "Fix them all" on the home page: says what is free, repairs those first, then the AI
+		// repairs the rest; one click undoes both.
+		setOpt( { month_cap: '' } );
+		const h1 = await page();
+		const t1 = text( h1 );
+		await mockResetOnly();
+		await post( h1, { do: 'fixall' } );
+		const first = ev( 'AITP_Autofix::step(20); $s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "quick" => $s["quick"], "batch" => $s["batch"] ? (int) $s["batch"]["id"] : 0, "fx" => AITP_Fixall::get(), "stage" => AITP_Fixall::stage()));' );
+		const run2 = json( wp( 'aitp', 'autofix', 'run', '--ignore-rate', '--minutes=10' ) );
+		const end = ev( '$s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "reason" => $s["reason"], "fx" => AITP_Fixall::get(), "stage" => AITP_Fixall::stage(), "history" => array_map(function ($e) { return array($e["lang"], (int) $e["reset"], (int) $e["ok"], $e["result"]); }, (array) $s["history"]), "batches" => array_map(function ($b) { return array(empty($b["quick"]) ? "ai" : "rule", (int) $b["auto"], (int) $b["reset"]); }, array_values(AITP_Audit::batches((int) AITP_Fixall::get()["since"])))));' );
+		const c3 = seedc( 'check' );
+		const sent3 = ( await mockStats() ).requests;
+		const h2 = await page();
+		const t2 = text( h2 );
+		record( 'quick fix: "fix them all" repairs these first and for free, then the AI does the rest', { said: ( t1.match( /确定翻错的有[^。]*。[^。]*。/ ) || [ '' ] )[ 0 ].slice( 0, 200 ), first, end, sent3, said_after: ( t2.match( /其中[^。]*没用 AI[^。]*。/ ) || [ '' ] )[ 0 ] }, {
+			card_says_what_is_free: /其中 8 段按固定规则就能修好/.test( t1 ) && /修好费用/.test( t1 ), // The ninth has another fault too: the AI is paid for it.
+			rule_repairs_first: first.quick && first.quick.done === 1 && first.quick.fixed === 8 && first.fx.quick === 8 && first.fx.fixed >= 8,
+			all_repaired: QUICK.every( ( k ) => c3.rows[ k ].is_fixed ) && c3.rows.ai1.is_fixed && c3.rows.ai2.is_fixed,
+			ai_only_for_the_rest: sent3 > 0 && end.batches.some( ( b ) => b[ 0 ] === 'rule' && b[ 1 ] === 1 && b[ 2 ] === 9 ) && end.batches.some( ( b ) => b[ 0 ] === 'ai' ) && end.history.every( ( h ) => h[ 1 ] <= 3 ),
+			kept_rows_kept: c3.rows.accepted.is_bad && c3.rows.manual.is_bad && c3.rows.manual.status === 2 && c3.rows.good.is_bad && c3.rows.changed.text.endsWith( '。.' ),
+			done: end.stage === 'done' && end.fx.quick === 8 && end.fx.fixed >= 10,
+			card_says_so_after: /其中 8 段是按固定规则修好的/.test( t2 ),
+		} );
+
+		// 4. One undo for both kinds.
+		await post( h2, { do: 'fix_undo' } );
+		for ( let i = 0; i < 6 && ev( 'echo wp_json_encode(array("s" => AITP_Fixall::stage()));' ).s !== 'undone'; i++ ) await post( await page(), { do: 'fix_undo' } );
+		const c4 = seedc( 'check' );
+		const after = sums();
+		record( 'quick fix: undoing the repair undoes both kinds', { stage: ev( 'echo wp_json_encode(array("s" => AITP_Fixall::stage()));' ).s, tables_changed: Object.keys( after ).filter( ( l ) => after[ l ] !== back[ l ] ), rows: Object.fromEntries( Object.entries( c4.rows ).map( ( [ k, v ] ) => [ k, v.md5 === v.bad_md5 ] ) ) }, {
+			undone: ev( 'echo wp_json_encode(array("s" => AITP_Fixall::stage()));' ).s === 'undone',
+			byte_for_byte: [ ...QUICK, 'more', 'ai1', 'ai2' ].every( ( k ) => c4.rows[ k ].md5 === c4.rows[ k ].bad_md5 ),
+			// French pages were opened for the AI: other texts on them may have been translated meanwhile.
+			other_languages_as_before: [ 'ja', 'de_de', 'ar', 'es_mx', 'pt_br' ].every( ( l ) => after[ l ] === back[ l ] ),
+		} );
+
+		// 5. What an independent review found (2026-12-23): a row the AI once tried in vain still
+		// counts when a rule repairs it; the count follows --lang; the page cache is cleared as soon
+		// as the rule part is done; and rolling the rule repairs back stops the run.
+		const WRONG = 'echo wp_json_encode(array("n" => array_sum(AITP_Fixall::wrong_by_lang())));';
+		const w0 = ev( WRONG ).n;
+		ev( 'global $wpdb; $wpdb->query($wpdb->prepare("UPDATE " . AITP_Schema::table("audit") . " SET codes = CONCAT(codes, \',auto_retried\') WHERE kind = \'dictionary\' AND lang = \'ja\' AND row_id = %d", (int) $in)); echo "{}";', seed.page1.id );
+		const w1 = ev( WRONG ).n;
+		const dryDe = a( 'quick-fix', '--lang=de_DE' );
+		await post( await page(), { do: 'fixall' } );
+		const s1 = ev( 'AITP_Autofix::step(5); $s = AITP_Autofix::state(); echo wp_json_encode(array("quick" => $s["quick"], "wide" => ! empty($s["run_wide"])));' );
+		const c5a = seedc( 'check' );
+		const rbq = a( 'rollback', String( s1.quick.batch ) );
+		const s2 = ev( 'AITP_Autofix::step(20); $s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "reason" => $s["reason"]));' );
+		const c5 = seedc( 'check' );
+		record( 'quick fix: counted although the AI once failed on it, cache cleared at once, a rollback stops the run', { w0, w1, dryDe, s1, rbq, s2 }, {
+			counted_although_tried: w0 > 0 && w1 === w0,
+			count_follows_the_language: dryDe.repairable_by_rule === 1 && dryDe.changed === 0,
+			repaired_and_cache_cleared: s1.quick && s1.quick.done === 1 && s1.wide === false && QUICK.every( ( k ) => c5a.rows[ k ].is_fixed ),
+			rolled_back: rbq.restored === 9,
+			run_stops: s2.status === 'stopped' && s2.reason === 'rolled_back',
+			rows_stay_as_they_were: QUICK.every( ( k ) => c5.rows[ k ].md5 === c5.rows[ k ].bad_md5 ),
+		} );
+		for ( let i = 0; i < 6 && ev( 'echo wp_json_encode(array("s" => AITP_Fixall::stage()));' ).s !== 'undone'; i++ ) await post( await page(), { do: 'fix_undo' } );
+
+		wp( 'aitp', 'audit', 'unprotect', '--label=quick e2e' );
+		ev( CLEAR );
+		ev( 'update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); if ($in["onb"]) { update_option("aitp_onboarding", $in["onb"], false); } else { delete_option("aitp_onboarding"); } echo "{}";', keep );
+	},
 	// 0.7.0, last part: results of the old check rules are counted again after the update, and a
 	// visitor's page text does not wait for the single texts of the page.
 	async oldresults() {
@@ -3087,7 +3245,7 @@ const S = {
 		const ends = run( 'while (AITP_Audit::step(20)["result"] === "running"); echo "{}";' );
 		const s1 = run( S9 );
 		record( 'old results: checked again after the update, false alarms go, real ones stay', { seed, up, s1 }, {
-			starts_by_itself: up.db === '9' && up.status === 'running' && up.cron === true,
+			starts_by_itself: up.db === '10' && up.status === 'running' && up.cron === true,
 			stopped_repair_can_still_be_undone: seed.stage === 'stopped' && up.stage === 'stopped' && s1.stage === 'stopped',
 			given_up_rows_stay_marked: s1.codes.some( ( c ) => c.startsWith( seed.ids.tried + ':a:' ) && c.endsWith( ',auto_retried' ) ) && ! ( s1.wrong.fr_FR > 3 ),
 			ai_findings_stay: s1.codes.includes( seed.ids.ai + ':a:shared_translation,ai_mismatch' ) && s1.codes.includes( seed.ids.ai_too + ':a:protected_pattern_missing,ai_mismatch' ),
@@ -3110,14 +3268,14 @@ const S = {
 		const off = run( 'echo wp_json_encode(array("db" => get_option("aitp_db_version"), "status" => AITP_Audit::state()["status"], "due" => (bool) get_option("aitp_recheck")));' );
 		wp( 'plugin', 'activate', 'translatepress-multilingual' );
 		const on = run( 'AITP_Audit::recheck_due(); $s = AITP_Audit::state(); $n = count($s["tables"]); $s["ti"] = 3; $s["phase"] = "rows"; update_option("aitp_audit_state", $s, false); AITP_Audit::recheck(); $r = AITP_Audit::state(); while (AITP_Audit::step(20)["result"] === "running"); echo wp_json_encode(array("status" => $s["status"], "tables" => $n, "due" => (bool) get_option("aitp_recheck"), "again" => $r["ti"], "end" => AITP_Audit::state()["status"]));' );
-		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '9' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
+		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '10' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
 		// Another request in the middle of a step: not started over under its feet, but with the next step.
 		const busy = run( 'global $wpdb; $s = AITP_Audit::state(); $s["started"] = 1; $s["status"] = "running"; $s["ti"] = 3; update_option("aitp_audit_state", $s, false); $wpdb->insert($wpdb->options, array("option_name" => "aitp_audit_lock", "option_value" => (time() + 60) . "|other||" . time(), "autoload" => "no")); AITP_Audit::recheck(); $o = array("due" => (bool) get_option("aitp_recheck"), "started" => AITP_Audit::state()["started"], "ti" => AITP_Audit::state()["ti"]); $wpdb->delete($wpdb->options, array("option_name" => "aitp_audit_lock")); AITP_Audit::tick(); while (AITP_Audit::step(20)["result"] === "running"); $o["due_after"] = (bool) get_option("aitp_recheck"); $o["started_after"] = AITP_Audit::state()["started"]; $o["end"] = AITP_Audit::state()["status"]; echo wp_json_encode($o);' );
 		record( 'old results: a step of another request is not disturbed', { busy }, { waits: busy.due === true && busy.started === 1 && busy.ti === 3, next_step_starts_over: busy.due_after === false && busy.started_after > 1 && busy.end === 'done' } );
 		// A repair that is only paused keeps its rows and its card.
 		run( 'update_option("aitp_fixall", array("since" => time() - 900, "phase" => "rest", "wrong" => 2, "fixed" => 1, "still" => 0, "cdn" => "", "undone" => 0), false); $s = AITP_Autofix::state(); $s["status"] = "stopped"; $s["reason"] = "manual"; update_option("aitp_autofix_state", $s, false); update_option("aitp_db_version", "8", false); echo "{}";' );
 		const paused = run( S9 );
-		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '9' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
+		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '10' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
 		run( `global $wpdb; ${ T } delete_option("aitp_fixall"); delete_option("aitp_recheck"); delete_option("aitp_autofix_state"); $wpdb->query("DELETE FROM $t WHERE id IN (${ Object.values( seed.ids ).join() })"); $wpdb->query("DELETE FROM $a"); echo "{}";` );
 		// "Out of time" holds a text back for visitors only, and is not a refusal of the AI.
 		const late = run( `$k = array(); foreach (array("deferred" => "Text that ran out of time", "too_short" => "Text the AI got wrong") as $why => $x) { $k[$why] = AITP_Translator::failure_key($x, "en_US", "fr_FR"); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); }

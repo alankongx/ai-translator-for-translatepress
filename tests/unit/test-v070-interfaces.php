@@ -313,7 +313,13 @@ test( 'A14: Simplified in a Traditional target and Japanese without kana are cau
 	has( 'wrong_script', vcheck( 'Free shipping on all orders over 50 dollars', '所有订单满50美元免运费，欢迎选购', 'zh_TW' )['hard'] );
 	ok( ! in_array( 'wrong_script', vcheck( 'Free shipping on all orders over 50 dollars', '所有訂單滿50美元免運費，歡迎選購', 'zh_TW' )['hard'], true ) );
 	has( 'wrong_script', vcheck( 'Free shipping on all orders over 50 dollars', '所有訂單滿50美元免運費，歡迎選購', 'zh_CN' )['hard'] );
-	has( 'no_kana', vcheck( 'Our factory produces sunglasses for global brands', '我们工厂为全球品牌生产太阳镜', 'ja' )['soft'] );
+	// Chinese given for Japanese is wrong for sure; all-kanji Japanese is only looked at.
+	has( 'wrong_script', vcheck( 'Our factory produces sunglasses for global brands', '我们工厂为全球品牌生产太阳镜', 'ja' )['hard'] );
+	has( 'wrong_script', vcheck( 'How to Avoid Poor-Quality OEM Kids Sunglasses When Importing?', '輸入時如何避免劣質 OEM 兒童太陽眼鏡？', 'ja' )['hard'] );
+	$kanji = vcheck( 'UV transmittance, refractive power, optical radiation safety', '紫外線透過率、屈折力、光学放射線安全性', 'ja' );
+	has( 'no_kana', $kanji['soft'] );
+	ok( ! in_array( 'wrong_script', $kanji['hard'], true ) );
+	ok( ! in_array( 'wrong_script', vcheck( 'Protective shipping packaging and test equipment', '輸送用保護包装、落下球体試験装置', 'ja' )['hard'], true ), 'characters Japanese shares with Simplified Chinese' );
 	has( 'wrong_script', vcheck( 'Our factory produces sunglasses', '我们工厂为全球品牌生产太阳镜', 'ko_KR' )['hard'] );
 	$i = AITP_Languages::info( 'zh_HK', 'Chinese (Hong Kong)' );
 	ok( strpos( $i['name'], 'Traditional' ) !== false, $i['name'] );

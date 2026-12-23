@@ -95,6 +95,41 @@ test( 'A16: a long text that needs several calls only resends missing segments',
 	eq( 1, count( $cache->rows ), 'segments dropped once the whole text is cached' );
 } );
 
+test( 'A16: segments already translated survive a rate limit, not a failure of the text itself', function () {
+	$run = function ( $fail_status, $fail_body ) {
+		$text  = long_sentences( 12 );
+		$cache = new AITP_Memory_Cache();
+		$n     = 0;
+		$sent  = array();
+		$fail  = true;
+		$tr    = new AITP_Test_Transport( function ( $r ) use ( &$n, &$sent, &$fail, $fail_status, $fail_body ) {
+			list( $items ) = req_items( $r );
+			$n++;
+			if ( $fail && $n > 1 ) {
+				return http( $fail_status, $fail_body );
+			}
+			$o = array();
+			foreach ( $items as $id => $t ) {
+				$sent[] = $t;
+				$o[ $id ] = pseudo( $t );
+			}
+			return gemini_ok( $o );
+		} );
+		$t     = make_translator( $tr, array( 'split_bytes' => 300, 'batch_items' => 1, 'parallel' => 1 ), array( 'cache' => $cache ) );
+		$first = $t->translate( array( 'long' => $text ), 'en_US', 'fr_FR', later() );
+		$kept  = count( $cache->rows );
+		$fail  = false;
+		$t2    = make_translator( $tr, array( 'split_bytes' => 300, 'batch_items' => 1, 'parallel' => 1 ), array( 'cache' => $cache ) );
+		$again = $t2->translate( array( 'long' => $text ), 'en_US', 'fr_FR', later() );
+		return array( $first, $kept, $again, $sent, $text );
+	};
+	list( $first, $kept, $again, $sent, $text ) = $run( 429, '{"error":{"message":"Rate limit reached"}}' );
+	eq( 'rate_limit', $first['failed']['long'] );
+	ok( $kept >= 1, 'the answered segment is kept' );
+	eq( pseudo( $text ), isset( $again['translations']['long'] ) ? $again['translations']['long'] : null );
+	eq( count( $sent ), count( array_unique( $sent ) ), 'no segment paid twice' );
+} );
+
 test( 'A16: a segment from the cache is checked like a fresh answer', function () {
 	$text  = long_sentences( 12 );
 	$cache = new AITP_Memory_Cache();
@@ -159,6 +194,46 @@ test( 'a visitor waiting: no request longer than the model can answer in time; u
 	} );
 	$r = make_translator( $tr )->translate( $items, 'en_US', 'fr_FR', microtime( true ) + 10 );
 	eq( 1, $r['stats']['requests'], 'requests really sent' );
+} );
+
+test( 'a visitor waiting: a later wave is not sent when the time left cannot bring an answer', function () {
+	$items = array();
+	for ( $i = 0; $i < 60; $i++ ) {
+		$items[] = "Sentence number $i explains how the soft and flexible frames of our glasses for children are made and checked.";
+	}
+	$now  = 1000.0;
+	$sent = 0;
+	// Every wave takes 6 seconds; the visitor has 10.
+	$tr   = new AITP_Test_Transport( function ( $r, $n ) use ( &$now, &$sent ) {
+		$sent++;
+		return pseudo_responder()( $r, $n );
+	} );
+	$slow = new class( $tr, $now ) implements AITP_Transport {
+		private $inner;
+		private $now;
+		public function __construct( $inner, &$now ) {
+			$this->inner = $inner;
+			$this->now   = &$now;
+		}
+		public function send( array $requests, $concurrency ) {
+			$out        = $this->inner->send( $requests, $concurrency );
+			$this->now += 6.0;
+			return $out;
+		}
+	};
+	$clock = function () use ( &$now ) {
+		return $now;
+	};
+	$r = make_translator( $slow, array( 'concurrency' => 2 ), array( 'clock' => $clock ) )->translate( $items, 'en_US', 'fr_FR', 1010.0 );
+	eq( 2, $sent, 'the first wave only' );
+	eq( 2, $r['stats']['requests'] );
+	ok( count( $r['translations'] ) > 0 && count( $r['failed'] ) > 0 );
+	eq( array( 'deferred' ), array_values( array_unique( $r['failed'] ) ), 'the rest waits for the next view' );
+	// With time enough every wave goes out.
+	$now  = 1000.0;
+	$sent = 0;
+	$r    = make_translator( $slow, array( 'concurrency' => 2 ), array( 'clock' => $clock ) )->translate( $items, 'en_US', 'fr_FR', 1300.0 );
+	eq( 60, count( $r['translations'] ) );
 } );
 
 test( 'A22: a request cut off by the call\'s own deadline is not the provider\'s fault', function () {

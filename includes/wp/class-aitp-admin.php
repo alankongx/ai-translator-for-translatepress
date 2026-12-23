@@ -413,7 +413,8 @@ final class AITP_Admin {
 		$result = get_transient( 'aitp_test_' . get_current_user_id() );
 
 		if ( ! AITP_Plugin::engine_selected() ) {
-			echo '<div class="notice notice-info inline"><p>' . esc_html__( 'To use this engine, open TranslatePress → Settings → Automatic Translation, turn automatic translation on and choose "AI Translator" as the engine.', 'ai-translator-for-translatepress' ) . '</p></div>';
+			/* translators: 1: link to the TranslatePress page, 2: name of this engine in the list there */
+			echo '<div class="notice notice-info inline"><p>' . wp_kses( sprintf( __( 'To use this engine, open %1$s, turn automatic translation on and choose "%2$s" as the engine.', 'ai-translator-for-translatepress' ), '<a href="' . esc_url( AITP_Admin_Home::tp_mt_url() ) . '">' . esc_html__( 'TranslatePress → Automatic Translation', 'ai-translator-for-translatepress' ) . '</a>', esc_html__( 'AI Translator (Gemini / OpenAI-compatible)', 'ai-translator-for-translatepress' ) ), array( 'a' => array( 'href' => array() ) ) ) . '</p></div>';
 		}
 
 		if ( is_array( $result ) ) {
@@ -527,6 +528,7 @@ final class AITP_Admin {
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_test">';
 		AITP_Admin::nonce_field( 'aitp_test' );
 		submit_button( __( 'Run connection test', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false, array( 'id' => 'aitp-run-test' ) );
+		echo ' <span id="aitp-test-unsaved" class="aitp-warn-text" role="status" hidden>' . esc_html__( 'You changed settings above and have not saved them yet. The test uses the saved settings: press "Save Changes" first.', 'ai-translator-for-translatepress' ) . '</span>';
 		echo '</form>';
 	}
 
@@ -843,6 +845,17 @@ final class AITP_Admin {
 	}
 
 	/**
+	 * Several languages for a sentence: "French (fr_FR), Japanese (ja)".
+	 *
+	 * @param string|string[] $codes Codes (an array, or "fr_FR, ja").
+	 * @return string
+	 */
+	public static function lang_label( $codes ) {
+		$codes = array_filter( array_map( 'trim', is_array( $codes ) ? array_map( 'strval', $codes ) : explode( ',', (string) $codes ) ), 'strlen' );
+		return implode( ', ', array_map( array( __CLASS__, 'language_label' ), $codes ) );
+	}
+
+	/**
 	 * Label for a failure / flag code.
 	 *
 	 * @param string $code Code.
@@ -863,7 +876,9 @@ final class AITP_Admin {
 			'protected_term_missing'    => __( 'protected term missing', 'ai-translator-for-translatepress' ),
 			'brand_case'                => __( 'ordinary word written like the brand', 'ai-translator-for-translatepress' ),
 			'protected_pattern_missing' => __( 'code or standard changed', 'ai-translator-for-translatepress' ),
-			'code_changed'              => __( 'the text is only a product code, and it was changed', 'ai-translator-for-translatepress' ),
+			'code_changed'              => __( 'a product code was changed or is gone', 'ai-translator-for-translatepress' ),
+			'lead_lost'                 => __( 'the number at the start was cut off', 'ai-translator-for-translatepress' ),
+			'extra_period'              => __( 'one full stop too many at the end', 'ai-translator-for-translatepress' ),
 			'size_changed'              => __( 'size label changed', 'ai-translator-for-translatepress' ),
 			'foreign_script'            => __( 'characters of another language', 'ai-translator-for-translatepress' ),
 			'source_residue'            => __( 'source characters left in translation', 'ai-translator-for-translatepress' ),
@@ -881,7 +896,7 @@ final class AITP_Admin {
 			'held'                      => __( 'waiting after repeated failures', 'ai-translator-for-translatepress' ),
 			'structured_data'           => __( 'structured data (not translated)', 'ai-translator-for-translatepress' ),
 			'empty'                     => __( 'empty answer', 'ai-translator-for-translatepress' ),
-			'format_leak'               => __( 'answer format leaked into text', 'ai-translator-for-translatepress' ),
+			'format_leak'               => __( 'technical text leaked into the translation (answer format, page data, or a stray "1" before %)', 'ai-translator-for-translatepress' ),
 			'glossary_required'         => __( 'glossary term not used', 'ai-translator-for-translatepress' ),
 			'glossary_forbidden'        => __( 'forbidden glossary term used', 'ai-translator-for-translatepress' ),
 			'brand_added'               => __( 'brand added', 'ai-translator-for-translatepress' ),
@@ -902,7 +917,7 @@ final class AITP_Admin {
 			'content_rejected'          => __( 'refused by the provider\'s content review', 'ai-translator-for-translatepress' ),
 			'provider_rejected'         => __( 'the provider rejects this text on its own', 'ai-translator-for-translatepress' ),
 			'timeout_item'              => __( 'this text alone timed out', 'ai-translator-for-translatepress' ),
-			'wrong_script'              => __( 'wrong script (Simplified/Traditional, Hangul …)', 'ai-translator-for-translatepress' ),
+			'wrong_script'              => __( 'wrong script (Simplified/Traditional, Chinese for Japanese, Hangul …)', 'ai-translator-for-translatepress' ),
 			'no_kana'                   => __( 'Japanese without kana (looks like Chinese)', 'ai-translator-for-translatepress' ),
 			'split'                     => __( 'batch split into smaller requests', 'ai-translator-for-translatepress' ),
 			'repeated_output'           => __( 'same translation given to different texts', 'ai-translator-for-translatepress' ),

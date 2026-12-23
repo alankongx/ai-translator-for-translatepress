@@ -19,10 +19,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class AITP_Translator {
 
-	/** Failure reasons that say nothing about the item itself (no per-item backoff). */
 	/** Errors that refuse every request of the account, not one batch. */
 	const ACCOUNT_REFUSED = array( 'auth', 'billing', 'rate_limit', 'quota_daily', 'not_found' );
 
+	/**
+	 * Reasons a long text failed that have nothing to do with the text: the segments already
+	 * translated (and paid for) are kept for the next attempt.
+	 */
+	const KEEP_SEGMENTS = array( 'deferred', 'month_cap', 'breaker', 'quota', 'rate_limit', 'quota_daily', 'auth', 'billing', 'not_found', 'network', 'timeout', 'server', 'held' );
+
+	/** Failure reasons that say nothing about the item itself (no per-item backoff). */
 	const SYSTEMIC = array( 'structured_data', 'deferred', 'breaker', 'quota', 'month_cap', 'rate_limit', 'quota_daily', 'auth', 'billing', 'not_found', 'bad_request', 'network', 'timeout', 'server', 'unsupported', 'held', 'invalid_response', 'split', 'repeated_output', 'refused' );
 
 	/**
@@ -439,7 +445,11 @@ final class AITP_Translator {
 				$req['not_after'] = $deadline - (float) $this->opt['min_request_seconds'];
 				$req['deadline']  = $deadline;
 				$requests[ $bi ] = $req;
-				$meta[ $bi ]     = array( 'ids' => $ids, 'bytes' => $bytes, 'caps' => $this->caps, 'max_out' => $max_out, 'cut' => $timeout < $natural - 0.5, 'sent' => $system . $user, 'texts' => $payload );
+				$tokens          = 0;
+				foreach ( $payload as $text ) {
+					$tokens += AITP_Text::estimate_tokens( $text );
+				}
+				$meta[ $bi ]     = array( 'ids' => $ids, 'bytes' => $bytes, 'caps' => $this->caps, 'max_out' => $max_out, 'cut' => $timeout < $natural - 0.5, 'sent' => $system . $user, 'texts' => $payload, 'need' => self::START_SECONDS + $tokens / self::TOKENS_PER_SECOND );
 			}
 
 			if ( ! $requests ) {
@@ -451,12 +461,27 @@ final class AITP_Translator {
 			$results = array();
 			$halt    = false;
 			$conc    = max( 1, (int) $this->opt['concurrency'] );
-			foreach ( array_chunk( $requests, $conc, true ) as $wave ) {
+			foreach ( array_chunk( $requests, $conc, true ) as $wi => $wave ) {
 				if ( $halt ) {
 					foreach ( array_keys( $wave ) as $bi ) {
 						$results[ $bi ] = array( 'status' => 0, 'headers' => array(), 'body' => '', 'error' => 'Not sent: the provider refused the previous requests', 'error_type' => 'skipped', 'duration_ms' => 0 );
 					}
 					continue;
+				}
+				if ( $wi > 0 ) {
+					// The requests were sized for the time there was when the round began, and the
+					// waves before this one used some of it. One that cannot be answered in what is
+					// left would be cut off after it was paid for: it waits for the next call.
+					$left = $deadline - $this->now();
+					foreach ( array_keys( $wave ) as $bi ) {
+						if ( $left < $meta[ $bi ]['need'] ) {
+							$results[ $bi ] = array( 'status' => 0, 'headers' => array(), 'body' => '', 'error' => 'Not sent: too little time left for an answer', 'error_type' => 'skipped', 'duration_ms' => 0 );
+							unset( $wave[ $bi ] );
+						}
+					}
+					if ( ! $wave ) {
+						continue;
+					}
 				}
 				$got = $this->transport->send( $wave, $conc );
 				foreach ( $wave as $bi => $unused ) {
@@ -924,7 +949,7 @@ final class AITP_Translator {
 				}
 			}
 
-			if ( $done || ! in_array( $reason, array( 'deferred', 'month_cap' ), true ) ) {
+			if ( $done || ! in_array( $reason, self::KEEP_SEGMENTS, true ) ) {
 				// Assembled (whole text cached below) or failed for good: the next attempt
 				// starts from scratch. Only a text still under way keeps its segments.
 				foreach ( $uids as $uid ) {

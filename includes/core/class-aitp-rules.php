@@ -42,7 +42,7 @@ final class AITP_Rules {
 	public static function default_patterns() {
 		return array(
 			// EN ISO 12312-1, ISO 9001:2015, ANSI Z80.3, ASTM F963-17, EN 71-3, IEC 62471, UL 94, GB/T 14214, AS/NZS 1067.1.
-			'~(?<![\p{L}\p{N}])(?:(?:EN|BS|DIN|NF|UNE|CSA)\s+)?(?:ISO(?:/IEC)?|IEC|EN|ANSI(?:/[A-Z]+)?|ASTM|DIN|BS|JIS|GB(?:/T)?|AS/NZS|CSA|UL)\s?[A-Z]{0,2}\d[\w.:/-]*(?<![.:/-])~u',
+			'~(?<![\p{L}\p{N}])(?:(?:EN|BS|DIN|NF|UNE|CSA)\s+)?(?:ISO(?:/IEC)?|IEC|EN|ANSI(?:/[A-Z]+)?|ASTM|DIN|BS|JIS|GB(?:/T)?|AS/NZS|CSA|UL)\s?[A-Z]{0,2}\d(?:[\w.:/]|-(?![a-z]{2}))*(?<![.:/-])~u',
 		);
 	}
 
@@ -68,6 +68,20 @@ final class AITP_Rules {
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * A text without its model numbers and codes (what extract_codes() finds).
+	 *
+	 * @param string $s Input.
+	 * @return string
+	 */
+	public static function strip_codes( $s ) {
+		$s = AITP_Text::normalize_punct( (string) $s );
+		foreach ( self::extract_codes( $s ) as $code ) {
+			$s = (string) preg_replace( '~(?<![\p{L}\p{N}])' . preg_quote( $code, '~' ) . '(?![\p{L}\p{N}])~u', ' ', $s );
+		}
+		return $s;
 	}
 
 	/**

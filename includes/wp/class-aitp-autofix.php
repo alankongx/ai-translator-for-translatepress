@@ -93,6 +93,7 @@ final class AITP_Autofix {
 				'cut'         => array(), // Languages whose search the server ended before it was through.
 				'search'      => null,    // Where the search of a language goes on: lang, from (post id), n (searches so far).
 				'run_wide'    => false,   // A batch of this run had rows on very many pages: clear the whole cache at the end.
+				'quick'       => null,    // Repairs by rule in this run (no AI): batch (the one being filled), ids (all its batches), fixed, done.
 			),
 			is_array( $s ) ? $s : array()
 		);
@@ -224,6 +225,7 @@ final class AITP_Autofix {
 		$s['search']      = null;
 		$s['cut']         = array();
 		$s['mapping']     = null;
+		$s['quick']       = null;
 		self::save( $s, true );
 		if ( ! wp_next_scheduled( self::CRON ) ) {
 			wp_schedule_event( time() + 5, AITP_Queue::SCHEDULE, self::CRON );
@@ -315,6 +317,17 @@ final class AITP_Autofix {
 					$result = 'stopped';
 					break;
 				}
+				// The owner put rule repairs of this run back (any of its batches): going on would make
+				// them again, or pay the AI for the same rows. Looked at before waiting, too.
+				foreach ( isset( $s['quick']['ids'] ) ? (array) $s['quick']['ids'] : array() as $qid ) {
+					if ( ! empty( AITP_Batches::get( (int) $qid )['rolled_back'] ) ) {
+						$s['quick'] = array( 'batch' => 0, 'ids' => array(), 'fixed' => 0, 'done' => 1 );
+						self::save( $s );
+						self::stop( 'rolled_back' );
+						$result = 'stopped';
+						break 2;
+					}
+				}
 				if ( $now < (int) $s['wait_until'] ) {
 					$result = 'waiting';
 					$wait   = (int) $s['wait_until'] - $now;
@@ -338,6 +351,54 @@ final class AITP_Autofix {
 					}
 					$visits++;
 					self::map_next( $s );
+					continue;
+				}
+
+				if ( ! $s['batch'] && empty( $s['quick']['done'] ) ) {
+					// First what a rule repairs (a number cut off at the start, a doubled full stop): no AI,
+					// no page visit, nothing to pay, so no allowance or limit holds it back.
+					$q = AITP_Audit::quick_fix( 300, array( 'auto' => true, 'batch' => isset( $s['quick']['batch'] ) ? (int) $s['quick']['batch'] : 0, 'langs' => self::settings()['languages'], 'site_purge_later' => true ) );
+					if ( ! empty( $q['busy'] ) ) {
+						$result = 'waiting'; // A repair, rollback or undo is running: next tick.
+						$wait   = 60;
+						break;
+					}
+					if ( ! empty( $q['rolled_back'] ) ) {
+						self::stop( 'rolled_back' );
+						$result = 'stopped';
+						break;
+					}
+					$s          = self::state();
+					$ids        = isset( $s['quick']['ids'] ) ? array_map( 'intval', (array) $s['quick']['ids'] ) : array();
+					if ( (int) $q['batch'] && $q['fixed'] && ! in_array( (int) $q['batch'], $ids, true ) ) {
+						$ids[] = (int) $q['batch'];
+					}
+					$s['quick'] = array( 'batch' => (int) $q['batch'], 'ids' => $ids, 'fixed' => ( isset( $s['quick']['fixed'] ) ? (int) $s['quick']['fixed'] : 0 ) + (int) $q['clean'], 'done' => $q['more'] && ( $q['fixed'] || $q['skipped'] ) ? 0 : 1 );
+					if ( $q['fixed'] ) {
+						$s['run_wide'] = true;
+					}
+					self::save( $s );
+					// These rows are on pages all over the site, and what follows may take days (the AI
+					// part waits for tomorrow's allowance): the page cache is cleared as soon as they
+					// are all done. Also when the run was stopped meanwhile: stop() cleared before
+					// this step wrote that there is something to clear.
+					if ( ! empty( $s['quick']['done'] ) || self::state()['status'] !== 'running' ) {
+						self::end_run();
+					}
+					if ( isset( $q['skipped']['backup_failed'] ) ) {
+						self::stop( 'backup_failed' ); // Nothing is changed without its backup.
+						$result = 'stopped';
+						break;
+					}
+					if ( $q['clean'] ) {
+						/**
+						 * Translations were repaired by rule, without the AI.
+						 *
+						 * @param int $fixed Rows with nothing wrong left.
+						 * @param int $batch Batch id (milliseconds).
+						 */
+						do_action( 'aitp_quick_fixed', (int) $q['clean'], (int) $q['batch'] );
+					}
 					continue;
 				}
 

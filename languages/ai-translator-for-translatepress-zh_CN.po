@@ -150,9 +150,6 @@ msgstr "状态与日志"
 msgid "Review list"
 msgstr "待复核列表"
 
-#: includes/wp/class-aitp-admin.php:265
-msgid "To use this engine, open TranslatePress → Settings → Automatic Translation, turn automatic translation on and choose \"AI Translator\" as the engine."
-msgstr "要使用这个引擎，请打开 TranslatePress → 设置 → 自动翻译，开启自动翻译并把引擎选为「AI 翻译（Gemini / OpenAI 兼容）」。"
 
 #: includes/wp/class-aitp-admin.php:276
 msgid "Connection"
@@ -661,9 +658,6 @@ msgstr "结构化数据（不翻译）"
 msgid "empty answer"
 msgstr "空回答"
 
-#: includes/wp/class-aitp-admin.php:602
-msgid "answer format leaked into text"
-msgstr "回答格式混入了正文"
 
 #: includes/wp/class-aitp-admin.php:603
 msgid "glossary term not used"
@@ -2029,7 +2023,7 @@ msgstr "没有撤销任何行：TranslatePress 还在用本引擎自动翻译，
 
 #. translators: %s: batch ids
 #: includes/wp/class-aitp-admin-pages.php:295
-msgid "Nothing was undone: repair batches of this test are not rolled back yet. Roll them back first (tab \"Check & repair\" → Repairs, newest first), then undo: %s."
+msgid "Nothing was undone: repair batches of this test are not rolled back yet. Roll them back first (tab \"Audit & repair\" → Repairs, newest first), then undo: %s."
 msgstr "没有撤销任何行：这次测试里的修复批次还没回滚。请先回滚（「体检与修复」→ 修复记录，从最新的开始），再撤销：%s。"
 
 #: includes/wp/class-aitp-admin-pages.php:297
@@ -2091,8 +2085,6 @@ msgstr "这段文字单独发送也被接口拒绝"
 msgid "this text alone timed out"
 msgstr "这段文字单独发送也超时"
 
-msgid "wrong script (Simplified/Traditional, Hangul …)"
-msgstr "文字写法不对（简繁体、韩文字母等）"
 
 msgid "Japanese without kana (looks like Chinese)"
 msgstr "日语里没有假名（像是中文）"
@@ -3466,7 +3458,7 @@ msgid "Something must be fixed first (marked in the pre-launch check). Nothing w
 msgstr "有必须先改的地方（上线前检查里标出来了）。什么都没改。"
 
 msgid "TranslatePress did not keep the change. Open TranslatePress → Automatic Translation and choose \"AI Translator\" there."
-msgstr "TranslatePress 没有存下这次修改。请打开「TranslatePress → 自动翻译」，在那里选「AI 多语言助手」。"
+msgstr "TranslatePress 没有存下这次修改。请打开「TranslatePress → 自动翻译」，在那里的下拉框里选「AI 翻译（Gemini / OpenAI 兼容）」。"
 
 msgid "Started: the site now translates with AI Translator."
 msgstr "已开始使用：网站现在用 AI 多语言助手翻译。"
@@ -4041,8 +4033,6 @@ msgstr "今天的额度用完了，明天接着修。"
 msgid "To keep the cost in check, you can set a monthly limit first."
 msgstr "想控制花费，可以先设每月上限。"
 
-msgid "the text is only a product code, and it was changed"
-msgstr "原文只是一个产品型号，译文把型号改了"
 
 msgid "the same words with more capital letters; perhaps not translated"
 msgstr "只是多了大写字母，词没变，可能没翻译"
@@ -4058,3 +4048,67 @@ msgstr "正在找剩下这些显示在哪些页面上：第 %1$s 页，共 %2$s 
 
 msgid "%s more were left as they are: no page was found that shows them, or visitors never see them (data for Google)."
 msgstr "还有 %s 条没动：找不到显示它们的页面，或者访客根本看不到（只给 Google 看的数据）。"
+
+msgid "repaired by rule, no AI"
+msgstr "按规则修的，没用 AI"
+
+msgid "First the ones a simple rule repairs (a number cut off at the start, a doubled full stop): no AI is used, and this costs nothing."
+msgstr "先修按固定规则就能修好的（开头被删掉的编号、多出来的句号）：不用 AI，不花钱。"
+
+msgid "%s of them were repaired by a simple rule, without the AI and at no cost."
+msgstr "其中 %s 段是按固定规则修好的，没用 AI，没花钱。"
+
+msgid "This site is behind %s, which may still show the old pages. The repairs by rule may show on any page: clear its whole cache there. The pages the AI translated again:"
+msgstr "这个网站前面有 %s，访客可能还会看到旧页面。按规则修好的那些可能出现在任何页面上：请到那边把缓存全部清一次。AI 重新翻过的页面有："
+
+msgid "All of them are repaired by a simple rule (a number cut off at the start is put back, a doubled full stop goes): no AI is used, and it costs nothing."
+msgstr "这些全都按固定规则就能修好（把开头被删掉的编号补回来、去掉多出来的句号）：不用 AI，不花钱。"
+
+msgid "%s of them are repaired by a simple rule (a number cut off at the start is put back, a doubled full stop goes): no AI is used, and they cost nothing. They are all repaired first; the price and the trial are for the others."
+msgstr "其中 %s 段按固定规则就能修好（把开头被删掉的编号补回来、去掉多出来的句号）：不用 AI，不花钱，会最先一次修完。上面的费用和「先试一下」说的是其余那些。"
+
+msgid "more than half of the last ones did not come back translated: the pages it opened probably do not show them."
+msgstr "刚才修的那些有一半以上没翻回来：它打开的那些页面上，多半并没有这些文字。"
+
+msgid "a product code was changed or is gone"
+msgstr "产品型号被改了或者丢了"
+
+msgid "the number at the start was cut off"
+msgstr "开头的编号被删掉了"
+
+msgid "one full stop too many at the end"
+msgstr "句尾多了一个句号"
+
+msgid "technical text leaked into the translation (answer format, page data, or a stray \"1\" before %)"
+msgstr "技术内容混进了译文（回答格式、页面数据，或百分号前多出一个 1）"
+
+msgid "wrong script (Simplified/Traditional, Chinese for Japanese, Hangul …)"
+msgstr "文字写法不对（简繁体、把中文当成日语、韩文字母等）"
+
+msgid "The AI service was changed, so the API address of the previous service was removed: the new one is reached at its own address. If you go through a relay, enter its address again and save."
+msgstr "换了 AI 服务，所以上一个服务的接口地址已经去掉：新服务会用它自己的官方地址。如果你走的是中转，请重新填中转地址再保存。"
+
+msgid "You changed settings above and have not saved them yet. The test uses the saved settings: press \"Save Changes\" first."
+msgstr "上面的设置改过了但还没保存。测试用的是已保存的设置：请先点「保存更改」。"
+
+#. translators: 1: link to the TranslatePress page, 2: name of this engine in the list there
+msgid "To use this engine, open %1$s, turn automatic translation on and choose \"%2$s\" as the engine."
+msgstr "要使用这个引擎，请打开 %1$s，开启自动翻译，并在引擎那一栏选「%2$s」。"
+
+msgid "TranslatePress → Automatic Translation"
+msgstr "TranslatePress → 自动翻译"
+
+msgid "Put back only the rows of this repair that did not come out well (still not translated, or the new translation fails the checks)? The good new translations stay, and the batch can still be rolled back as a whole later."
+msgstr "只把这一批里没修好的行改回去（还没翻出来的，或者新译文没通过检查的）？修好的新译文保留，以后仍然可以把这一批整批回滚。"
+
+msgid "Only what did not come out well"
+msgstr "只回滚没修好的"
+
+msgid "Show 100 more"
+msgstr "再多显示 100 批"
+
+msgid "A backup is made first; translations a person changed or accepted are not touched; you can undo it."
+msgstr "修之前先备份；人工改过或确认过的译文不会动；随时能撤销。"
+
+msgid "The auto repair has not finished this batch yet. Let it finish (go on with the repair if it is paused), or roll the whole batch back."
+msgstr "自动修复还没处理完这一批。让它先处理完（暂停了就点「继续修」），或者把整批回滚。"

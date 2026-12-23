@@ -75,19 +75,44 @@ final class AITP_WP_Transport implements AITP_Transport {
 	 */
 	private function single( array $r ) {
 		$start = microtime( true );
-		$resp  = wp_remote_post(
-			$r['url'],
-			array(
-				'headers'     => $r['headers'],
-				'body'        => $r['body'],
-				'timeout'     => $r['timeout'],
-				'redirection' => 0,
-				'sslverify'   => true,
-				'user-agent'  => self::user_agent(),
-				'data_format' => 'body',
-			)
+		$resp  = wp_remote_post( $r['url'], self::wp_args( $r ) );
+		return self::from_wp( $resp, (int) round( ( microtime( true ) - $start ) * 1000 ) );
+	}
+
+	/**
+	 * @param array $r Request.
+	 * @return array Arguments of wp_remote_post().
+	 */
+	private static function wp_args( array $r ) {
+		// With every key the HTTP API itself passes to that filter: code hooked there reads them.
+		return array(
+			'method'              => 'POST',
+			'timeout'             => $r['timeout'],
+			'redirection'         => 0,
+			'httpversion'         => '1.1',
+			'user-agent'          => self::user_agent(),
+			'reject_unsafe_urls'  => false,
+			'blocking'            => true,
+			'headers'             => $r['headers'],
+			'cookies'             => array(),
+			'body'                => $r['body'],
+			'compress'            => false,
+			'decompress'          => true,
+			'sslverify'           => true,
+			'sslcertificates'     => ABSPATH . WPINC . '/certificates/ca-bundle.crt',
+			'stream'              => false,
+			'filename'            => null,
+			'limit_response_size' => null,
+			'data_format'         => 'body',
 		);
-		$ms = (int) round( ( microtime( true ) - $start ) * 1000 );
+	}
+
+	/**
+	 * @param array|WP_Error $resp Answer of the WordPress HTTP API.
+	 * @param int            $ms   Duration.
+	 * @return array
+	 */
+	private static function from_wp( $resp, $ms ) {
 		if ( is_wp_error( $resp ) ) {
 			return self::failure( $resp->get_error_message(), self::error_type( $resp->get_error_message() ), $ms );
 		}
@@ -119,7 +144,23 @@ final class AITP_WP_Transport implements AITP_Transport {
 	 */
 	private function multi( array $send, $class ) {
 		$reqs = array();
+		$out  = array();
+		$http = function_exists( '_wp_http_get_object' ) ? _wp_http_get_object() : null;
 		foreach ( $send as $id => $r ) {
+			// What the site decides about outgoing requests holds for these too, although they do
+			// not go through wp_remote_post(): WP_HTTP_BLOCK_EXTERNAL, and whoever answers or
+			// refuses requests with the filter pre_http_request (a firewall, a test).
+			// Asked in the order WordPress itself asks: the filter first, then the block.
+			/** This filter is documented in wp-includes/class-wp-http.php */
+			$pre = apply_filters( 'pre_http_request', false, self::wp_args( $r ), $r['url'] ); // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+			if ( false !== $pre ) {
+				$out[ $id ] = self::from_wp( $pre, 0 );
+				continue;
+			}
+			if ( $http && method_exists( $http, 'block_request' ) && $http->block_request( $r['url'] ) ) {
+				$out[ $id ] = self::failure( 'Not sent: this site blocks outgoing requests (WP_HTTP_BLOCK_EXTERNAL) and the address is not in WP_ACCESSIBLE_HOSTS', 'network', 0 );
+				continue;
+			}
 			$options = array(
 				'timeout'          => $r['timeout'],
 				'connect_timeout'  => min( 10, $r['timeout'] ),
@@ -141,20 +182,22 @@ final class AITP_WP_Transport implements AITP_Transport {
 				'options' => $options,
 			);
 		}
+		if ( ! $reqs ) {
+			return $out;
+		}
 		$start = microtime( true );
 		try {
 			$responses = call_user_func( array( $class, 'request_multiple' ), $reqs, array() );
 		} catch ( Exception $e ) {
 			// Fall back to sequential requests.
-			$out = array();
-			foreach ( $send as $id => $r ) {
-				$out[ $id ] = $this->single( $r );
+			foreach ( $reqs as $id => $q ) {
+				$out[ $id ] = $this->single( $send[ $id ] );
 			}
 			return $out;
 		}
-		$ms  = (int) round( ( microtime( true ) - $start ) * 1000 );
-		$out = array();
-		foreach ( $send as $id => $r ) {
+		$ms = (int) round( ( microtime( true ) - $start ) * 1000 );
+		foreach ( $reqs as $id => $q ) {
+			$r    = $send[ $id ];
 			$resp = isset( $responses[ $id ] ) ? $responses[ $id ] : null;
 			if ( ! is_object( $resp ) || $resp instanceof Exception ) {
 				$msg        = $resp instanceof Exception ? $resp->getMessage() : 'No response';

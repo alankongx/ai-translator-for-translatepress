@@ -146,7 +146,7 @@ abstract class AITP_Provider {
 	}
 
 	/** Text of a real billing problem (no money or credit left), as opposed to a rate limit. */
-	const BILLING_HARD = '~insufficient[_ ]quota|insufficient[_ ]balance|insufficient[_ ]funds|insufficient[_ ]credit|credit balance is too low|billing hard limit|account (?:is )?(?:not active|deactivated|suspended)|arrear|欠费|余额不足|账户余额|limit:\s*0\b~u';
+	const BILLING_HARD = '~insufficient[_ ]quota|insufficient[_ ]balance|insufficient[_ ]funds|insufficient[_ ]credit|credit balance is too low|billing hard limit|account (?:is )?(?:not active|deactivated|suspended)|credits? (?:are |is |has been |have been )?(?:depleted|exhausted|used up)|run out of credits?|out of credits?|spending (?:cap|limit)|balance is not enough|not enough balance|arrear|欠费|余额不足|账户余额|limit:\s*0\b~u';
 
 	/** Content moderation: the provider refuses this text. Only this item is affected. */
 	const MODERATION = '~content exists risk|content[_ ]filter|content[_ ]management[_ ]policy|data[_ ]inspection[_ ]failed|inappropriate content|unsafe content|sensitive content|\b1301\b|敏感|不安全|违规|high risk~u';
@@ -173,7 +173,7 @@ abstract class AITP_Provider {
 	 */
 	public static function classify_error( $status, $body ) {
 		$b       = function_exists( 'mb_strtolower' ) ? mb_strtolower( (string) $body, 'UTF-8' ) : strtolower( (string) $body );
-		$billing = '~insufficient[_ ]quota|insufficient[_ ]balance|insufficient[_ ]funds|billing|credit|balance|payment|arrear|欠费|余额不足~u';
+		$billing = '~insufficient[_ ](?:user[_ ])?quota|insufficient[_ ]balance|insufficient[_ ]funds|billing|credit|balance(?!r)|payment|arrear|欠费|余额不足|充值~u';
 		if ( $status === 402 ) {
 			return 'billing';
 		}
@@ -181,7 +181,14 @@ abstract class AITP_Provider {
 			return 'auth';
 		}
 		if ( $status === 403 ) {
-			return preg_match( $billing, $b ) ? 'billing' : 'auth';
+			if ( preg_match( $billing, $b ) || self::no_money( $b ) ) {
+				return 'billing';
+			}
+			// Some relays answer 403 for a limit: the key is fine.
+			if ( preg_match( '~rate[_ ]?limit|too many requests|quota|额度|配额|限流|过于频繁~u', $b ) ) {
+				return preg_match( '~perday|per day|per_day|daily|today|每日|每天|当日|今日|今天~u', $b ) ? 'quota_daily' : 'rate_limit';
+			}
+			return 'auth';
 		}
 		if ( $status === 404 ) {
 			return 'not_found';
@@ -190,10 +197,10 @@ abstract class AITP_Provider {
 			return 'too_large';
 		}
 		if ( $status === 429 ) {
-			if ( preg_match( self::BILLING_HARD, $b ) ) {
+			if ( self::no_money( $b ) ) {
 				return 'billing';
 			}
-			if ( preg_match( '~perday|per day|per_day|daily|每日|每天|当日~u', $b ) ) {
+			if ( preg_match( '~perday|per day|per_day|daily|today|每日|每天|当日|今日|今天~u', $b ) ) {
 				return 'quota_daily';
 			}
 			return 'rate_limit';
@@ -225,6 +232,59 @@ abstract class AITP_Provider {
 			return 'not_found';
 		}
 		return 'server';
+	}
+
+	/**
+	 * Whether an error text says the account has no money left: the words of the vendors, and
+	 * the ones relays use ("额度不足", "quota is not enough"). Those also come with an allowance
+	 * that is back tomorrow or in a minute: that one is a limit, and waits by itself. Not when
+	 * the text says to pay ("请稍后充值再试", "please recharge, contact us today").
+	 *
+	 * @param string $b Error text, lower case.
+	 * @return bool
+	 */
+	private static function no_money( $b ) {
+		if ( preg_match( self::BILLING_HARD, $b ) ) {
+			return true;
+		}
+		$soon = preg_match( '~每日|每天|今日|今天|当日|明天|每分钟|每小时|稍后|daily|today|tomorrow|per[_ ]?day|per[_ ]?minute|per[_ ]?hour~u', $b )
+			&& ! preg_match( '~recharge|top[ -]?up|充值|续费|购买|purchase|billing~u', $b );
+		return ! $soon && preg_match( '~insufficient[_ ]user[_ ]quota|预扣费额度失败|pre_consume_token_quota_failed|额度不足|额度已用尽|额度已用完|quota is not enough~u', $b );
+	}
+
+	/**
+	 * The HTTP status an error would have had, read from its words. Some relays answer 200
+	 * with the error inside, and a code that is a word ("insufficient_user_quota").
+	 *
+	 * @param string $text Error text.
+	 * @return int
+	 */
+	public static function status_from_text( $text ) {
+		$b = function_exists( 'mb_strtolower' ) ? mb_strtolower( (string) $text, 'UTF-8' ) : strtolower( (string) $text );
+		// A key: said so, and not about their own servers ("upstream authentication failed,
+		// please try again later", "authentication service overloaded").
+		$key = preg_match( '~api[_ ]?key[_ ]?(?:invalid|not valid|expired)|invalid[_ ]api[_ ]?key|invalid x-api-key|incorrect api key|authentication[_ ](?:error|failed|failure|required)|invalid authentication|failed to authenticate|unauthori[sz]ed|permission[_ ]denied|无效的令牌|令牌无效|密钥无效|令牌已过期|令牌状态不可用|未提供令牌~u', $b )
+			&& ! preg_match( '~upstream|try again|temporar|overloaded|稍后|上游~u', $b );
+		// "invalid token" alone is a key; "invalid token count", "invalid token at position 5",
+		// "JSON decode error: invalid token" are about the text.
+		$token = preg_match( '~invalid[_ ]token(?=\s*(?:$|[.,;)\]}]|\(\s*request|"\s*[,}]))~u', $b )
+			&& ! preg_match( '~pars|json|decod|expected|syntax|\bchar|position~u', $b );
+		if ( $key || $token ) {
+			return 401;
+		}
+		if ( self::no_money( $b ) ) {
+			return 402;
+		}
+		if ( preg_match( '~rate[_ ]?limit|too many requests|requests per|tokens per|\brpm\b|\btpm\b|overloaded|限流|频率|过于频繁|quota|额度|配额~u', $b ) ) {
+			return 429;
+		}
+		if ( preg_match( self::MODEL_MISSING, $b ) && ! preg_match( '~no available channel|无可用渠道~u', $b ) ) {
+			return 404;
+		}
+		if ( preg_match( self::MODERATION, $b ) || preg_match( '~invalid[_ ]request|context length|context_length|maximum context|too many tokens|unsupported|not supported~', $b ) ) {
+			return 400;
+		}
+		return 500;
 	}
 
 	/**

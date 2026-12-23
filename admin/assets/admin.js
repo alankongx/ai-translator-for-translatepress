@@ -25,6 +25,10 @@
 		form.querySelectorAll( '.aitp-openai-only' ).forEach( function ( el ) {
 			el.classList.toggle( 'aitp-hidden', p !== 'openai' );
 		} );
+		// Another service: the address typed for the previous one must not get the new key.
+		if ( fromUser && base.value && ( p === 'gemini' || ( preset && presets[ preset.value ] && presets[ preset.value ].base_url ) ) ) {
+			base.value = '';
+		}
 		if ( p === 'gemini' ) {
 			base.placeholder = 'https://generativelanguage.googleapis.com/v1beta';
 			if ( fromUser && ( ! model.value || model.value.indexOf( 'gemini' ) === -1 ) ) {
@@ -49,6 +53,19 @@
 		} );
 	}
 	update( false );
+
+	// The connection test uses the saved settings: with changes not saved yet it would test the
+	// old key or address and say "works" (or "fails") about something else.
+	var test = document.getElementById( 'aitp-run-test' );
+	var note = document.getElementById( 'aitp-test-unsaved' );
+	if ( test && note ) {
+		var dirty = function () {
+			test.disabled = true;
+			note.hidden = false;
+		};
+		form.addEventListener( 'input', dirty );
+		form.addEventListener( 'change', dirty );
+	}
 } )();
 
 /* Live loops: advance the backfill queue or the audit from the open admin page. */

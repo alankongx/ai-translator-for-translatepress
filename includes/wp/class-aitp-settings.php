@@ -351,6 +351,17 @@ final class AITP_Settings {
 			}
 		}
 
+		// Another service was chosen and the address of the previous one is still in the form:
+		// the new key must not be sent there. The new service is reached at its own address.
+		$switched = $out['provider'] !== $old['provider'] || ( $out['provider'] === 'openai' && $out['preset'] !== $old['preset'] );
+		if ( $switched && $out['base_url'] !== '' && $out['base_url'] === $old['base_url'] ) {
+			$presets = AITP_Provider_OpenAI::presets();
+			if ( $out['provider'] === 'gemini' || ! empty( $presets[ $out['preset'] ]['base_url'] ) ) {
+				$out['base_url'] = '';
+				add_settings_error( self::OPTION, 'aitp_url_reset', __( 'The AI service was changed, so the API address of the previous service was removed: the new one is reached at its own address. If you go through a relay, enter its address again and save.', 'ai-translator-for-translatepress' ), 'warning' );
+			}
+		}
+
 		if ( ! empty( $in['api_key_clear'] ) ) {
 			$out['api_key_enc'] = '';
 		} elseif ( isset( $in['api_key_new'] ) && trim( (string) $in['api_key_new'] ) !== '' ) {

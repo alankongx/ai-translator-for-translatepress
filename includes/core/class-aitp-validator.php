@@ -149,8 +149,11 @@ final class AITP_Validator {
 			$hard[] = 'control_chars';
 		}
 
-		$leak = '~```|"translations"\s*:|\{\s*"id"\s*:~u';
-		if ( preg_match( $leak, $target ) && ! preg_match( $leak, $source ) ) {
+		// The answer format, a piece of the page's structured data, or TranslatePress's stand-in
+		// for "%" ("1TP3T") given back as text. That stand-in also shows as a "1" before the sign:
+		// "8% VLT" became "VLT 81%", "0.1%" became "0,11%" (real site, 2026-12).
+		$leak = '~```|"translations"\s*:|\{\s*"id"\s*:|"@(?:context|type)"\s*:|(?<![A-Za-z])\d*TP\d+T(?![A-Za-z])~u';
+		if ( ( preg_match( $leak, $target ) && ! preg_match( $leak, $source ) ) || self::percent_leak( $source, $target ) ) {
 			$hard[] = 'format_leak';
 		}
 
@@ -235,6 +238,10 @@ final class AITP_Validator {
 		$missing_pat = array();
 		foreach ( $needles as $needle ) {
 			if ( AITP_Text::count_term( $t_text, $needle ) === 0 && strpos( $t_text, $needle ) === false ) {
+				// "100MB" written "100 MB", as many languages do: still there.
+				if ( preg_match( '~^\d+(?:[.,]\d+)?[A-Za-z]{1,4}$~', $needle ) && strpos( (string) preg_replace( '~(?<=\d)[\s\x{00A0}\x{202F}]+(?=\p{L})~u', '', $t_text ), $needle ) !== false ) {
+					continue;
+				}
 				$missing_pat[] = $needle;
 			}
 		}
@@ -253,9 +260,25 @@ final class AITP_Validator {
 
 		// 5. Numbers. 万/千/亿 are written out on the CJK side ("1万" = "10,000"); a time that
 		// only moved from 12- to 24-hour writing ("5pm" → "17 Uhr") is not a lost number.
+		// The other side writes them as words: "1亿" = "100 million", "3000万" = "30 million".
 		$cjk   = array( 'ja', 'zh', 'ko' );
-		$s_num = array_values( array_unique( AITP_Text::numbers( in_array( $si['base'], $cjk, true ) ? AITP_Text::expand_cjk_units( $s_an ) : $s_an ) ) );
-		$t_num = AITP_Text::numbers( in_array( $ti['base'], $cjk, true ) ? AITP_Text::expand_cjk_units( $t_an ) : $t_an );
+		$s_cjk = in_array( $si['base'], $cjk, true );
+		$t_cjk = in_array( $ti['base'], $cjk, true );
+		$s_num = array_values( array_unique( AITP_Text::numbers( $s_cjk ? AITP_Text::expand_cjk_units( $s_an ) : ( $t_cjk ? AITP_Text::expand_number_words( $s_an, $si['base'] ) : $s_an ) ) ) );
+		$t_num = AITP_Text::numbers( $t_cjk ? AITP_Text::expand_cjk_units( $t_an ) : $t_an );
+		if ( $s_cjk || $t_cjk ) {
+			// A number word kept as it is ("10 Million Club 会員"), or written out on the other side.
+			// (After the units: the bare "300" of "300万" is not a number of its own.)
+			$t_num = array_merge( $t_num, AITP_Text::numbers( AITP_Text::expand_number_words( $t_cjk ? AITP_Text::expand_cjk_units( $t_an ) : $t_an, $ti['base'] ) ) );
+		}
+		if ( $t_cjk ) {
+			// Several units, or numerals in characters: "3千万", "1万2千", "三万", "十大", "五种颜色".
+			foreach ( AITP_Text::cjk_numbers( $t_an, true ) as $p ) {
+				if ( $p['value'] !== null ) {
+					$t_num[] = $p['value'];
+				}
+			}
+		}
 		$lost  = array_values( array_diff( $s_num, $t_num ) );
 		if ( $lost && preg_match( '~\d\s*(?:p\.?\s?m\b|p\.m\.)~i', $s_an ) ) {
 			$lost = array_values(
@@ -267,8 +290,38 @@ final class AITP_Validator {
 				)
 			);
 		}
+		$fine = false;
+		if ( $lost && $s_cjk ) {
+			// The same on the source side. For each number written with units: what it is worth,
+			// and what reading it one unit at a time made of it ("3千万" was read as 3000).
+			$open = array();
+			foreach ( AITP_Text::cjk_numbers( $s_an ) as $p ) {
+				$read = AITP_Text::numbers( AITP_Text::expand_cjk_units( $p['text'] ) );
+				if ( $p['value'] !== null && in_array( $p['value'], $t_num, true ) ) {
+					// Said right, in other words: nothing is lost.
+					$lost = array_values( array_diff( $lost, array_diff( $read, array( $p['value'] ) ) ) );
+				} elseif ( array_intersect( $lost, array_merge( $read, array( (string) $p['value'] ) ) ) ) {
+					$open[] = array_merge( $p, array( 'read' => $read ) );
+				}
+			}
+			// What is left may be written in words ("1.2亿" → "well over a hundred million"): that
+			// is for a person, not refused. Only if every lost number is such a one, there is a
+			// number word for each, and its bare digits are not what the translation says
+			// ("300万" given as "300" is ten thousand times less).
+			$w     = 'hundreds?|thousands?|millions?|billions?|trillions?|mille|milliers?|milliards?|tausend|millionen|milliarden|millones|millón|milhões|milhão|milhares|mila|milioni|miliardi|тысяч\w*|миллион\w*|миллиард\w*' . ( $ti['base'] === 'es' ? '|miles' : '' );
+			$words = (int) preg_match_all( '~(?<!\d)(?<!\d[\s\x{00A0}])\b(?:' . $w . ')\b(?:\s+(?:(?:of|de|von|di)\s+)?(?:' . $w . ')\b)*~iu', $t_an );
+			if ( $lost && $open && $words >= count( $open ) ) {
+				$from = array();
+				$bare = array();
+				foreach ( $open as $p ) {
+					$from = array_merge( $from, $p['read'], array( (string) $p['value'] ) );
+					$bare = array_merge( $bare, AITP_Text::numbers( $p['text'] ) );
+				}
+				$fine = ! array_diff( $lost, $from ) && ! array_intersect( $bare, $t_num );
+			}
+		}
 		if ( $lost ) {
-			if ( in_array( $ti['base'], array( 'ja', 'zh', 'ko' ), true ) && preg_match( '~[万億亿兆千百十萬]~u', $t_an ) ) {
+			if ( $fine ) {
 				$soft[] = 'number_format';
 			} else {
 				$hard[] = 'number_mismatch';
@@ -309,7 +362,7 @@ final class AITP_Validator {
 		}
 
 		// 6b. Traditional / Simplified Chinese written in the other form; Korean without Hangul.
-		$wrong = self::wrong_script( $t_an, $ti, $t_scripts, $identical );
+		$wrong = self::wrong_script( $t_an, $ti, $t_scripts, $identical, $s_an );
 		if ( $wrong !== '' ) {
 			if ( $wrong === 'no_kana' ) {
 				$soft[] = $wrong;
@@ -565,6 +618,53 @@ final class AITP_Validator {
 	const TRADITIONAL_ONLY = '們這個為說時會對發經過還進現麼樣買賣產東車門問間聽見邊讓給關於開實質請應專業訂單運費選購級標務圖類條確認聯網電話簡鏡銷貨優顏設計場幫歡';
 
 	/**
+	 * Characters of Chinese that Japanese does not write: Simplified forms (not the ones Japanese
+	 * shares, like 会 or 条) and words of Chinese grammar.
+	 */
+	const NOT_JAPANESE = '们这个为说时对发经过还进现么样买卖产东车门问间听见边让给关开实质请应专业订单运费选购级标务图类确认联网电话简镜销货优颜设计场帮欢儿岁动长无护击测试检验证书报厂价钱适远达连较轻软转输赛贸资贴账调课该详语读谁访评识许记讨议规视览观补虽蓝药节艺脸脑纸线组细终结络统继绩续维缩罚肤胜'
+		. '响险获劳择举扩摄权归满稳丝兴卫丰赖辩递迟邻释显驱盐龙总压处变译铁觉从乐气广济营库环态构档饰风飞饮马鱼鸟齐齿龄层带师岛币团园围圆坏块坚备复够头夹夺奋奖妇妈娱孙宠审宪宽寻导尔尘尝'
+		. '你您她它們這吗嗎呢吧啊哪怎麼很啦嘛咱沒妳哦喔呀嗯啥';
+
+	/**
+	 * Traditional forms Japanese writes another way (兒 for 児, 對 for 対). One of them makes
+	 * all-kanji text Chinese, except those of NAME_FORMS: with only those, it is looked at.
+	 */
+	const OLD_FORMS = '會國學體實關點當發經應專產樣聽賣邊圖單條歡幫顏讓萬號區總壓廠價處變證讀譯歲鐵雙雖觀覺輕轉醫隨與對說兒從來樂氣廣濟險驗檢獨勞擇擔據舉擴攝斷舊權歸殘滿灣燈爭狀獻畫盡禮稱穩絲繼續聲臺藝蟲裝覽譽豐賴辯遞遲鄰釋顯驅鹽麥黃黨屬';
+
+	/** Old forms Japanese still writes in names of people, schools and companies. */
+	const NAME_FORMS = '會國學體實應廣圓讀賣醫藝萬樂濟聲豐黨邊龍澤濱齋榮德惠靜獨鐵雙來臺灣舊畫禮';
+
+	/**
+	 * Whether a percentage of the source shows with a "1" pushed in before its sign and the
+	 * percentage itself is gone ("8%" → "81%", "0.1%" → "0,11 %").
+	 *
+	 * @param string $source Source.
+	 * @param string $target Translation.
+	 * @return bool
+	 */
+	private static function percent_leak( $source, $target ) {
+		if ( strpos( $source, '%' ) === false || ! preg_match_all( '~(?<![\d.,])(\d+)(?:[.,](\d+))?\s?%~u', AITP_Text::normalize_digits( $source ), $m, PREG_SET_ORDER ) ) {
+			return false;
+		}
+		$t   = AITP_Text::normalize_digits( $target );
+		$own = array();
+		foreach ( $m as $p ) {
+			$own[ $p[1] . ( isset( $p[2] ) && $p[2] !== '' ? '.' . $p[2] : '' ) ] = true;
+		}
+		foreach ( $m as $p ) {
+			$num = preg_quote( $p[1], '~' ) . ( isset( $p[2] ) && $p[2] !== '' ? '[.,]' . preg_quote( $p[2], '~' ) : '' );
+			$pct = '[\s\x{00A0}\x{202F}]?[%٪％]';
+			if ( isset( $own[ $p[1] . ( isset( $p[2] ) && $p[2] !== '' ? '.' . $p[2] : '' ) . '1' ] ) ) {
+				continue; // "from 1% to 11%": the source has that percentage itself.
+			}
+			if ( preg_match( '~(?<![\d.,])' . $num . '1' . $pct . '~u', $t ) && ! preg_match( '~(?<![\d.,])' . $num . $pct . '~u', $t ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * Writing-system problems within one language: 'wrong_script' (hard), 'no_kana' (soft)
 	 * or ''.
 	 *
@@ -572,9 +672,10 @@ final class AITP_Validator {
 	 * @param array  $ti        Target info.
 	 * @param array  $t_scripts Script counts of the translation.
 	 * @param bool   $identical Translation equals the source.
+	 * @param string $s_an      Source (analysis text).
 	 * @return string
 	 */
-	private static function wrong_script( $t_an, array $ti, array $t_scripts, $identical ) {
+	private static function wrong_script( $t_an, array $ti, array $t_scripts, $identical, $s_an = '' ) {
 		if ( $ti['base'] === 'zh' && in_array( $ti['script'], array( 'Hans', 'Hant' ), true ) ) {
 			$other = $ti['script'] === 'Hant' ? self::SIMPLIFIED_ONLY : self::TRADITIONAL_ONLY;
 			$hits  = preg_match_all( '~[' . $other . ']~u', $t_an );
@@ -585,7 +686,38 @@ final class AITP_Validator {
 			return 'wrong_script';
 		}
 		if ( $ti['base'] === 'ja' && ! $identical && $han >= 6 && empty( $t_scripts['Hiragana'] ) && empty( $t_scripts['Katakana'] ) ) {
-			return 'no_kana'; // Long all-kanji Japanese exists, but it may be Chinese: look at it.
+			// A character Japanese does not write makes it Chinese for sure ("儿童戴眼镜时应避免哪些
+			// 危险行为？"), unless the source has it too (a quoted Chinese name). Long all-kanji
+			// Japanese exists ("紫外線透過率、屈折力、光学放射線安全性"): that is only looked at.
+			if ( preg_match_all( '~[' . self::NOT_JAPANESE . ']~u', $t_an, $m ) ) {
+				foreach ( array_unique( $m[0] ) as $ch ) {
+					if ( strpos( $s_an, $ch ) === false ) {
+						return 'wrong_script';
+					}
+				}
+			}
+			// Traditional Chinese ("輸入時如何避免劣質 OEM 兒童太陽眼鏡？"): an old form Japanese no
+			// longer writes. Not the ones it keeps in names (慶應義塾大学, 國學院大學醫學部, 獨協医科大学).
+			if ( preg_match_all( '~[' . self::OLD_FORMS . ']~u', $t_an, $m ) ) {
+				$old = array_filter(
+					array_unique( $m[0] ),
+					function ( $ch ) use ( $s_an ) {
+						return strpos( $s_an, $ch ) === false;
+					}
+				);
+				$sure = array_filter(
+					$old,
+					function ( $ch ) {
+						return mb_strpos( self::NAME_FORMS, $ch, 0, 'UTF-8' ) === false;
+					}
+				);
+				// (A rare name written the old way, 鹽竈神社, is taken for Chinese too: translated
+				// once more it comes back the same, where Chinese left on a Japanese page stays wrong.)
+				if ( $sure ) {
+					return 'wrong_script';
+				}
+			}
+			return 'no_kana';
 		}
 		return '';
 	}

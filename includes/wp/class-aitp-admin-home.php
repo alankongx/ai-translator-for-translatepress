@@ -1052,6 +1052,8 @@ final class AITP_Admin_Home {
 				echo esc_html__( 'This month\'s limit does not leave enough for the next ones; fixing goes on next month, or as soon as you raise the limit.', 'ai-translator-for-translatepress' );
 			} elseif ( $wait ) {
 				echo esc_html__( 'Today\'s allowance is used up; fixing goes on tomorrow.', 'ai-translator-for-translatepress' );
+			} elseif ( empty( $af['quick']['done'] ) && ! $af['batch'] ) {
+				echo esc_html__( 'First the ones a simple rule repairs (a number cut off at the start, a doubled full stop): no AI is used, and this costs nothing.', 'ai-translator-for-translatepress' );
 			} elseif ( ! empty( $af['mapping']['items'] ) ) {
 				/* translators: 1: page, 2: pages */
 				echo esc_html( sprintf( __( 'Now it looks for the pages that show the next ones: page %1$s of %2$s (this costs nothing).', 'ai-translator-for-translatepress' ), number_format_i18n( min( (int) $af['mapping']['i'] + 1, count( $af['mapping']['items'] ) ) ), number_format_i18n( count( $af['mapping']['items'] ) ) ) );
@@ -1075,6 +1077,10 @@ final class AITP_Admin_Home {
 				$say = sprintf( __( 'Stopped after fixing %1$s: %2$s', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['fixed'] ), self::fix_reason( (string) AITP_Autofix::state()['reason'] ) );
 			}
 			echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
+			if ( ! empty( $fx['quick'] ) ) {
+				/* translators: %s: number of rows */
+				echo '<p>' . esc_html( sprintf( __( '%s of them were repaired by a simple rule, without the AI and at no cost.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['quick'] ) ) ) . '</p>';
+			}
 			if ( (int) $fx['still'] > 0 ) {
 				/* translators: %s: number of rows */
 				echo '<p>' . esc_html( sprintf( __( '%s the AI could not get right either; they are left for a person.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['still'] ) ) ) . ' ';
@@ -1088,8 +1094,13 @@ final class AITP_Admin_Home {
 			}
 			if ( $stage === 'done' && ! empty( $fx['cdn'] ) ) {
 				$urls = AITP_Fixall::urls();
-				/* translators: %s: name of the CDN */
-				echo '<p>' . esc_html( sprintf( __( 'This site is behind %s, which may still show the old pages. Clear its cache for these addresses there:', 'ai-translator-for-translatepress' ), (string) $fx['cdn'] ) ) . '</p>';
+				if ( ! empty( $fx['quick'] ) ) {
+					/* translators: %s: name of the CDN */
+					echo '<p>' . esc_html( sprintf( __( 'This site is behind %s, which may still show the old pages. The repairs by rule may show on any page: clear its whole cache there. The pages the AI translated again:', 'ai-translator-for-translatepress' ), (string) $fx['cdn'] ) ) . '</p>';
+				} else {
+					/* translators: %s: name of the CDN */
+					echo '<p>' . esc_html( sprintf( __( 'This site is behind %s, which may still show the old pages. Clear its cache for these addresses there:', 'ai-translator-for-translatepress' ), (string) $fx['cdn'] ) ) . '</p>';
+				}
 				echo '<textarea class="large-text code aitp-fix-urls" rows="4" readonly aria-label="' . esc_attr__( 'Addresses of the pages that changed', 'ai-translator-for-translatepress' ) . '">' . esc_textarea( implode( "\n", $urls ) ) . '</textarea>';
 				echo '<p><button type="button" class="button aitp-copy" data-done="' . esc_attr__( 'Copied.', 'ai-translator-for-translatepress' ) . '">' . esc_html__( 'Copy these addresses', 'ai-translator-for-translatepress' ) . '</button></p>';
 			}
@@ -1129,13 +1140,20 @@ final class AITP_Admin_Home {
 					/* translators: 1: language, 2: number */
 					$parts[] = sprintf( __( '%1$s %2$s', 'ai-translator-for-translatepress' ), $names[ $i ], number_format_i18n( $n ) );
 				}
-				$cost = AITP_Fixall::cost( $wrong );
+				$free = min( $sum, AITP_Audit::quick_count( true ) ); // Repaired by rule: no AI, nothing to pay.
+				$cost = $free < $sum ? AITP_Fixall::cost( $wrong ) : null;
 				$say  = $cost
 					/* translators: 1: number of rows, 2: per language, 3: amount */
 					? sprintf( __( '%1$s translations are wrong for sure (%2$s); fixing them costs %3$s.', 'ai-translator-for-translatepress' ), number_format_i18n( $sum ), implode( self::list_separator(), $parts ), self::usd_range( $cost ) )
 					/* translators: 1: number of rows, 2: per language */
 					: sprintf( __( '%1$s translations are wrong for sure (%2$s).', 'ai-translator-for-translatepress' ), number_format_i18n( $sum ), implode( self::list_separator(), $parts ) );
 				echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
+				if ( $free >= $sum ) {
+					echo '<p>' . esc_html__( 'All of them are repaired by a simple rule (a number cut off at the start is put back, a doubled full stop goes): no AI is used, and it costs nothing.', 'ai-translator-for-translatepress' ) . '</p>';
+				} elseif ( $free ) {
+					/* translators: %s: number of rows */
+					echo '<p>' . esc_html( sprintf( __( '%s of them are repaired by a simple rule (a number cut off at the start is put back, a doubled full stop goes): no AI is used, and they cost nothing. They are all repaired first; the price and the trial are for the others.', 'ai-translator-for-translatepress' ), number_format_i18n( $free ) ) ) . '</p>';
+				}
 				if ( self::over_cap( $cost ) !== '' ) {
 					echo '<p>' . esc_html( self::over_cap( $cost ) ) . '</p>';
 				}
@@ -1154,7 +1172,9 @@ final class AITP_Admin_Home {
 			}
 			self::action_button( 'scan', __( 'Run the check again', 'ai-translator-for-translatepress' ), 'button' );
 			echo '</p>';
-			if ( $sum ) {
+			if ( $sum && isset( $free ) && $free >= $sum ) {
+				echo '<p class="aitp-muted">' . esc_html__( 'A backup is made first; translations a person changed or accepted are not touched; you can undo it.', 'ai-translator-for-translatepress' ) . '</p>';
+			} elseif ( $sum ) {
 				/* translators: %s: number of rows */
 				echo '<p class="aitp-muted">' . esc_html( sprintf( __( 'First up to %s are fixed as a trial; if that goes well, the rest follow. It stops by itself when more than 5%% of what it fixed is still wrong. A backup is made first; translations a person changed or accepted are not touched; you can undo it.', 'ai-translator-for-translatepress' ), number_format_i18n( AITP_Fixall::TRIAL ) ) ) . '</p>';
 			}
@@ -1187,7 +1207,10 @@ final class AITP_Admin_Home {
 		if ( $r === 'search_cut' ) {
 			return __( 'the server broke off the search for the pages that show the rest. Go on to look again.', 'ai-translator-for-translatepress' );
 		}
-		if ( in_array( $r, array( 'many_left', 'visit_failed', 'visit_signature', 'visit_check', 'no_pages', 'no_page' ), true ) ) {
+		if ( $r === 'many_left' ) {
+			return __( 'more than half of the last ones did not come back translated: the pages it opened probably do not show them.', 'ai-translator-for-translatepress' );
+		}
+		if ( in_array( $r, array( 'visit_failed', 'visit_signature', 'visit_check', 'no_pages', 'no_page' ), true ) ) {
 			return __( 'the site could not open its own pages to translate them again.', 'ai-translator-for-translatepress' );
 		}
 		if ( in_array( $r, array( 'provider_breaker', 'provider_paused', 'language_paused' ), true ) || strpos( $r, 'provider_' ) === 0 ) {
@@ -1371,7 +1394,7 @@ final class AITP_Admin_Home {
 				break;
 			case 'fix_resume':
 				// A batch in progress may always go on: at the limit its rows are put back.
-				$why = ! AITP_Autofix::state()['batch'] && AITP_Autofix::month_cap() ? 'month_cap' : AITP_Autofix::start();
+				$why = ! AITP_Autofix::state()['batch'] && AITP_Autofix::month_cap() && ! AITP_Audit::quick_count() ? 'month_cap' : AITP_Autofix::start(); // What a rule repairs costs nothing: the limit does not hold it back.
 				/* translators: %s: reason */
 				self::set_flash( $why === '' ? 'success' : 'error', $why === '' ? __( 'Fixing again.', 'ai-translator-for-translatepress' ) : sprintf( __( 'Not started: %s', 'ai-translator-for-translatepress' ), self::fix_reason( $why ) ) );
 				break;

@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class AITP_Schema {
 
-	const VERSION = '9';
+	const VERSION = '10';
 
 	/**
 	 * @param string $name Short name: cache, failures, review, log, queue, audit, repair.
@@ -33,8 +33,8 @@ final class AITP_Schema {
 			if ( $from !== '' && version_compare( $from, '8', '<' ) ) {
 				self::upgrade_to_8();
 			}
-			if ( $from !== '' && version_compare( $from, '9', '<' ) ) {
-				self::upgrade_to_9();
+			if ( $from !== '' && version_compare( $from, '10', '<' ) ) {
+				self::upgrade_to_10();
 			}
 			// Written last: a request that dies half way runs the (repeatable) steps again.
 			update_option( 'aitp_db_version', self::VERSION, false );
@@ -105,8 +105,12 @@ final class AITP_Schema {
 	 * 0.7.0 (last part): the check no longer takes translated post titles for broken ones (see
 	 * AITP_Audit_Logic::as_stored()), and finds changed product codes. Results of the old rules
 	 * are not worth fixing, so a finished check is done again in the background.
+	 *
+	 * Again for the rules of 2026-12-23 (schema 10): numbers cut off at the start and doubled
+	 * full stops are found and repaired by rule; translations far too long, Chinese given for
+	 * Japanese and leaked page data count as wrong for sure; fewer false "added claim" alarms.
 	 */
-	private static function upgrade_to_9() {
+	private static function upgrade_to_10() {
 		AITP_Audit::recheck();
 	}
 

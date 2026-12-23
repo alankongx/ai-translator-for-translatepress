@@ -37,7 +37,13 @@ test( 'stored rows: a changed product code is certainly wrong, one inside a sent
 	eq( 'a:protected_pattern_missing,code_changed', stored( post_title( 'OK-NEW08' ), post_title( 'OK-NUEVO08', false ), 'es_MX' ) );
 	ok( strpos( stored( post_title( 'OK-11092' ), post_title( 'حسناً-11092', false ), 'ar' ), 'a:' ) === 0 );
 	eq( '', stored( post_title( 'OK-11092' ), post_title( 'OK-11092', false ), 'ar' ) );
-	eq( 'b', substr( stored( 'Model OK-11092 is ready to ship', 'Le modèle OK-NOUVEAU est prêt à être expédié 11092' ), 0, 1 ) );
+	// Inside other text too (real site: "OK-NEW18 - image 1" as "OK-NOUVEAU18 - image 1").
+	eq( 'a', substr( stored( 'Model OK-11092 is ready to ship', 'Le modèle OK-NOUVEAU est prêt à être expédié 11092' ), 0, 1 ) );
+	eq( 'a:protected_pattern_missing,code_changed', stored( 'OK-NEW18 - image 1', 'OK-NOUVEAU18 - image 1' ) );
+	eq( '', stored( 'OK-NEW18 - image 1', 'OK-NEW18 - image 1' ), 'a code and one word, left as they are' );
+	eq( '', stored( 'OK-11092 - Okay Eyewear', 'OK-11092 - Okay Eyewear', 'de_DE' ), 'a code and a name' );
+	// A material name is not a product code: a person looks.
+	eq( 'b', substr( stored( 'Frames made of TR90 for children', 'Montures en TR 90 pour les enfants' ), 0, 1 ) );
 	ok( AITP_Rules::is_code_only( 'OK-11092 / OK-11093' ) );
 	ok( ! AITP_Rules::is_code_only( 'OK-11092 Kids' ) );
 	ok( ! AITP_Rules::is_code_only( 'Kids Sunglasses' ) );
@@ -197,4 +203,327 @@ test( 'out of time after an answer that needs another one: not paid for on every
 	eq( array( 1, 'deferred' ), $view() );
 	eq( array( 1, 'deferred' ), $view() );
 	eq( array( 0, 'held' ), $view(), 'waits now, and leaves the time to the other texts' );
+} );
+
+
+/* --- 2026-12-23: damage older engines left on a real site (530,000 rows, six languages) --- */
+
+/** Short JSON for messages. */
+function wp_json( $v ) {
+	return (string) json_encode( $v, JSON_UNESCAPED_UNICODE );
+}
+
+/** quick_fix() of one stored row: the repaired text and its kinds, or null. */
+function quick( $src, $tgt, $tl = 'de_DE' ) {
+	$q = AITP_Audit_Logic::quick_fix( new AITP_Validator( okay_rules() ), $src, $tgt, AITP_Languages::info( 'en_US' ), AITP_Languages::info( $tl ) );
+	return $q ? $q['translated'] . ' [' . implode( '+', $q['kinds'] ) . ']' : null;
+}
+
+test( 'rule repair: the number cut off at the start is put back', function () {
+	$src = '4. Official eCFR source for 21 CFR 801.410, detailing the mandatory drop ball test for impact resistance.';
+	$tgt = 'Offizielle eCFR-Quelle für 21 CFR 801.410, die den obligatorischen Kugelfalltest für die Schlagfestigkeit beschreibt.';
+	eq( 'a:number_mismatch,lead_lost', stored( $src, $tgt, 'de_DE' ) );
+	eq( '4. ' . $tgt . ' [lead_lost]', quick( $src, $tgt ) );
+	eq( '', stored( $src, '4. ' . $tgt, 'de_DE' ), 'repaired: nothing left to find' );
+	eq( '1) Erster Schritt der Prüfung [lead_lost]', quick( '1) First step of the inspection', 'Erster Schritt der Prüfung' ) );
+	// Decimals and thousands lost the same way.
+	eq( '0.4 مم [lead_lost]', quick( '0.4 mm', '4 مم', 'ar' ) );
+	eq( '1.5–2.0 mm Wandstärke [lead_lost]', quick( '1.5–2.0 mm wall thickness', '5–2.0 mm Wandstärke' ) );
+	eq( '16.8 kg por caja [lead_lost]', quick( '16.8 kg per carton', '8 kg por caja', 'es_MX' ) );
+	eq( '1.000+ uds por color [lead_lost]', quick( '1,000+ pcs per color', '000+ uds por color', 'es_MX' ) );
+	// Arabic-Indic digits and tags in front.
+	eq( '<strong>2. Schritt</strong> [lead_lost]', quick( '<strong>2. Step</strong>', '<strong>Schritt</strong>' ) );
+} );
+
+test( 'rule repair: nothing is put back when the number is there, moved, or written another way', function () {
+	eq( null, quick( '4. Background on the standard', '4. Hintergrund zur Norm' ) );
+	eq( null, quick( '4. Background on the standard', '٤. خلفية عن المعيار', 'ar' ), 'Arabic-Indic digits' );
+	eq( null, quick( '2. Check the lens', 'Schritt 2: Linse prüfen' ), 'moved: no number is missing' );
+	eq( null, quick( '4. Background on the standard', '④ 規格の背景', 'ja' ), 'numbered another way' );
+	eq( null, quick( '0.4 mm', '0,4 mm' ), 'decimal comma' );
+	eq( null, quick( '0.4 mm', 'vier Zehntel Millimeter' ), 'does not open with what came after the point' );
+	eq( null, quick( 'Background on the standard', 'Hintergrund zur Norm' ) );
+	eq( null, quick( '{"@context":"https://schema.org","position":"4. x"}', '{"@context":"https://schema.org","position":"x"}' ), 'structured data is never touched' );
+	// Putting it back must not make anything else worse (here the text would open "4. 4.").
+	eq( null, quick( '4. Four steps', '4 étapes', 'fr_FR' ) );
+} );
+
+test( 'rule repair: a number the translation wrote its own way is not put back', function () {
+	// The translation numbers in words: the number was translated, not cut off.
+	eq( null, quick( '1. Material Selection', '一、材料选择', 'zh_CN' ) );
+	eq( null, quick( '3. Quality Control', '第三步：质量控制', 'zh_CN' ) );
+	eq( null, quick( '1. Choose the right frame', 'أولاً: اختر الإطار المناسب', 'ar' ) );
+	eq( null, quick( '1. Quality', 'أولًا: الجودة', 'ar' ), 'the mark before the alif' );
+	eq( null, quick( '2) Check the frame', 'दूसरा, फ्रेम जांचें', 'hi_IN' ) );
+	eq( null, quick( '2) Check the frame', 'ประการที่สอง ตรวจสอบกรอบ', 'th' ) );
+	eq( null, quick( '1. Check the frame', 'أ. افحص الإطار', 'ar' ), 'a letter of another alphabet' );
+	eq( null, quick( '1. Check the frame', '步骤一：检查镜框', 'zh_CN' ) );
+	eq( null, quick( '1. Check the frame', 'Schritt eins: Rahmen prüfen' ) );
+	eq( null, quick( '2. Check the frame', 'Zweiter Schritt: Rahmen prüfen' ) );
+	eq( null, quick( '7. Check the frame', 'سابعًا: افحص الإطار', 'ar' ) );
+	eq( null, quick( '11. Check the frame', 'Punkt elf: Rahmen prüfen' ), 'a word this plugin does not know, and a colon' );
+	eq( '6. Technische Ressource, die erklärt, wie es geht [lead_lost]', quick( '6. Technical resource explaining how it works', 'Technische Ressource, die erklärt, wie es geht' ), 'a comma is a plain sentence' );
+	eq( '3. アッベ数は、重要な尺度です [lead_lost]', quick( '3. The Abbe number is a critical measure', 'アッベ数は、重要な尺度です', 'ja' ) );
+	eq( null, quick( '4. Check the frame', 'En cuarto lugar, revise la montura', 'es_MX' ) );
+	eq( null, quick( '5. Check the frame', '다섯째, 프레임을 확인하세요', 'ko_KR' ) );
+	eq( '3. Hinweis: Rahmen prüfen [lead_lost]', quick( '3. Note: check the frame', 'Hinweis: Rahmen prüfen' ), 'the original opens the same way' );
+	eq( null, quick( '1. Check the frame', 'الخطوة الأولى: تحقق من الإطار', 'ar' ) );
+	eq( null, quick( '6. Check the frame', 'Sixièmement, vérifiez la monture', 'fr_FR' ) );
+	eq( null, quick( '2. Check the frame', 'İkincisi, çerçeveyi kontrol edin', 'tr_TR' ), 'the Turkish capital İ' );
+	eq( '2. Zweiter Schritt: Rahmen prüfen [lead_lost]', quick( '2. Second step: check the frame', 'Zweiter Schritt: Rahmen prüfen' ), 'the original says it too' );
+	eq( null, quick( '1. Check the frame', 'Đầu tiên, kiểm tra gọng kính', 'vi' ) );
+	eq( null, quick( '2. Check the frame', 'Ensuite, vérifiez la monture', 'fr_FR' ) );
+	eq( '5. Enfin, vérifiez la monture [lead_lost]', quick( '5. Finally, check the frame', 'Enfin, vérifiez la monture', 'fr_FR' ), 'the original says it too' );
+	eq( null, AITP_Audit_Logic::restore_lead( '3. kvartal omsättning', 'Third quarter revenue', 'sv', 'en' ) );
+	eq( null, quick( '1. Choose the right frame', 'Tout d’abord, choisissez la bonne monture', 'fr_FR' ) );
+	eq( null, quick( '1. Choose the right frame', 'First: choose the right frame', 'en_GB' ) );
+	// A word for a place in a row in front of its noun is ordinary text.
+	eq( '1. Erste Schritte [lead_lost]', quick( '1. Getting started', 'Erste Schritte' ) );
+	eq( '5. Prima della spedizione [lead_lost]', quick( '5. Before shipping', 'Prima della spedizione', 'it_IT' ) );
+	eq( '2. Première commande [lead_lost]', quick( '2. Initial order', 'Première commande', 'fr_FR' ) );
+	eq( '1. Segunda a sexta [lead_lost]', quick( '1. Monday to Friday', 'Segunda a sexta', 'pt_BR' ) );
+	// The same word in every language.
+	eq( '4. Logo [lead_lost]', quick( '4. Logo', 'Logo' ) );
+	eq( null, quick( '1. Choose the right frame', 'Premièrement, choisissez la bonne monture', 'fr_FR' ) );
+	eq( null, quick( '1. Choose the right frame', 'a) Choisissez la bonne monture', 'fr_FR' ) );
+	eq( null, quick( '2. Choose the right frame', 'II. Choisissez la bonne monture', 'fr_FR' ) );
+	// …but "第三者" is a third party, and "Erster" translates the "First" of the original.
+	eq( '3. 第三者機関がすべてのロットを検査します [lead_lost]', quick( '3. Independent labs test every lot', '第三者機関がすべてのロットを検査します', 'ja' ) );
+	eq( '1) Erster Schritt der Prüfung [lead_lost]', quick( '1) First step of the inspection', 'Erster Schritt der Prüfung' ) );
+	// German writes "first" and "19th" as a number with a point.
+	$de = function ( $src, $tgt, $tl ) {
+		$q = AITP_Audit_Logic::quick_fix( new AITP_Validator( okay_rules() ), $src, $tgt, AITP_Languages::info( 'de_DE' ), AITP_Languages::info( $tl ) );
+		return $q ? $q['translated'] : null;
+	};
+	eq( null, $de( '1. Platz beim Design Award', 'First place at the Design Award', 'en_US' ) );
+	eq( null, $de( '19. Jahrhundert Stil', 'Nineteenth century style', 'en_US' ) );
+	eq( null, $de( '1. Platz beim Design Award', 'Pierwsze miejsce w Design Award', 'pl_PL' ), 'also into a language that writes it the same way' );
+	eq( null, $de( '4. Hintergrund', 'Background', 'en_US' ), 'a list number cannot be told from an ordinal there: left for a person' );
+	// Where or how to put it back is not sure.
+	eq( null, quick( '<strong>1.</strong> Choose the frame', '<strong>Choisissez</strong> la monture', 'fr_FR' ) );
+	eq( null, quick( '4.) Shipping', 'Versand' ) );
+	eq( '1. <strong>Choisissez</strong> le verre [lead_lost]', quick( '1. <strong>Choose</strong> the lens', '<strong>Choisissez</strong> le verre', 'fr_FR' ), 'in front of the tag, as in the original' );
+	// A number converted to another unit is right as it is.
+	eq( null, quick( '0.5 cm thick', '5 mm dick' ) );
+	eq( null, quick( '0.5 cm thick lens', '5 мм толщина линзы', 'ru_RU' ) );
+	eq( null, quick( '0.5 cm thick lens', '5ミリ厚のレンズ', 'ja' ) );
+	eq( null, quick( '0.50 meters wide', '50 cm breit' ) );
+	eq( null, quick( '0.5 m wide', '50 cm breit' ), 'more digits follow' );
+	eq( null, quick( '0.30 dollars per piece', '30 Cent pro Stück' ) );
+	eq( '0.4 mm厚のレンズ [lead_lost]', quick( '0.4 mm thick lens', '4 mm厚のレンズ', 'ja' ), 'the same unit' );
+	eq( '0.4 мм толщина [lead_lost]', quick( '0.4 mm thick', '4 мм толщина', 'ru_RU' ), 'the same unit, written in Cyrillic' );
+	eq( '0.5〜0.8 mm（標準） [lead_lost]', quick( '0.5–0.8 mm (standard)', '5〜0.8 mm（標準）', 'ja' ), 'a range: the same number follows' );
+	eq( null, quick( '0.5–1.2 cm (standard)', '5〜12 mm（標準）', 'ja' ), 'a range that was converted' );
+	eq( '0.2 ميكروجرام/سم²/أسبوع [lead_lost]', quick( '0.2 μg/cm²/week', '2 ميكروجرام/سم²/أسبوع', 'ar' ) );
+	// With a whole part that is not 0 no unit explains it: "1.5" was cut to "5".
+	eq( '1.59 índice [lead_lost]', quick( '1.59 index', '59 índice', 'pt_BR' ), 'a word on each side, and no date' );
+	// …except where the number may be a date, a factor given as per cent, or a unit that is not ten of the other.
+	eq( '1.5 شهر [lead_lost]', quick( '1.5 months', '5 شهر', 'ar' ), 'a known unit on both sides' );
+	eq( '1.5か月 [lead_lost]', quick( '1.5 months', '5か月', 'ja' ) );
+	eq( '4.3 mil millones de dólares [lead_lost]', quick( '4.3 billion US dollars', '3 mil millones de dólares', 'es_MX' ) );
+	eq( '1.67 ou 1.74 haut indice [lead_lost]', quick( '1.67 or 1.74 high-index', '67 ou 1.74 haut indice', 'fr_FR' ), 'the same number follows' );
+	eq( '1.67または1.74の高屈折率 [lead_lost]', quick( '1.67 or 1.74 high-index', '67または1.74の高屈折率', 'ja' ) );
+	eq( '1.14–1.15 جم / سم³ موثق [lead_lost]', quick( '1.14–1.15 g/cm³ documented', '14–1.15 جم / سم³ موثق', 'ar' ) );
+	eq( null, quick( '6.18 Shopping Festival', '18 juin, festival du shopping', 'fr_FR' ), 'a date' );
+	eq( null, quick( '12.25 Christmas 2025', '25 décembre 2025', 'fr_FR' ), 'a date with its year' );
+	eq( null, quick( '5.1 Labor Day sale', '1er mai : soldes', 'fr_FR' ), 'a date, "1er"' );
+	eq( null, quick( '12.25 Christmas', '25 desember Natal', 'id_ID' ), 'a month this plugin does not know' );
+	eq( null, quick( '1.5 meters long', '5 pieds de long', 'fr_FR' ), 'two words this plugin does not know' );
+	eq( null, quick( '17.8 pounds per carton', '8 Kilogramm pro Karton' ) );
+	eq( null, quick( '9.15 am meeting', '15 minutos después de las nueve', 'es_MX' ) );
+	eq( null, quick( '0.5-centimeter thick lens', '5-Millimeter-Linse' ), 'a word after the hyphen' );
+	eq( null, quick( '0.5 (centimeters)', '5 (Millimeter)' ) );
+	eq( '1.50 (plástico padrão) [lead_lost]', quick( '1.50 (standard plastic)', '50 (plástico padrão)', 'pt_BR' ), 'a note in brackets is no unit' );
+	eq( '1.53（トライベックス） [lead_lost]', quick( '1.53 (Trivex)', '53（トライベックス）', 'ja' ) );
+	eq( null, quick( '0.5 (thin) cm', '5 (dünn) mm' ), 'something after the brackets' );
+	eq( '1.5 Meter lang [lead_lost]', quick( '1.5 meters long', '5 Meter lang' ), 'a unit written out' );
+	eq( null, quick( '1.34 inches wide', '34 Millimeter breit' ) );
+	eq( '0.5-inch Schrauben [lead_lost]', quick( '0.5-inch screws', '5-inch Schrauben' ), 'the same word after the hyphen' );
+	eq( null, quick( '0.5 centimeter 10-pack', '5 Millimeter 10er-Pack' ), 'the same number after two different words' );
+	eq( null, quick( '1.5 meter 3-pin cable', '5フィート3ピンケーブル', 'ja' ) );
+	eq( null, quick( '0.1 g/dl', '1 g/l', 'fr_FR' ), 'what the unit is per' );
+	eq( null, quick( '0.5 N/mm', '5 N/cm' ) );
+	eq( '1.59 índice lentes [lead_lost]', quick( '1.59 index lenses', '59 índice lentes', 'pt_BR' ), 'a lens index is no unit of measure' );
+	eq( null, quick( '3.15 Consumer Day', '15 de marzo, día del consumidor', 'es_MX' ), 'a date' );
+	eq( null, quick( '12.25 Christmas sale', '25 décembre : soldes de Noël', 'fr_FR' ) );
+	eq( null, quick( '1.25x larger lenses', '25 % größere Gläser' ) );
+	eq( null, quick( '1.5 m long cord', '5 pieds de long', 'fr_FR' ) );
+	eq( null, quick( '0.5 x 0.3 cm', '5 x 3 mm' ), '"x" is no unit' );
+	eq( '0.5 x 0.3 cm [lead_lost]', quick( '0.5 x 0.3 cm', '5 x 0.3 cm' ) );
+	eq( null, quick( '0.1-1 cm', '1-1 mm' ), 'the unit after the range' );
+	eq( '1.59（高屈折率） [lead_lost]', quick( '1.59 (high-index)', '59（高屈折率）', 'ja' ) );
+	eq( '1.5〜2.0 mm ポリカーボネート [lead_lost]', quick( '1.5–2.0 mm polycarbonate', '5〜2.0 mm ポリカーボネート', 'ja' ) );
+	eq( null, quick( '0.25 of the total', '25 % du total', 'fr_FR' ) );
+	eq( null, quick( '0.4 mm', '٤ مم', 'ar' ), 'no plain digit in front of Arabic-Indic ones' );
+	eq( null, quick( '1,000+ pcs', '000+ 個', 'ja' ), '"1.000" reads as one in Japanese' );
+	// The mark belongs to a name of the original.
+	eq( null, quick( 'We work with Yahoo! and others.', 'Wir und andere arbeiten mit Yahoo!.' ) );
+	eq( '', stored( 'We work with Yahoo! and others.', 'Wir und andere arbeiten mit Yahoo!.', 'de_DE' ) );
+} );
+
+test( 'stored rows: what an independent review found (2026-12-23)', function () {
+	// A range of percentages is not a leaked stand-in.
+	eq( '', stored( 'VLT from 1% to 11% in stock', 'VLT de 1 à 11 % en stock', 'fr_FR' ) );
+	eq( '', stored( '8% in May, 81% in June', '8 Prozent im Mai, 81% im Juni', 'de_DE' ) );
+	// A code only spaced another way is for a person; a product code translated is wrong for sure.
+	ok( strpos( stored( 'Visit us at CES2025', 'Rendez-nous visite au CES 2025', 'fr_FR' ), 'b:' ) === 0 );
+	ok( strpos( stored( 'Frame color RAL7035', 'Couleur de monture RAL 7035', 'fr_FR' ), 'b:' ) === 0 );
+	ok( strpos( stored( 'OK-1943', 'حسناً-1943', 'ar' ), 'code_changed' ) !== false );
+	ok( strpos( stored( 'Frame color RAL7035', 'Couleur de monture RAL 70351', 'fr_FR' ), 'code_changed' ) !== false, 'inside a longer number' );
+	ok( strpos( stored( 'OK-194', 'OK 194.5', 'fr_FR' ), 'code_changed' ) !== false );
+	ok( strpos( stored( 'AB-12-345', 'AB-12345', 'fr_FR' ), 'code_changed' ) !== false, 'two groups run together' );
+	// Not a change: marks nobody sees, full-width forms, another order.
+	ok( strpos( stored( 'OK-11092', "OK\u{200E}-11092", 'ar' ), 'code_changed' ) === false, 'a direction mark' );
+	ok( strpos( stored( 'OK-11092', 'ＯＫ－１１０９２', 'ja' ), 'code_changed' ) === false, 'full-width' );
+	ok( strpos( stored( 'CES2025', '2025年CES', 'ja' ), 'code_changed' ) === false, 'another order' );
+	ok( strpos( stored( 'OK-11092', 'OK 11093, 11092', 'fr_FR' ), 'code_changed' ) !== false, 'another number between the groups' );
+	ok( strpos( stored( 'CES2025', 'CES 2024/2025', 'fr_FR' ), 'code_changed' ) !== false );
+	ok( strpos( stored( 'AB-12-345', 'AB 345 12', 'fr_FR' ), 'code_changed' ) !== false, 'three groups in another order' );
+	// Old forms Japanese keeps in names; Traditional Chinese is still caught.
+	eq( 'b:no_kana', stored( 'Keio University Hospital Tokyo', '慶應義塾大学病院東京', 'ja' ) );
+	eq( 'b:no_kana', stored( 'Kokugakuin University Library', '國學院大學図書館', 'ja' ) );
+	eq( 'b:no_kana', stored( 'Kokugakuin University School of Medicine', '國學院大學醫學部', 'ja' ) );
+	eq( 'b:no_kana', stored( 'Dokkyo Medical University Hospital', '獨協医科大学病院', 'ja' ) );
+	eq( 'a:wrong_script', stored( 'The darker the lens, the better it protects', '鏡片越深，對孩子的眼睛保護越好', 'ja' ) );
+	// A number word kept as it is.
+	eq( '', stored( 'Join the 10 Million Club today', '10 Million Club に今すぐ参加', 'ja' ) );
+	// "certain" does not explain "certified", nor "story" "in stock".
+	ok( strpos( stored( 'We ship certain frames worldwide', 'Nous expédions des montures certifiées dans le monde entier', 'fr_FR' ), 'added_claim' ) !== false );
+	ok( strpos( stored( 'Read our story and meet the team', 'Lisez notre histoire : tout est en stock', 'fr_FR' ), 'added_claim' ) !== false );
+} );
+
+test( 'rule repair: a full stop added after the closing mark goes', function () {
+	$src = 'Children need lenses that block UV light.';
+	eq( 'a:extra_period', stored( $src, '子供には紫外線を遮断するレンズが必要です。.', 'ja' ) );
+	eq( '子供には紫外線を遮断するレンズが必要です。 [extra_period]', quick( $src, '子供には紫外線を遮断するレンズが必要です。.', 'ja' ) );
+	eq( '', stored( $src, '子供には紫外線を遮断するレンズが必要です。', 'ja' ) );
+	eq( '<p>子供には紫外線を遮断するレンズが必要です。</p> [extra_period]', quick( '<p>' . $src . '</p>', '<p>子供には紫外線を遮断するレンズが必要です。.</p>', 'ja' ), 'before a closing tag' );
+	eq( 'هل يحتاج الأطفال إلى عدسات تحجب الأشعة فوق البنفسجية؟ [extra_period]', quick( $src, 'هل يحتاج الأطفال إلى عدسات تحجب الأشعة فوق البنفسجية؟.', 'ar' ) );
+	// Not when the original ends that way itself, or has no full stop.
+	eq( null, quick( 'Is it safe?.', '安全ですか？.', 'ja' ) );
+	eq( null, quick( 'Children need lenses that block UV light', '子供には紫外線を遮断するレンズが必要です。.', 'ja' ) );
+	eq( null, quick( $src, '子供には紫外線を遮断するレンズが必要です。', 'ja' ) );
+	eq( null, quick( 'And so on...', 'などなど。..', 'ja' ) );
+	// Both at once; what else is wrong with the row stays wrong.
+	eq( '5. 耐衝撃性素材の背景です。 [lead_lost+extra_period]', quick( '5. Background on the impact-resistant material.', '耐衝撃性素材の背景です。.', 'ja' ) );
+	$long = 'Kids sunglasses';
+	$f    = stored( $long . '.', str_repeat( 'これは別の段落の長い翻訳です', 12 ) . '。.', 'ja' );
+	ok( strpos( $f, 'extra_period' ) !== false && strpos( $f, 'a:' ) === 0, $f );
+} );
+
+test( 'rule repair: SQL for the findings a rule repairs', function () {
+	ok( strpos( AITP_Audit_Logic::quick_sql( 'a.codes' ), "FIND_IN_SET('lead_lost', a.codes)" ) !== false );
+	$only = AITP_Audit_Logic::quick_only_sql();
+	ok( strpos( $only, "FIND_IN_SET('too_short', codes)" ) !== false && strpos( $only, 'AND NOT' ) !== false );
+	ok( strpos( $only, "NOT (FIND_IN_SET('lead_lost'" ) === false, 'the rule codes themselves are not excluded' );
+	ok( strpos( AITP_Audit_Logic::tier_sql(), "'extra_period'" ) !== false );
+	eq( 'a', AITP_Audit_Logic::tier( 'error', array( 'number_mismatch', 'lead_lost' ) ) );
+	eq( 'b', AITP_Audit_Logic::tier( 'error', array( 'number_mismatch' ) ) );
+} );
+
+test( 'stored rows: a translation far too long belongs to other text', function () {
+	$f = stored( 'Why polycarbonate lens material leads for kids', 'Après quinze ans de fabrication de lunettes pour enfants, nous avons appris que la sécurité n’est pas une seule spécification mais un système : le verre, le matériau de la monture et l’ajustement fonctionnent ensemble, et aucun des trois ne compense les deux autres.' );
+	eq( 'a:too_long', $f );
+} );
+
+test( 'stored rows: page data and the stand-in for "%" given back as text', function () {
+	ok( strpos( stored( 'Comfortable Strap Design', '"@type": "FAQPage",' ), 'format_leak' ) !== false );
+	ok( strpos( stored( 'Heat-Resistant Nose Pads', '"@context": "https://schema.org",', 'ar' ), 'format_leak' ) !== false );
+	ok( strpos( stored( 'All eight phthalates under 0.1%', 'Alle acht Phthalate unter 0,11 TP3T', 'de_DE' ), 'format_leak' ) !== false );
+	ok( strpos( stored( 'All eight phthalates under 0.1%', 'Todos os oito ftalatos abaixo de 0,11%', 'pt_BR' ), 'a:format_leak' ) === 0 );
+	ok( strpos( stored( 'A lens in category 4 (under 8% VLT) is too dark for a child', 'Uma lente na categoria 4 (abaixo de 81% VLT) é escura demais para uma criança', 'pt_BR' ), 'format_leak' ) !== false );
+	ok( strpos( stored( 'UVB below 0.05% and UVA below 1%', 'UVB أقل من 0.05٪ و UVA أقل من 11٪', 'ar' ), 'format_leak' ) !== false );
+	// The percentage itself is there: nothing leaked.
+	eq( '', stored( 'All eight phthalates under 0.1%', 'Todos os oito ftalatos abaixo de 0,1%', 'pt_BR' ) );
+	eq( '', stored( 'Blocks 1% to 11% of visible light', 'Bloqueia de 1% a 11% da luz visível', 'pt_BR' ) );
+	eq( '', stored( 'About 8 % of buyers', 'Etwa 8 % der Käufer', 'de_DE' ) );
+} );
+
+test( 'stored rows: a standard followed by "-rated", and a number and its unit apart', function () {
+	eq( '', stored( 'A core safety feature of ASTM F803-rated goggles', 'Une caractéristique de sécurité essentielle des lunettes homologuées ASTM F803' ) );
+	eq( '', stored( 'Tested at an ISO 17025-accredited lab', 'Testé dans un laboratoire accrédité ISO 17025' ) );
+	eq( '', stored( '(optional, one file, up to 100MB)', '(optional, eine Datei, bis zu 100 MB)', 'de_DE' ) );
+	ok( strpos( stored( 'Meets EN ISO 12312-1 for sunglasses', 'Conforme à la norme EN ISO 12312 pour les lunettes de soleil' ), 'protected_pattern_missing' ) !== false, 'the part number of a standard still counts' );
+	ok( strpos( stored( 'A core safety feature of ASTM F803-rated goggles', 'Une caractéristique de sécurité essentielle des lunettes homologuées' ), 'protected_pattern_missing' ) !== false );
+} );
+
+test( 'added claims: ordinary wording is not a claim', function () {
+	$soft = function ( $src, $tgt, $tl ) {
+		return implode( ',', vcheck( $src, $tgt, $tl )['soft'] );
+	};
+	eq( '', $soft( 'What should I look for to make sure the lenses are safe for active children?', 'Que dois-je rechercher pour m’assurer que les verres sont sûrs pour les enfants actifs ?', 'fr_FR' ) );
+	eq( '', $soft( 'Buy credit insurance when a few accounts dominate your receivables', 'Achetez une assurance-crédit lorsque quelques comptes dominent vos créances', 'fr_FR' ) );
+	eq( '', $soft( 'A quality control checklist ensuring consistent safety across every batch', 'Eine Checkliste zur Qualitätskontrolle, die gleichbleibende Sicherheit über jede Charge hinweg gewährleistet', 'de_DE' ) );
+	eq( '', $soft( 'Soft, medical-grade silicone is the most reliable material', 'Weiches, medizinisch zertifiziertes Silikon ist das zuverlässigste Material', 'de_DE' ) );
+	eq( '', $soft( 'We keep roughly 800 styles on hand for new brands', 'Nous conservons environ 800 modèles en stock pour les nouvelles marques', 'fr_FR' ) );
+	eq( '', $soft( 'Frames can whiten in storage when it is hot', 'Les montures peuvent blanchir en stockage lorsqu’il fait chaud', 'fr_FR' ) );
+	eq( '', $soft( 'High prescriptions: smaller is kinder', 'Prescripciones altas: más pequeño es mejor', 'es_MX' ) );
+	eq( '', $soft( 'Broken temples are the number-one complaint we hear', 'Les branches cassées sont la plainte numéro un que nous entendons', 'fr_FR' ) );
+	eq( '', $soft( 'Each frame at the bottom of the stack carries the weight', 'スタックの一番下の各フレームが重さを支えます', 'ja' ) );
+	// Real added claims are still found.
+	eq( 'added_claim:guarantee', $soft( 'Our frames are light and flexible', 'Nos montures sont légères et flexibles, garanties à vie', 'fr_FR' ) );
+	eq( 'added_claim:best', $soft( 'A supplier of kids eyewear', 'El mejor proveedor de gafas para niños', 'es_MX' ) );
+	eq( 'added_claim:in_stock', $soft( 'Kids sunglasses in many colors', 'Lunettes de soleil pour enfants en stock, de nombreuses couleurs', 'fr_FR' ) );
+} );
+
+test( 'A15: "1亿" and "100 million" are one number', function () {
+	$zh = function ( $src, $tgt ) {
+		$v = new AITP_Validator( okay_rules() );
+		return $v->check( $src, $tgt, AITP_Languages::info( 'zh_CN' ), AITP_Languages::info( 'en_US' ) );
+	};
+	$r = $zh( '我们已售出超过1亿副太阳镜', 'We have sold over 100 million pairs of sunglasses' );
+	ok( ! in_array( 'number_mismatch', $r['hard'], true ) && ! in_array( 'number_format', $r['soft'], true ), wp_json( $r ) );
+	$r = $zh( '服务3000万用户', 'Serving 30 million users' );
+	ok( ! in_array( 'number_mismatch', $r['hard'], true ) && ! in_array( 'number_format', $r['soft'], true ), wp_json( $r ) );
+	$r = $zh( '年产量1.2亿副', 'Annual output of 120 million pairs' );
+	ok( ! in_array( 'number_mismatch', $r['hard'], true ), wp_json( $r ) );
+	// Written another way the rules cannot follow: for a person, not refused.
+	$r = $zh( '年产量1.2亿副', 'Annual output of well over a hundred million pairs' );
+	ok( ! in_array( 'number_mismatch', $r['hard'], true ) && in_array( 'number_format', $r['soft'], true ), wp_json( $r ) );
+	// Only what cannot be worked out is let through: a lost number is a lost number.
+	$h = function ( $src, $tgt, $sl, $tl ) {
+		$r = ( new AITP_Validator( okay_rules() ) )->check( $src, $tgt, AITP_Languages::info( $sl ), AITP_Languages::info( $tl ) );
+		return in_array( 'number_mismatch', $r['hard'], true ) ? 'hard' : ( in_array( 'number_format', $r['soft'], true ) ? 'soft' : 'ok' );
+	};
+	eq( 'hard', $h( 'Only 30 pieces left', '조금만 남았습니다', 'en_US', 'ko_KR' ), '만 is a syllable here, not ten thousand' );
+	eq( 'hard', $h( '千万不要超过30天', 'Never exceed the days', 'zh_CN', 'en_US' ) );
+	eq( 'hard', $h( '月产300万副', '300 pairs per month', 'zh_CN', 'en_US' ), 'ten thousand times less' );
+	eq( 'hard', $h( '月产300万副，MOQ 300副', '3 million pairs per month, MOQ', 'zh_CN', 'en_US' ), 'the plain number next to it' );
+	eq( 'hard', $h( '30万件', '30 mil piezas', 'zh_CN', 'es_MX' ) );
+	eq( 'ok', $h( 'Over 30 million pairs sold', '3千万組以上を販売しました', 'en_US', 'ja' ), 'several units are worked out' );
+	eq( 'ok', $h( 'Over 30 million pairs sold', '3,000万組以上を販売しました', 'en_US', 'ja' ) );
+	eq( 'ok', $h( 'Over 30,000 pairs sold', '三万組以上を販売しました', 'en_US', 'ja' ) );
+	eq( 'ok', $h( 'Sold 12,000 units', '1万2千台を販売しました', 'en_US', 'ja' ) );
+	eq( 'ok', $h( '在3百个城市设有门店', 'Stores in 300 cities', 'zh_CN', 'en_US' ) );
+	eq( 'ok', $h( '年产能3千万副眼镜', 'Annual capacity of 30 million pairs of glasses', 'zh_CN', 'en_US' ) );
+	// Nothing in the translation stands for the number: lost.
+	eq( 'hard', $h( '年产能3千万副眼镜', 'Annual eyewear production capacity', 'zh_CN', 'en_US' ) );
+	eq( 'hard', $h( '在3百个城市设有门店', 'Stores in cities', 'zh_CN', 'en_US' ) );
+	eq( 'hard', $h( 'Founded in 2010 with hundreds of designs', '成立多年，拥有数百种设计', 'en_US', 'zh_CN' ), 'a vague numeral does not stand for a year' );
+	eq( 'hard', $h( 'MOQ is 300 pieces per color', '每种颜色的起订量为五百件', 'en_US', 'zh_CN' ), 'another number' );
+	eq( 'hard', $h( '服务300万名用户', 'Serving 300 users across thousands of cities', 'zh_CN', 'en_US' ), 'its bare digits, and a number word for something else' );
+	eq( 'hard', $h( '销售额1.2亿元，服务5千家客户', 'Hundreds of millions in sales for our customers', 'zh_CN', 'en_US' ), 'one number word for two numbers' );
+	// "mil" is a thousand in Spanish, a thickness in English; "千" of a measure is no number.
+	eq( 'ok', $h( '3 mil security film', '3ミルのセキュリティフィルム', 'en_US', 'ja' ) );
+	eq( 'ok', $h( '30万件', '300 mil piezas', 'zh_CN', 'es_MX' ) );
+	eq( 'ok', $h( '重量5千克', 'Weight 5 kg', 'zh_CN', 'en_US' ) );
+	eq( 'ok', $h( '1,500 million units', '15亿件', 'en_US', 'zh_CN' ) );
+	// Ranges, "more than", units apart, a unit alone, other languages' words.
+	eq( 'ok', $h( '月产5-10万副眼镜', '50,000-100,000 pairs of glasses per month', 'zh_CN', 'en_US' ) );
+	eq( 'ok', $h( '5-10 million pairs per year', '每年500万至1000万副', 'en_US', 'zh_CN' ) );
+	eq( 'ok', $h( '已售出300多万副眼镜', 'More than 3 million glasses sold', 'zh_CN', 'en_US' ) );
+	eq( 'ok', $h( '35,000 pairs of glasses', '안경 3만 5천 개', 'en_US', 'ko_KR' ) );
+	eq( 'ok', $h( '3 million users', '3백만 명의 사용자', 'en_US', 'ko_KR' ) );
+	eq( 'ok', $h( 'Top 10 eyewear trends', '十大眼镜趋势', 'en_US', 'zh_CN' ) );
+	eq( 'ok', $h( '100% cotton cloth', '百分之百纯棉布', 'en_US', 'zh_CN' ) );
+	eq( 'ok', $h( '定金5千欧元起', 'Deposit from 5,000 euros', 'zh_CN', 'en_US' ) );
+	eq( 'ok', $h( '年产300万副眼镜', '3 triệu cặp kính mỗi năm', 'zh_CN', 'vi' ) );
+	// A unit the translation added is a wrong number, not one "also there".
+	eq( 'hard', $h( 'MOQ is 300 pieces per color', '每种颜色起订量为300万件', 'en_US', 'zh_CN' ) );
+	eq( 'hard', $h( 'Price from 500 USD', '500万ドルから', 'en_US', 'ja' ) );
+	eq( 'hard', $h( 'Over 30,000 pairs sold, MOQ 500', '三万組以上を販売しました、MOQ', 'en_US', 'ja' ) );
+	// A number that really changed, with no unit in the source, is still refused.
+	has( 'number_mismatch', $zh( '最小起订量300副', 'Minimum order of 500 pairs' )['hard'] );
+	eq( '100000000 pairs and 1500000 units', AITP_Text::expand_number_words( '100 million pairs and 1,5 Millionen units' ) );
+	eq( 'a million reasons', AITP_Text::expand_number_words( 'a million reasons' ) );
 } );
