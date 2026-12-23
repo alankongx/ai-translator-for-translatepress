@@ -2078,7 +2078,9 @@ const S = {
 		const ajaxNonce = ( html ) => ( html.match( /window\.aitpHome = \{[^;]*"nonce":"([a-z0-9]+)"/ ) || [] )[ 1 ] || '';
 		const formNonce = ( html ) => ( html.match( /name="_wpnonce" value="([a-z0-9]+)"/ ) || [] )[ 1 ] || '';
 		const unesc = ( t ) => t.replace( /&quot;/g, '"' ).replace( /&#0?39;/g, "'" ).replace( /&lt;/g, '<' ).replace( /&gt;/g, '>' ).replace( /&amp;/g, '&' );
-		const visible = ( html ) => { const i = html.indexOf( 'aitp-home' ); const m = html.slice( i, html.indexOf( 'aitp-home-footer', i ) + 2000 ); return unesc( m.replace( /<script[\s\S]*?<\/script>/g, ' ' ).replace( /<[^>]+>/g, ' ' ) ).replace( /\s+/g, ' ' ); };
+		// The page carries its styles and scripts itself: they name the same classes, so they go first.
+		const plain = ( html ) => html.replace( /<(style|script)\b[\s\S]*?<\/\1>/g, ' ' );
+		const visible = ( page ) => { const html = plain( page ); const i = html.indexOf( 'aitp-home' ); const m = html.slice( i, html.indexOf( 'aitp-home-footer', i ) + 2000 ); return unesc( m.replace( /<script[\s\S]*?<\/script>/g, ' ' ).replace( /<[^>]+>/g, ' ' ) ).replace( /\s+/g, ' ' ); };
 		const jargon = ( text ) => ev( 'echo wp_json_encode(array("found" => AITP_Home_Logic::jargon($in)));', text ).found;
 		const tp = () => ev( '$m = get_option("trp_machine_translation_settings"); echo wp_json_encode(array("engine" => $m["translation-engine"], "mt" => $m["machine-translation"], "onboarding" => get_option("aitp_onboarding"), "switched" => (bool) get_option("aitp_switched"), "backups" => count(AITP_Switch::backups()), "paused" => (bool) get_option("aitp_mt_paused")));' );
 		const setEngine = ( engine ) => ev( '$m = get_option("trp_machine_translation_settings"); $m["translation-engine"] = $in; $m["machine-translation"] = "yes"; AITP_Admin_Home::write_tp_settings($m); echo "{}";', engine );
@@ -2156,7 +2158,7 @@ const S = {
 		const p5 = await page();
 		record( 'home: switch back to the old engine', { http: sb, ...s5 }, {
 			back: s5.engine === 'demo_old' && s5.mt === 'yes',
-			no_banner_after_own_switch_back: ! s5.switched && ! /aitp-banner/.test( p5.html.slice( p5.html.indexOf( 'aitp-home' ) ) ),
+			no_banner_after_own_switch_back: ! s5.switched && ! /aitp-banner/.test( plain( p5.html ) ),
 			said_so: /notice-success[^>]*>\s*<p>[^<]*Demo Old Translator/.test( p5.html ),
 			step2_again: /aitp-step is-current" id="aitp-step-2"/.test( p5.html ),
 		} );
@@ -2766,17 +2768,20 @@ const S = {
 		// 4. The review list leads to the page and the editor; ids are unique and fields have names.
 		await visit( 'fr_FR', 'okay-home' );
 		const rv = ev( 'global $wpdb; $d = $wpdb->prefix . "trp_dictionary_en_us_fr_fr"; $r = $wpdb->get_row("SELECT d.original, d.translated FROM $d d JOIN {$wpdb->prefix}trp_original_meta m ON m.original_id = d.original_id AND m.meta_key = \'post_parent_id\' WHERE d.translated <> \'\' LIMIT 1"); $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_review"); foreach (array($r->original, "A text on no page at all.") as $i => $o) $wpdb->insert($wpdb->prefix . "aitp_review", array("source_locale" => "en_US", "target_locale" => "fr_FR", "original" => $o, "original_hash" => sha1($o), "translation" => "x$i", "translation_hash" => sha1("x$i"), "flags" => "brand_added", "saved" => 1, "status" => "open", "created_at" => current_time("mysql", true))); echo wp_json_encode(array("o" => $r->original));' );
+		// A finding too: the forms of the audit tab only show when there is something to repair.
+		ev( 'global $wpdb; $r = $wpdb->get_row("SELECT id, original, translated FROM {$wpdb->prefix}trp_dictionary_en_us_fr_fr WHERE status = 1 AND translated <> \'\' LIMIT 1"); $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_audit"); $wpdb->insert($wpdb->prefix . "aitp_audit", array("kind" => "dictionary", "lang" => "fr_FR", "row_id" => $r->id, "original_hash" => sha1($r->original), "translated_hash" => sha1($r->translated), "severity" => "error", "codes" => "shift", "details" => "", "state" => "open", "tier" => "a", "updated_at" => current_time("mysql", true))); echo "{}";' );
 		const r1 = await tab( 'review' );
 		const editor = unesc( ( r1.match( /href="([^"]*trp-edit-translation=true[^"]*)"/ ) || [] )[ 1 ] || '' );
 		const ed = editor ? await fetchRetry( editor, { headers: { cookie } } ) : { status: 0 };
 		const tabs = {};
 		for ( const t of [ 'settings', 'status', 'queue', 'review', 'audit', 'pages', 'sitemap' ] ) {
 			const h = await tab( t );
-			const body = h.slice( h.indexOf( 'aitp-wrap' ) );
+			const body = h.slice( h.indexOf( 'class="wrap aitp-wrap' ) );
 			const ids = [ ...body.matchAll( / id=["']([^"']+)["']/g ) ].map( ( m ) => m[ 1 ] );
 			const fors = [ ...body.matchAll( /<label[^>]* for="([^"]+)"/g ) ].map( ( m ) => m[ 1 ] );
 			const bare = body.replace( /<label[\s\S]*?<\/label>/g, '' ).match( /<(?:input|select|textarea)\b[^>]*>/g ) || [];
 			tabs[ t ] = {
+				fields: [ ...body.matchAll( / name="([a-z_]+)"/g ) ].map( ( m ) => m[ 1 ] ).filter( ( x, i, l ) => l.indexOf( x ) === i ),
 				dup: ids.filter( ( x, i ) => ids.indexOf( x ) !== i ),
 				unnamed: bare.filter( ( x ) => ! /type=["'](hidden|submit)["']/.test( x ) && ! /aria-label/.test( x ) && ! fors.includes( ( x.match( / id="([^"]+)"/ ) || [] )[ 1 ] ) ).map( ( x ) => x.slice( 0, 90 ) ),
 				errors: /Fatal error|<b>(Warning|Notice|Deprecated)<\/b>/.test( h ),
@@ -2787,10 +2792,11 @@ const S = {
 			page_link_too: r1.includes( '看这一页' ),
 			unknown_page_has_a_way: /trp-string-translation=true/.test( r1 ),
 			no_duplicate_ids: Object.values( tabs ).every( ( x ) => x.dup.length === 0 ),
+			audit_forms_shown: tabs.audit.fields.includes( 'only_pages' ),
 			every_field_named: Object.values( tabs ).every( ( x ) => x.unnamed.length === 0 ),
 			no_php_errors: Object.values( tabs ).every( ( x ) => ! x.errors ),
 		} );
-		ev( 'global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_review"); echo "{}";' );
+		ev( 'global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_review"); $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_audit"); echo "{}";' );
 
 		// 5. Caches that only clear as a whole: once, when translations have been quiet for a while.
 		const whole = ev( `
