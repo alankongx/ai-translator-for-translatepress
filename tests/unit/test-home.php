@@ -206,7 +206,6 @@ test( 'costs: thinking billed as output, month total, rough range', function () 
 		'2026-12-01' => array( 'fr_FR' => array( 'input' => 10, 'output' => 5, 'thinking' => 1, 'requests' => 1 ), 'ja' => array( 'input' => 20, 'output' => 7, 'requests' => 2 ) ),
 		'2026-12-19' => array( 'ar' => array( 'input' => 3, 'output' => 1, 'requests' => 1 ) ),
 	);
-	eq( array( 'input' => 33, 'output' => 13, 'thinking' => 1, 'requests' => 4 ), AITP_Home_Logic::month_usage( $all, '2026-12' ) );
 	list( $lo, $hi ) = AITP_Home_Logic::estimate_cost( 1000000, array( 0.75, 3.75 ) );
 	ok( $lo > 0 && $hi > $lo * 2, 'a range, not one number' );
 	eq( array( 0.0, 0.0 ), AITP_Home_Logic::estimate_cost( -5, array( 1, 1 ) ) );

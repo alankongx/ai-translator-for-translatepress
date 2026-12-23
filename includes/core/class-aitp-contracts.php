@@ -67,6 +67,15 @@ interface AITP_Usage_Store {
 	public function add( $target_locale, array $usage );
 }
 
+/** The owner's monthly spending limit. */
+interface AITP_Spend_Limit {
+	/**
+	 * @param array $pending Tokens this call used that are not recorded yet: input, output, thinking.
+	 * @return bool True: send nothing more this month.
+	 */
+	public function blocked( array $pending = array() );
+}
+
 interface AITP_Caps_Store {
 	/** @return array|null */
 	public function get( $fingerprint );

@@ -2343,6 +2343,8 @@ final class AITP_Audit {
 				'transport' => new AITP_WP_Transport(),
 				'quota'     => $logger && method_exists( $logger, 'increase_counter_with_value' ) ? new AITP_TP_Quota( $logger ) : new AITP_Memory_Quota(),
 				'breaker'   => AITP_Plugin::breaker(),
+				'usage'     => new AITP_WP_Usage(),
+				'spend'     => new AITP_Spend(),
 				'log'       => new AITP_WP_Log(),
 			)
 		);

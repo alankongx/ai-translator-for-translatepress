@@ -52,8 +52,7 @@ class AITP_Fixall {
 	 * @return float[]|null [low, high] US dollars, null when the price is not known.
 	 */
 	public static function cost( array $wrong ) {
-		$s     = AITP_Settings::get();
-		$price = AITP_Home_Logic::price_for( (string) $s['model'], AITP_Home_Logic::parse_prices( (string) $s['prices'] )['prices'] );
+		$price = AITP_Spend::price();
 		if ( ! $price || ! $wrong ) {
 			return null;
 		}
@@ -88,6 +87,9 @@ class AITP_Fixall {
 		$wrong = array_sum( self::wrong_by_lang() );
 		if ( ! $wrong ) {
 			return 'nothing';
+		}
+		if ( AITP_Spend::reached( AITP_Spend::ROW_BYTES * min( self::TRIAL, $wrong ) ) ) {
+			return 'month_cap';
 		}
 		$before = AITP_Autofix::settings();
 		$old    = get_option( self::OPTION, null );

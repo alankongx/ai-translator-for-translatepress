@@ -268,6 +268,7 @@ final class AITP_Admin_Audit {
 			'backup_failed'       => __( 'backup failed', 'ai-translator-for-translatepress' ),
 			'provider_breaker'    => __( 'the AI provider is failing (engine paused)', 'ai-translator-for-translatepress' ),
 			'cap'                 => __( 'daily character cap of the auto repair reached; continues tomorrow', 'ai-translator-for-translatepress' ),
+			'month_cap'           => __( 'monthly spending limit reached (rows not translated yet were put back); goes on next month, or when the limit is raised', 'ai-translator-for-translatepress' ),
 			'tp_limit'            => __( 'TranslatePress daily limit (minus the share kept for visitors) reached; continues tomorrow', 'ai-translator-for-translatepress' ),
 			'quota'               => __( 'TranslatePress daily limit reached; continues tomorrow', 'ai-translator-for-translatepress' ),
 			'max_batches'         => __( 'the number of batches set for one start is done', 'ai-translator-for-translatepress' ),

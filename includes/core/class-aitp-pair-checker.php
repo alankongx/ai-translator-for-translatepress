@@ -32,19 +32,25 @@ final class AITP_Pair_Checker {
 	private $breaker;
 	/** @var AITP_Log */
 	private $log;
+	/** @var AITP_Usage_Store|null */
+	private $usage;
+	/** @var AITP_Spend_Limit|null */
+	private $spend;
 	/** @var array */
 	private $opt;
 
 	/**
 	 * @param AITP_Provider $provider Provider.
 	 * @param array         $caps     Provider capabilities in use.
-	 * @param array         $deps     transport, quota, breaker, log.
+	 * @param array         $deps     transport, quota, breaker, usage, spend, log.
 	 * @param array         $options  batch_items, batch_tokens, concurrency, http_timeout.
 	 */
 	public function __construct( AITP_Provider $provider, array $caps, array $deps, array $options = array() ) {
 		$this->provider  = $provider;
 		$this->caps      = $caps;
 		$this->transport = $deps['transport'];
+		$this->usage     = isset( $deps['usage'] ) ? $deps['usage'] : null;
+		$this->spend     = isset( $deps['spend'] ) ? $deps['spend'] : null;
 		$this->quota     = isset( $deps['quota'] ) ? $deps['quota'] : new AITP_Memory_Quota();
 		$this->breaker   = isset( $deps['breaker'] ) ? $deps['breaker'] : new AITP_Circuit_Breaker( new AITP_Memory_State() );
 		$this->log       = isset( $deps['log'] ) ? $deps['log'] : new AITP_Memory_Log();
@@ -96,6 +102,11 @@ final class AITP_Pair_Checker {
 		}
 		if ( ! $this->breaker->allow() ) {
 			$out['stop'] = 'breaker';
+			return $out;
+		}
+
+		if ( $this->spend && $this->spend->blocked() ) {
+			$out['stop'] = 'month_cap';
 			return $out;
 		}
 
@@ -177,6 +188,9 @@ final class AITP_Pair_Checker {
 				continue;
 			}
 			$pr = $this->provider->parse_response( (int) $res['status'], (array) $res['headers'], (string) $res['body'], $this->caps );
+			if ( $this->usage ) {
+				$this->usage->add( (string) $ti['locale'], (array) $pr['usage'] + array( 'requests' => 1 ) );
+			}
 			if ( ! $pr['ok'] ) {
 				$this->quota->release( $bytes );
 				$this->breaker->failure( $pr['error'], $pr['retry_after'], $pr['message'] );

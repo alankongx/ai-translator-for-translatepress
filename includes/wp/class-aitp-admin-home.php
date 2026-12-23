@@ -67,6 +67,8 @@ final class AITP_Admin_Home {
 		$f['loopback_ok']     = is_array( $lb ) ? ! empty( $lb['ok'] ) : null;
 		$limit                = AITP_TP_Quota::limit();
 		$f['quota_full']      = $limit > 0 && (int) get_option( 'trp_machine_translation_counter', 0 ) >= $limit;
+		$f['month_cap']       = AITP_Spend::reached();
+		$f['cap_unpriced']    = AITP_Spend::cap() > 0 && ! AITP_Spend::price();
 		$f['onboarding']      = (string) get_option( 'aitp_onboarding', '' );
 		$f['checked_at']      = (int) AITP_Selfcheck::result()['at'];
 		$f['switched']        = (bool) get_option( AITP_Switch::SWITCHED );
@@ -151,6 +153,11 @@ final class AITP_Admin_Home {
 				return array( 'level' => 'red', 'text' => __( 'The AI service refused the requests: the key may have expired, or the account has no balance left. New content is not translated for now; translations already made are still shown.', 'ai-translator-for-translatepress' ), 'button' => __( 'Change the key', 'ai-translator-for-translatepress' ), 'href' => $edit, 'do' => '' );
 			case 'service_refused':
 				return array( 'level' => 'red', 'text' => __( 'The AI service refused the requests (it may not offer the chosen model). New content is not translated for now; translations already made are still shown.', 'ai-translator-for-translatepress' ), 'button' => __( 'Change the settings', 'ai-translator-for-translatepress' ), 'href' => $edit, 'do' => '' );
+			case 'month_cap':
+				/* translators: %s: amount in US dollars */
+				return array( 'level' => 'yellow', 'text' => sprintf( __( 'This month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ), 'button' => __( 'Raise the limit', 'ai-translator-for-translatepress' ), 'href' => self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap', 'do' => '' );
+			case 'cap_unpriced':
+				return array( 'level' => 'yellow', 'text' => __( 'The price of the model in use is not known. For the monthly limit it is counted at the highest price in the list, so the limit may be reached early.', 'ai-translator-for-translatepress' ), 'button' => __( 'Enter the price', 'ai-translator-for-translatepress' ), 'href' => AITP_Admin::url( 'settings' ) . '#aitp-prices-heading', 'do' => '' );
 			case 'quota_full':
 				return array( 'level' => 'yellow', 'text' => __( 'Today\'s translation allowance is used up (TranslatePress\' daily limit). Translation continues by itself tomorrow.', 'ai-translator-for-translatepress' ), 'button' => __( 'Raise the limit', 'ai-translator-for-translatepress' ), 'href' => self::tp_mt_url(), 'do' => '' );
 			case 'not_used':
@@ -709,7 +716,6 @@ final class AITP_Admin_Home {
 	 */
 	public static function numbers() {
 		global $wpdb;
-		$s     = AITP_Settings::get();
 		$since = gmdate( 'Y-m-d H:i:s', ( new DateTime( 'today', wp_timezone() ) )->getTimestamp() );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows  = (array) $wpdb->get_col( $wpdb->prepare( 'SELECT data FROM ' . AITP_Schema::table( 'log' ) . " WHERE event = 'call' AND created_at >= %s ORDER BY id DESC LIMIT 20000", $since ) );
@@ -718,16 +724,14 @@ final class AITP_Admin_Home {
 			$d      = json_decode( (string) $json, true );
 			$today += is_array( $d ) && isset( $d['translated'] ) ? (int) $d['translated'] : 0;
 		}
-		$price = AITP_Home_Logic::price_for( (string) $s['model'], AITP_Home_Logic::parse_prices( (string) $s['prices'] )['prices'] );
-		$all   = get_option( AITP_WP_Usage::OPTION, array() );
-		$month = AITP_Home_Logic::month_usage( is_array( $all ) ? $all : array(), gmdate( 'Y-m' ) );
+		$price = AITP_Spend::price();
 		$est   = AITP_Queue::estimate();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$open  = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . AITP_Schema::table( 'review' ) . " WHERE status = 'open'" );
 		return array(
 			'today'   => $today,
 			'price'   => $price,
-			'month'   => $price ? AITP_Home_Logic::cost( $month, $price ) : null,
+			'month'   => AITP_Spend::month_shown(),
 			'listed'  => (bool) AITP_Queue::progress(),
 			'listing' => AITP_Queue::sync_state() !== null,
 			'left'    => (int) $est['left'],
@@ -797,10 +801,40 @@ final class AITP_Admin_Home {
 		}
 		if ( $n['cost'] ) {
 			/* translators: 1: number of pages, 2: time, 3: amount */
-			return sprintf( __( '%1$s pages in other languages are not finished; translating them takes %2$s and costs %3$s.', 'ai-translator-for-translatepress' ), number_format_i18n( $n['left'] ), self::duration_text( $n['hours'] ), self::usd_range( $n['cost'] ) );
+			return trim( sprintf( __( '%1$s pages in other languages are not finished; translating them takes %2$s and costs %3$s.', 'ai-translator-for-translatepress' ), number_format_i18n( $n['left'] ), self::duration_text( $n['hours'] ), self::usd_range( $n['cost'] ) ) . ' ' . self::over_cap( $n['cost'] ) );
 		}
 		/* translators: 1: number of pages, 2: time */
 		return sprintf( __( '%1$s pages in other languages are not finished; translating them takes %2$s. The cost can be estimated once a few pages are done.', 'ai-translator-for-translatepress' ), number_format_i18n( $n['left'] ), self::duration_text( $n['hours'] ) );
+	}
+
+	/**
+	 * @param float[]|null $cost [low, high] USD of what is about to be started.
+	 * @return string A warning when the monthly limit does not cover it, or ''.
+	 */
+	private static function over_cap( $cost ) {
+		$left = AITP_Spend::left();
+		if ( $left === null || ! $cost || $cost[1] <= $left ) {
+			return '';
+		}
+		/* translators: %s: amount in US dollars */
+		return sprintf( __( 'Only US$ %s is left under this month\'s limit: when it is reached, translating pauses and goes on next month.', 'ai-translator-for-translatepress' ), AITP_Home_Logic::usd( $left ) );
+	}
+
+	/** The monthly limit under "Spent this month": what it is, and a small form behind a click. */
+	private static function render_cap() {
+		$cap  = (string) AITP_Settings::get()['month_cap'];
+		$open = isset( $_GET['edit'] ) && $_GET['edit'] === 'cap'; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		echo '<details class="aitp-cap" id="aitp-cap"' . ( $open ? ' open' : '' ) . '><summary>';
+		if ( $cap !== '' ) {
+			/* translators: %s: amount in US dollars */
+			echo esc_html( sprintf( __( 'Limit: US$ %s a month (change)', 'ai-translator-for-translatepress' ), $cap ) );
+		} else {
+			echo esc_html__( 'No monthly limit (set one)', 'ai-translator-for-translatepress' );
+		}
+		echo '</summary><form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="' . esc_attr( self::ACTION ) . '"><input type="hidden" name="do" value="cap">';
+		self::nonce_field();
+		echo '<p><label for="aitp-cap-usd">' . esc_html__( 'Spend at most this much a month (US dollars)', 'ai-translator-for-translatepress' ) . '</label><br><input type="text" inputmode="decimal" id="aitp-cap-usd" name="month_cap" value="' . esc_attr( $cap ) . '" size="8" aria-describedby="aitp-cap-help"> <button type="submit" class="button" data-busy="' . esc_attr__( 'Working…', 'ai-translator-for-translatepress' ) . '">' . esc_html__( 'Save', 'ai-translator-for-translatepress' ) . '</button></p>';
+		echo '<p class="aitp-muted" id="aitp-cap-help">' . esc_html__( 'Empty means no limit. When the limit is reached, new content is not translated; translations already made are still shown, and it goes on by itself on the 1st of next month. The amount is estimated from the service\'s prices and may end up slightly over.', 'ai-translator-for-translatepress' ) . '</p></form></details>';
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -849,6 +883,7 @@ final class AITP_Admin_Home {
 		} else {
 			echo '<p class="aitp-tile-number">—</p><p class="aitp-muted">' . esc_html__( 'The price of this model is not known.', 'ai-translator-for-translatepress' ) . ' <a href="' . esc_url( AITP_Admin::url( 'settings' ) . '#aitp-prices-heading' ) . '">' . esc_html__( 'Enter it', 'ai-translator-for-translatepress' ) . '</a></p>';
 		}
+		self::render_cap();
 		echo '</div>';
 		// Not finished.
 		echo '<div class="aitp-tile"><p class="aitp-tile-label">' . esc_html__( 'Pages in other languages not finished', 'ai-translator-for-translatepress' ) . '</p>';
@@ -863,7 +898,10 @@ final class AITP_Admin_Home {
 			self::action_button( 'count', __( 'Count again', 'ai-translator-for-translatepress' ), 'button button-small' );
 		} else {
 			echo '<p class="aitp-tile-number">' . esc_html( number_format_i18n( $n['left'] ) ) . '</p>';
-			if ( $q['status'] === 'running' && in_array( $q['wait_reason'], array( 'tp_limit', 'queue_cap' ), true ) ) {
+			if ( $q['status'] === 'running' && $q['wait_reason'] === 'month_cap' ) {
+				echo '<p class="aitp-muted">' . esc_html__( 'This month\'s limit is reached; translating goes on next month, or as soon as you raise the limit.', 'ai-translator-for-translatepress' ) . '</p>';
+				self::action_button( 'pause_fill', __( 'Pause', 'ai-translator-for-translatepress' ), 'button button-small' );
+			} elseif ( $q['status'] === 'running' && in_array( $q['wait_reason'], array( 'tp_limit', 'queue_cap' ), true ) ) {
 				echo '<p class="aitp-muted">' . esc_html__( 'Today\'s allowance is used up; translating goes on tomorrow.', 'ai-translator-for-translatepress' ) . '</p>';
 				self::action_button( 'pause_fill', __( 'Pause', 'ai-translator-for-translatepress' ), 'button button-small' );
 			} elseif ( $q['status'] === 'running' ) {
@@ -947,12 +985,14 @@ final class AITP_Admin_Home {
 			$live = '1';
 		} elseif ( $stage === 'trial' || $stage === 'rest' ) {
 			$af   = AITP_Autofix::state();
-			$wait = (int) $af['wait_until'] > time() && in_array( $af['wait_reason'], array( 'cap', 'tp_limit', 'quota' ), true );
+			$wait = (int) $af['wait_until'] > time() && in_array( $af['wait_reason'], array( 'cap', 'tp_limit', 'quota', 'month_cap' ), true );
 			/* translators: 1: rows fixed, 2: rows to fix */
 			$say = sprintf( __( 'Fixed %1$s of %2$s.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $fx['fixed'] ), number_format_i18n( (int) $fx['wrong'] ) );
 			echo '<progress max="' . esc_attr( (string) max( 1, (int) $fx['wrong'] ) ) . '" value="' . esc_attr( (string) min( (int) $fx['fixed'], (int) $fx['wrong'] ) ) . '"></progress>';
 			echo '<p>' . esc_html( $say ) . ' ';
-			if ( $wait ) {
+			if ( $wait && $af['wait_reason'] === 'month_cap' ) {
+				echo esc_html__( 'This month\'s limit does not leave enough for the next ones; fixing goes on next month, or as soon as you raise the limit.', 'ai-translator-for-translatepress' );
+			} elseif ( $wait ) {
 				echo esc_html__( "Today's allowance is used up; fixing goes on tomorrow.", 'ai-translator-for-translatepress' );
 			} elseif ( $stage === 'trial' ) {
 				echo esc_html__( 'First a few are fixed as a trial…', 'ai-translator-for-translatepress' );
@@ -1024,6 +1064,9 @@ final class AITP_Admin_Home {
 					/* translators: 1: number of rows, 2: per language */
 					: sprintf( __( '%1$s translations are wrong for sure (%2$s).', 'ai-translator-for-translatepress' ), number_format_i18n( $sum ), implode( self::list_separator(), $parts ) );
 				echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
+				if ( self::over_cap( $cost ) !== '' ) {
+					echo '<p>' . esc_html( self::over_cap( $cost ) ) . '</p>';
+				}
 			} else {
 				$say = __( 'No translation was found that is wrong for sure.', 'ai-translator-for-translatepress' );
 				echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
@@ -1060,6 +1103,9 @@ final class AITP_Admin_Home {
 	 * @return string
 	 */
 	private static function fix_reason( $r ) {
+		if ( $r === 'month_cap' ) {
+			return __( 'this month\'s spending limit is reached. Raise it under "Spent this month", or wait for next month.', 'ai-translator-for-translatepress' );
+		}
 		if ( $r === 'too_many_failures' ) {
 			return __( 'more than 5% of what it fixed was still wrong, so it stopped to be safe.', 'ai-translator-for-translatepress' );
 		}
@@ -1247,7 +1293,7 @@ final class AITP_Admin_Home {
 				self::set_flash( 'success', __( 'Paused. What was fixed stays fixed.', 'ai-translator-for-translatepress' ) );
 				break;
 			case 'fix_resume':
-				$why = AITP_Autofix::start();
+				$why = AITP_Autofix::month_cap() ? 'month_cap' : AITP_Autofix::start();
 				/* translators: %s: reason */
 				self::set_flash( $why === '' ? 'success' : 'error', $why === '' ? __( 'Fixing again.', 'ai-translator-for-translatepress' ) : sprintf( __( 'Not started: %s', 'ai-translator-for-translatepress' ), self::fix_reason( $why ) ) );
 				break;
@@ -1269,6 +1315,21 @@ final class AITP_Admin_Home {
 			case 'fix_list':
 				AITP_Fixall::send_list();
 				break;
+			case 'cap':
+				$cap = AITP_Spend_Logic::clean_cap( isset( $_POST['month_cap'] ) ? sanitize_text_field( wp_unslash( $_POST['month_cap'] ) ) : '' );
+				if ( $cap === null ) {
+					self::set_flash( 'error', __( 'Enter the monthly limit as a number of US dollars, for example 20. It was not changed.', 'ai-translator-for-translatepress' ) );
+					wp_safe_redirect( self::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' );
+					exit;
+				}
+				$s              = AITP_Settings::get();
+				$s['month_cap'] = $cap;
+				update_option( AITP_Settings::OPTION, $s );
+				AITP_Settings::flush();
+				/* translators: %s: amount in US dollars */
+				self::set_flash( 'success', $cap === '' ? __( 'There is no monthly limit now.', 'ai-translator-for-translatepress' ) : sprintf( __( 'Saved: at most US$ %s a month.', 'ai-translator-for-translatepress' ), $cap ) );
+				wp_safe_redirect( self::url() );
+				exit;
 			case 'sitemap_on':
 			case 'sitemap_off':
 				$r = AITP_Sitemap::set_mode( $do === 'sitemap_on' );
@@ -1327,6 +1388,11 @@ final class AITP_Admin_Home {
 	private static function fill() {
 		if ( ! AITP_Plugin::engine_selected() || ! AITP_Settings::provider() ) {
 			self::set_flash( 'error', __( 'Start using AI Translator first (step 2).', 'ai-translator-for-translatepress' ) );
+			return;
+		}
+		if ( AITP_Spend::reached() ) {
+			/* translators: %s: reason */
+			self::set_flash( 'error', sprintf( __( 'Not started: %s', 'ai-translator-for-translatepress' ), self::fix_reason( 'month_cap' ) ) );
 			return;
 		}
 		$t = AITP_Queue::loopback_test();

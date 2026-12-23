@@ -22,7 +22,7 @@ final class AITP_Queue_Logic {
 	const TOKEN_TTL = 300;
 
 	/** Provider-level stop reasons: the whole queue waits, the page is not at fault. */
-	const SYSTEMIC = array( 'breaker', 'quota', 'quota_daily', 'rate_limit', 'auth', 'billing', 'not_found', 'bad_request', 'misaligned', 'timeout', 'network', 'server', 'not_configured', 'tp_limit' );
+	const SYSTEMIC = array( 'breaker', 'quota', 'month_cap', 'quota_daily', 'rate_limit', 'auth', 'billing', 'not_found', 'bad_request', 'misaligned', 'timeout', 'network', 'server', 'not_configured', 'tp_limit' );
 
 	/** Stop reasons the queue waits out for half an hour (someone has to act). */
 	const LONG_WAIT = array( 'auth', 'billing', 'not_found', 'bad_request', 'not_configured' );

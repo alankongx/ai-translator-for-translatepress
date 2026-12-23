@@ -256,6 +256,10 @@ final class AITP_Admin {
 		}
 		if ( AITP_Plugin::engine_selected() && AITP_Plugin::automatic_translation_on() ) {
 			$b = AITP_Plugin::breaker()->state();
+			if ( AITP_Spend::cap() > 0 && in_array( $pagenow, array( 'plugins.php', 'index.php' ), true ) && AITP_Spend::reached() ) {
+				/* translators: %s: amount in US dollars */
+				echo '<div class="notice notice-warning"><p>' . esc_html( sprintf( __( 'AI Translator: this month\'s spending limit (US$ %s) is reached. New content is not translated until next month; translations already made are still shown.', 'ai-translator-for-translatepress' ), AITP_Settings::get()['month_cap'] ) ) . ' <a href="' . esc_url( AITP_Admin_Home::url( array( 'edit' => 'cap' ) ) . '#aitp-cap' ) . '">' . esc_html__( 'Raise the limit', 'ai-translator-for-translatepress' ) . '</a></p></div>';
+			}
 			if ( $b['status'] === 'paused' ) {
 				echo '<div class="notice notice-error"><p><strong>' . esc_html__( 'AI Translator has paused automatic translation.', 'ai-translator-for-translatepress' ) . '</strong> ' . esc_html( self::reason_text( $b['reason'] ) ) . ' <a href="' . esc_url( self::url( 'status' ) ) . '">' . esc_html__( 'Details', 'ai-translator-for-translatepress' ) . '</a></p></div>';
 			}
@@ -492,6 +496,7 @@ final class AITP_Admin {
 
 		echo '<h2 id="aitp-prices-heading">' . esc_html__( 'Prices', 'ai-translator-for-translatepress' ) . '</h2><table class="form-table" role="presentation">';
 		$this->textarea( 'prices', __( 'US dollars per million tokens', 'ai-translator-for-translatepress' ), __( 'One model per line: model = input / output (thinking is billed as output). Used for the costs on the home page; the provider\'s price page is authoritative.', 'ai-translator-for-translatepress' ), $s, 5 );
+		echo '<tr><th scope="row"><label for="aitp_month_cap">' . esc_html__( 'Monthly limit (US dollars)', 'ai-translator-for-translatepress' ) . '</label></th><td><input type="text" inputmode="decimal" id="aitp_month_cap" name="' . esc_attr( AITP_Settings::OPTION ) . '[month_cap]" value="' . esc_attr( (string) $s['month_cap'] ) . '" size="8" aria-describedby="aitp_month_cap_help"><p class="description" id="aitp_month_cap_help">' . esc_html__( 'Empty means no limit. When the limit is reached, new content is not translated; translations already made are still shown, and it goes on by itself on the 1st of next month. The amount is estimated from the service\'s prices and may end up slightly over.', 'ai-translator-for-translatepress' ) . '</p></td></tr>';
 		echo '</table>';
 
 		submit_button();
@@ -503,6 +508,46 @@ final class AITP_Admin {
 		wp_nonce_field( 'aitp_test' );
 		submit_button( __( 'Run connection test', 'ai-translator-for-translatepress' ), 'secondary', 'submit', false );
 		echo '</form>';
+	}
+
+	/** Tokens and cost: per day (7 days) and per language (this month). An estimate; the provider's console is authoritative. */
+	private static function render_usage() {
+		$all   = get_option( AITP_WP_Usage::OPTION, array() );
+		$all   = is_array( $all ) ? $all : array();
+		$price = AITP_Spend::price();
+		$days  = AITP_WP_Usage::recent( 7 );
+		$langs = AITP_Spend_Logic::by_language( $all, gmdate( 'Y-m' ), $price );
+		$usd   = function ( $sum, $full ) {
+			return $full ? AITP_Home_Logic::usd( $sum ) : '—';
+		};
+		$head  = '<th scope="col">' . esc_html__( 'API requests', 'ai-translator-for-translatepress' ) . '</th><th scope="col">' . esc_html__( 'Input tokens', 'ai-translator-for-translatepress' ) . '</th><th scope="col">' . esc_html__( 'Output tokens', 'ai-translator-for-translatepress' ) . '</th><th scope="col">' . esc_html__( 'Thinking tokens', 'ai-translator-for-translatepress' ) . '</th><th scope="col">' . esc_html__( 'About US$', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
+		$cells = function ( array $u, $cost ) {
+			return '<td>' . esc_html( number_format_i18n( $u['requests'] ) ) . '</td><td>' . esc_html( number_format_i18n( $u['input'] ) ) . '</td><td>' . esc_html( number_format_i18n( $u['output'] ) ) . '</td><td>' . esc_html( number_format_i18n( $u['thinking'] ) ) . '</td><td>' . esc_html( $cost ) . '</td></tr>';
+		};
+		$any = false;
+		foreach ( $days as $u ) {
+			$any = $any || $u['requests'] > 0;
+		}
+		echo '<h2>' . esc_html__( 'Tokens and cost (last 7 days, UTC)', 'ai-translator-for-translatepress' ) . '</h2>';
+		echo '<p class="description">' . esc_html__( 'Counted from the provider\'s answers, for comparison with its bill. "Thinking" tokens are billed like output by most providers.', 'ai-translator-for-translatepress' ) . '</p>';
+		if ( ! $any ) {
+			echo '<p>' . esc_html__( 'None.', 'ai-translator-for-translatepress' ) . '</p>';
+		} else {
+			echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Day', 'ai-translator-for-translatepress' ) . '</th>' . $head; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			foreach ( $days as $day => $u ) {
+				$c = AITP_Spend_Logic::sum( $all, $day, $price );
+				echo '<tr><td>' . esc_html( $day ) . '</td>' . $cells( $u, $usd( $c[0], $c[1] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in $cells.
+			}
+			echo '</tbody></table>';
+		}
+		if ( $langs ) {
+			echo '<h2>' . esc_html__( 'Cost by language (this month, UTC)', 'ai-translator-for-translatepress' ) . '</h2>';
+			echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th>' . $head; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			foreach ( $langs as $l => $u ) {
+				echo '<tr><td>' . esc_html( $l ) . '</td>' . $cells( $u, $usd( $u['usd'], $u['full'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in $cells.
+			}
+			echo '</tbody></table>';
+		}
 	}
 
 	/**
@@ -645,23 +690,7 @@ final class AITP_Admin {
 		}
 		echo '</tbody></table>';
 
-		// Tokens per day (estimate; the provider's console is authoritative).
-		$days = AITP_WP_Usage::recent( 7 );
-		$any  = false;
-		foreach ( $days as $u ) {
-			$any = $any || $u['requests'] > 0;
-		}
-		echo '<h2>' . esc_html__( 'Tokens used (last 7 days, UTC)', 'ai-translator-for-translatepress' ) . '</h2>';
-		echo '<p class="description">' . esc_html__( 'Counted from the provider\'s answers, for comparison with its bill. "Thinking" tokens are billed like output by most providers.', 'ai-translator-for-translatepress' ) . '</p>';
-		if ( ! $any ) {
-			echo '<p>' . esc_html__( 'None.', 'ai-translator-for-translatepress' ) . '</p>';
-		} else {
-			echo '<table class="widefat striped"><thead><tr><th>' . esc_html__( 'Day', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'API requests', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Input tokens', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Output tokens', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Thinking tokens', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
-			foreach ( $days as $day => $u ) {
-				echo '<tr><td>' . esc_html( $day ) . '</td><td>' . esc_html( number_format_i18n( $u['requests'] ) ) . '</td><td>' . esc_html( number_format_i18n( $u['input'] ) ) . '</td><td>' . esc_html( number_format_i18n( $u['output'] ) ) . '</td><td>' . esc_html( number_format_i18n( $u['thinking'] ) ) . '</td></tr>';
-			}
-			echo '</tbody></table>';
-		}
+		self::render_usage();
 
 		// Items in backoff.
 		$ft     = AITP_Schema::table( 'failures' );
@@ -800,6 +829,7 @@ final class AITP_Admin {
 			'deferred'                  => __( 'time budget used up (next page view)', 'ai-translator-for-translatepress' ),
 			'breaker'                   => __( 'engine paused / waiting', 'ai-translator-for-translatepress' ),
 			'quota'                     => __( 'daily character limit reached', 'ai-translator-for-translatepress' ),
+			'month_cap'                 => __( 'monthly spending limit reached', 'ai-translator-for-translatepress' ),
 			'held'                      => __( 'waiting after repeated failures', 'ai-translator-for-translatepress' ),
 			'structured_data'           => __( 'structured data (not translated)', 'ai-translator-for-translatepress' ),
 			'empty'                     => __( 'empty answer', 'ai-translator-for-translatepress' ),

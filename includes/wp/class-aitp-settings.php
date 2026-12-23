@@ -46,6 +46,7 @@ final class AITP_Settings {
 			'http_timeout'       => 30,
 			'log_days'           => 14,
 			'rtl_fallback'       => 0, // 0.7.0: always show right-to-left languages right to left.
+			'month_cap'          => '',                                // 0.7.0: US dollars a month, '' = no limit (AITP_Spend).
 			'prices'             => AITP_Home_Logic::default_prices(), // 0.7.0: USD per million tokens, for the costs on the home page.
 		);
 	}
@@ -375,6 +376,15 @@ final class AITP_Settings {
 			if ( $g['errors'] ) {
 				/* translators: %s: list of lines */
 				add_settings_error( self::OPTION, 'aitp_glossary', sprintf( __( 'These glossary lines could not be read and are ignored: %s', 'ai-translator-for-translatepress' ), implode( ' | ', array_map( 'esc_html', $g['errors'] ) ) ) );
+			}
+		}
+
+		if ( isset( $in['month_cap'] ) ) {
+			$cap = AITP_Spend_Logic::clean_cap( $in['month_cap'] );
+			if ( $cap === null ) {
+				add_settings_error( self::OPTION, 'aitp_month_cap', __( 'The monthly limit must be a number of US dollars, for example 20. It was not changed.', 'ai-translator-for-translatepress' ) );
+			} else {
+				$out['month_cap'] = $cap;
 			}
 		}
 

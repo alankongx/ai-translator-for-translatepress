@@ -141,9 +141,8 @@ final class AITP_WP_Caps implements AITP_Caps_Store {
 
 /**
  * Tokens used per day and target language (option aitp_usage, not autoloaded). Shown on the
- * status tab so the owner can compare with the provider's bill. Concurrent page views may
- * lose an increment now and then: the figures are an estimate, the provider's console is
- * authoritative.
+ * status tab so the owner can compare with the provider's bill, and counted against the monthly
+ * limit (AITP_Spend). An estimate: the provider's console is authoritative.
  */
 final class AITP_WP_Usage implements AITP_Usage_Store {
 
@@ -151,15 +150,22 @@ final class AITP_WP_Usage implements AITP_Usage_Store {
 	const DAYS   = 62;
 
 	public function add( $target_locale, array $usage ) {
+		global $wpdb;
+		$loc   = substr( preg_replace( '~[^A-Za-z0-9_@-]~', '', (string) $target_locale ), 0, 32 );
+		$price = AITP_Spend::price();
+		// Page views end their calls at the same time: one after the other reads and writes the
+		// record, so none is lost (the monthly limit counts on it). Without the lock (some hosts
+		// do not offer it) it is written all the same.
+		$lock = 'aitp_usage_' . md5( ( defined( 'DB_NAME' ) ? DB_NAME : '' ) . $wpdb->prefix );
+		$got  = (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 2)', $lock ) ) === '1'; // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		wp_cache_delete( self::OPTION, 'options' ); // This request may have read it before another one wrote.
+		wp_cache_delete( 'notoptions', 'options' );
 		$all = get_option( self::OPTION, array() );
 		$all = is_array( $all ) ? $all : array();
 		$day = gmdate( 'Y-m-d' );
-		$loc = substr( preg_replace( '~[^A-Za-z0-9_@-]~', '', (string) $target_locale ), 0, 32 );
 		$row = isset( $all[ $day ][ $loc ] ) && is_array( $all[ $day ][ $loc ] ) ? $all[ $day ][ $loc ] : array();
-		foreach ( array( 'input', 'output', 'thinking', 'requests' ) as $k ) {
-			$row[ $k ] = ( isset( $row[ $k ] ) ? (int) $row[ $k ] : 0 ) + ( isset( $usage[ $k ] ) ? max( 0, (int) $usage[ $k ] ) : 0 );
-		}
-		$all[ $day ][ $loc ] = $row;
+
+		$all[ $day ][ $loc ] = AITP_Spend_Logic::add( $row, $usage, $price );
 		ksort( $all );
 		while ( count( $all ) > self::DAYS ) {
 			array_shift( $all );
@@ -168,6 +174,9 @@ final class AITP_WP_Usage implements AITP_Usage_Store {
 			add_option( self::OPTION, $all, '', false );
 		} else {
 			update_option( self::OPTION, $all, false );
+		}
+		if ( $got ) {
+			$wpdb->query( $wpdb->prepare( 'DO RELEASE_LOCK(%s)', $lock ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 		}
 	}
 

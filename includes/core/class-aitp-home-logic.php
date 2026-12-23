@@ -36,6 +36,8 @@ final class AITP_Home_Logic {
 			'checked_at'      => 0,     // Last pre-launch check.
 			'loopback_ok'     => null,  // null: not tried yet.
 			'quota_full'      => false, // TranslatePress' daily limit reached.
+			'month_cap'       => false, // The owner's monthly spending limit reached.
+			'cap_unpriced'    => false, // A limit is set, but the model's price is not in the list.
 		);
 	}
 
@@ -102,6 +104,11 @@ final class AITP_Home_Logic {
 		$in_use = $f['engine_selected'] && $f['mt_on'];
 		if ( $in_use && $f['breaker'] === 'paused' ) {
 			$out[] = in_array( $f['breaker_reason'], array( 'auth', 'billing' ), true ) ? 'key_rejected' : 'service_refused';
+		}
+		if ( $in_use && $f['month_cap'] ) {
+			$out[] = 'month_cap';
+		} elseif ( $in_use && $f['cap_unpriced'] ) {
+			$out[] = 'cap_unpriced';
 		}
 		if ( $in_use && $f['quota_full'] ) {
 			$out[] = 'quota_full';
@@ -506,28 +513,6 @@ final class AITP_Home_Logic {
 		$in  = isset( $usage['input'] ) ? (int) $usage['input'] : 0;
 		$out = ( isset( $usage['output'] ) ? (int) $usage['output'] : 0 ) + ( isset( $usage['thinking'] ) ? (int) $usage['thinking'] : 0 );
 		return ( $in * $price[0] + $out * $price[1] ) / 1000000;
-	}
-
-	/**
-	 * Usage of one month, from the daily totals of aitp_usage.
-	 *
-	 * @param array  $all   Day (Y-m-d) => language => {input, output, thinking, requests}.
-	 * @param string $month Y-m.
-	 * @return array{input:int,output:int,thinking:int,requests:int}
-	 */
-	public static function month_usage( array $all, $month ) {
-		$sum = array( 'input' => 0, 'output' => 0, 'thinking' => 0, 'requests' => 0 );
-		foreach ( $all as $day => $langs ) {
-			if ( strpos( (string) $day, (string) $month . '-' ) !== 0 || ! is_array( $langs ) ) {
-				continue;
-			}
-			foreach ( $langs as $row ) {
-				foreach ( $sum as $k => $_ ) {
-					$sum[ $k ] += is_array( $row ) && isset( $row[ $k ] ) ? (int) $row[ $k ] : 0;
-				}
-			}
-		}
-		return $sum;
 	}
 
 	/**

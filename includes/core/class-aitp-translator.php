@@ -23,7 +23,7 @@ final class AITP_Translator {
 	/** Errors that refuse every request of the account, not one batch. */
 	const ACCOUNT_REFUSED = array( 'auth', 'billing', 'rate_limit', 'quota_daily', 'not_found' );
 
-	const SYSTEMIC = array( 'structured_data', 'deferred', 'breaker', 'quota', 'rate_limit', 'quota_daily', 'auth', 'billing', 'not_found', 'bad_request', 'network', 'timeout', 'server', 'unsupported', 'held', 'invalid_response', 'split', 'repeated_output', 'refused' );
+	const SYSTEMIC = array( 'structured_data', 'deferred', 'breaker', 'quota', 'month_cap', 'rate_limit', 'quota_daily', 'auth', 'billing', 'not_found', 'bad_request', 'network', 'timeout', 'server', 'unsupported', 'held', 'invalid_response', 'split', 'repeated_output', 'refused' );
 
 	/**
 	 * Hard codes that describe the language of the answer rather than where it sits. Many of
@@ -59,6 +59,8 @@ final class AITP_Translator {
 	private $caps_store;
 	/** @var AITP_Usage_Store */
 	private $usage;
+	/** @var AITP_Spend_Limit|null */
+	private $spend;
 	/** @var callable */
 	private $clock;
 	/** @var array */
@@ -70,7 +72,7 @@ final class AITP_Translator {
 	/**
 	 * @param AITP_Provider $provider Provider.
 	 * @param AITP_Rules    $rules    Rules.
-	 * @param array         $deps     transport, cache, quota, breaker, failures, review, log, caps, clock.
+	 * @param array         $deps     transport, cache, quota, breaker, failures, review, log, caps, usage, spend, clock.
 	 * @param array         $options  See defaults below.
 	 */
 	public function __construct( AITP_Provider $provider, AITP_Rules $rules, array $deps, array $options = array() ) {
@@ -86,6 +88,7 @@ final class AITP_Translator {
 		$this->log        = isset( $deps['log'] ) ? $deps['log'] : new AITP_Memory_Log();
 		$this->caps_store = isset( $deps['caps'] ) ? $deps['caps'] : new AITP_Memory_Caps();
 		$this->usage      = isset( $deps['usage'] ) ? $deps['usage'] : new AITP_Memory_Usage();
+		$this->spend      = isset( $deps['spend'] ) ? $deps['spend'] : null;
 		$this->clock      = isset( $deps['clock'] ) ? $deps['clock'] : 'microtime';
 		$this->opt        = array_merge(
 			array(
@@ -317,6 +320,10 @@ final class AITP_Translator {
 			$passes++;
 			if ( $this->now() >= $deadline - (float) $this->opt['min_request_seconds'] ) {
 				$stop_reason = 'deferred';
+				break;
+			}
+			if ( $this->spend && $this->spend->blocked( $usage ) ) {
+				$stop_reason = 'month_cap';
 				break;
 			}
 			if ( ! $this->breaker->allow( $tgt ) ) {
@@ -890,7 +897,7 @@ final class AITP_Translator {
 				}
 			}
 
-			if ( $done || $reason !== 'deferred' ) {
+			if ( $done || ! in_array( $reason, array( 'deferred', 'month_cap' ), true ) ) {
 				// Assembled (whole text cached below) or failed for good: the next attempt
 				// starts from scratch. Only a text still under way keeps its segments.
 				foreach ( $uids as $uid ) {

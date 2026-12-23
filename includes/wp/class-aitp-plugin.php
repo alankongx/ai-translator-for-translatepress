@@ -194,6 +194,7 @@ final class AITP_Plugin {
 			'log'       => new AITP_WP_Log(),
 			'caps'      => new AITP_WP_Caps(),
 			'usage'     => new AITP_WP_Usage(),
+			'spend'     => new AITP_Spend(),
 		);
 		$this->translator = new AITP_Translator( $provider, AITP_Settings::rules(), $deps, AITP_Settings::translator_options() );
 		return $this->translator;

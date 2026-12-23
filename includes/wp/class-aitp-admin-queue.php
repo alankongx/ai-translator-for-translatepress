@@ -40,6 +40,7 @@ final class AITP_Admin_Queue {
 			'queue_cap'       => __( 'daily character limit of the queue reached', 'ai-translator-for-translatepress' ),
 			'engine_not_selected' => __( 'TranslatePress is not using the AI Translator engine (TranslatePress → Automatic Translation); the queue does not visit pages for another engine', 'ai-translator-for-translatepress' ),
 			'automatic_off'   => __( 'automatic translation is switched off in TranslatePress', 'ai-translator-for-translatepress' ),
+			'month_cap'       => __( 'monthly spending limit reached; goes on next month, or when the limit is raised', 'ai-translator-for-translatepress' ),
 			'tp_limit'        => __( 'TranslatePress daily limit almost used up (reserve kept for visitors)', 'ai-translator-for-translatepress' ),
 			'locked'          => __( 'strings locked by another translation in progress; looked at again in a minute', 'ai-translator-for-translatepress' ),
 			'left'            => __( 'page still shows untranslated text', 'ai-translator-for-translatepress' ),

@@ -96,7 +96,16 @@ final class AITP_Autofix {
 				$s['wait_reason'] = '';
 			}
 		}
+		if ( $s['wait_reason'] === 'month_cap' && ! self::month_cap() ) {
+			$s['wait_until']  = 0; // A new month, or the owner raised the limit.
+			$s['wait_reason'] = '';
+		}
 		return $s;
+	}
+
+	/** @return bool Whether the monthly spending limit leaves no room for one more batch. */
+	public static function month_cap() {
+		return AITP_Spend::cap() > 0 && AITP_Spend::reached( AITP_Spend::ROW_BYTES * (int) self::settings()['batch'] );
 	}
 
 	/**
@@ -285,6 +294,11 @@ final class AITP_Autofix {
 				}
 
 				if ( ! $s['batch'] ) {
+					if ( self::month_cap() ) {
+						$wait   = self::wait_for_month( $s );
+						$result = 'waiting';
+						break;
+					}
 					$budget = self::budget_block( $s );
 					if ( $budget !== '' ) {
 						$wait   = self::wait_for_tomorrow( $s, $budget );
@@ -326,6 +340,11 @@ final class AITP_Autofix {
 					continue;
 				}
 				if ( (int) $batch['ui'] < count( $batch['urls'] ) ) {
+					if ( AITP_Spend::reached() ) {
+						$result = 'waiting';
+						$wait   = self::cut_batch( $s );
+						break;
+					}
 					$budget = self::budget_block( $s );
 					if ( $budget !== '' ) {
 						$wait   = self::wait_for_tomorrow( $s, $budget );
@@ -385,6 +404,66 @@ final class AITP_Autofix {
 		$s['wait_reason'] = $reason;
 		self::save( $s );
 		return $until - time();
+	}
+
+	/**
+	 * Pause until the monthly limit starts anew; state() ends the wait when the limit is raised.
+	 *
+	 * @param array $s State.
+	 * @return int Seconds.
+	 */
+	private static function wait_for_month( array $s ) {
+		$s['wait_until']  = AITP_Spend::next_month();
+		$s['wait_reason'] = 'month_cap';
+		self::save( $s );
+		return $s['wait_until'] - time();
+	}
+
+	/**
+	 * The monthly limit was reached in the middle of a batch. Its rows not translated yet would
+	 * show the original language until next month: put those back as they were (they are picked
+	 * again later), keep the good new ones, close the batch and wait.
+	 *
+	 * @param array $s State.
+	 * @return int Seconds to wait.
+	 */
+	private static function cut_batch( array $s ) {
+		$batch = $s['batch'];
+		$c     = AITP_Audit::batch_check( (int) $batch['id'], true, false, false );
+		$r     = AITP_Audit::rollback( (int) $batch['id'], array( 'only_bad' => true, 'site_purge_later' => true ) );
+		if ( ! empty( $r['busy'] ) ) {
+			return 60; // Another repair or undo is running: the next tick does it.
+		}
+		$entry = array_merge(
+			$c,
+			array(
+				'batch'        => (int) $batch['id'],
+				'lang'         => $batch['lang'],
+				'time'         => time(),
+				'pages'        => count( $batch['urls'] ),
+				'passes'       => (int) $batch['pass'],
+				'chars'        => (int) $batch['chars'],
+				'result'       => 'month_cap',
+				'rate'         => 0,
+				'wrong'        => 0, // Put back: counted when they are repaired later.
+				'english'      => 0,
+				'untranslated' => 0,
+				'refused'      => 0,
+				'put_back'     => (int) $r['restored'],
+			)
+		);
+		AITP_Audit::tag_batch( (int) $batch['id'], array( 'auto' => 1, 'auto_result' => 'month_cap', 'auto_rate' => 0 ) );
+		AITP_Cache_Purge::urls( wp_list_pluck( $batch['urls'], 'url' ) );
+		array_unshift( $s['history'], $entry );
+		$s['history']  = array_slice( $s['history'], 0, self::HISTORY );
+		$s['run_wide'] = $s['run_wide'] || ! empty( $batch['wide'] ) || ! empty( $r['wide'] );
+		$s['batch']    = null;
+		$s['rows_ok'] += (int) $c['ok'];
+		$wait          = self::wait_for_month( $s );
+		( new AITP_WP_Log() )->log( 'notice', 'autofix_batch', $entry );
+		/** This action is documented in end_pass(). */
+		do_action( 'aitp_repair_checked', (int) $batch['id'], 'month_cap' );
+		return $wait;
 	}
 
 	/**
@@ -601,6 +680,11 @@ final class AITP_Autofix {
 			AITP_Cache_Purge::urls( array( $item['url'] ) );
 		}
 		$stop = AITP_Autofix_Logic::visit_stop( (string) $v['stop'] );
+		if ( $stop === 'month_cap' ) {
+			self::save( $s );
+			self::cut_batch( self::state() );
+			return 'waiting';
+		}
 		if ( $stop === 'budget' ) {
 			$s['batch']['ui'] = (int) $batch['ui']; // Visit this page again tomorrow.
 			self::save( $s );

@@ -207,6 +207,9 @@ final class AITP_Autofix_Logic {
 		if ( in_array( $stop, self::BUDGET_STOPS, true ) ) {
 			return 'budget';
 		}
+		if ( $stop === 'month_cap' ) {
+			return 'month_cap';
+		}
 		if ( in_array( $stop, self::PROVIDER_STOPS, true ) ) {
 			return 'provider';
 		}

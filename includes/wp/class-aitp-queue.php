@@ -162,6 +162,10 @@ final class AITP_Queue {
 				$s['wait_reason'] = '';
 			}
 		}
+		if ( $s['wait_reason'] === 'month_cap' && ! AITP_Spend::reached() ) {
+			$s['wait_until']  = 0; // A new month, or the owner raised the limit.
+			$s['wait_reason'] = '';
+		}
 		return $s;
 	}
 
@@ -975,7 +979,7 @@ final class AITP_Queue {
 				}
 				$block = self::budget_block( $s, $set );
 				if ( $block !== '' ) {
-					$until = strtotime( 'tomorrow', $now ) + 60;
+					$until = $block === 'month_cap' ? AITP_Spend::next_month() : strtotime( 'tomorrow', $now ) + 60;
 					self::update_state( array( 'wait_until' => $until, 'wait_reason' => $block ) );
 					$result = 'waiting';
 					$wait   = $until - $now;
@@ -1028,6 +1032,9 @@ final class AITP_Queue {
 	 * @return string '' or block reason.
 	 */
 	private static function budget_block( array $s, array $set ) {
+		if ( AITP_Spend::reached() ) {
+			return 'month_cap';
+		}
 		return AITP_Queue_Logic::budget_block( (int) $s['day_bytes'], (int) $set['queue_cap'], self::tp_counter(), AITP_TP_Quota::limit(), (int) $set['reserve'] / 100 );
 	}
 
