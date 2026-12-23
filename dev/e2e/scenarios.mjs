@@ -2452,7 +2452,13 @@ const S = {
 
 	// Monthly spending limit (0.7.0): set on the home page; visitors, the queue and the auto
 	// repair send nothing once it is reached; a repair cut short leaves no page in English.
-	async spend() {
+	// Two groups, so that two benches can share the time: `spend` (setting it, visitors, queue, a repair cut short)
+	// and `spend2` (resets by a person, paused repairs, small limits, cost of page views, two processes at once).
+	async spend2() {
+		await S.spend( 2 );
+	},
+
+	async spend( part = 1 ) {
 		const b64 = ( v ) => Buffer.from( JSON.stringify( v ) ).toString( 'base64' );
 		const ev = ( php, v ) => json( wp( 'eval', `$in = json_decode(base64_decode('${ b64( v === undefined ? null : v ) }'), true); ${ php }` ) );
 		const ADMIN = 'http://localhost:8088/wp-admin/';
@@ -2469,6 +2475,9 @@ const S = {
 		await reset();
 		ev( 'global $wpdb; foreach (array("queue","audit","repair","batches","protect") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_queue_sync","aitp_audit_state","aitp_audit_settings","aitp_autofix_state","aitp_autofix_settings","aitp_autofix_lock","aitp_fixall","aitp_onboarding","aitp_usage") as $o) delete_option($o); $m = get_option("trp_machine_translation_settings"); $m["translation-engine"] = "aitp"; $m["machine-translation"] = "yes"; update_option("trp_machine_translation_settings", $m); $s = get_option("aitp_settings"); $s["month_cap"] = ""; $s["prices"] = AITP_Home_Logic::default_prices(); update_option("aitp_settings", $s); echo "{}";' );
 
+		const zero = () => ev( 'global $wpdb; $n = 0; foreach ($wpdb->get_results("SELECT lang, row_id FROM {$wpdb->prefix}aitp_repair WHERE kind = \'dictionary\'", ARRAY_A) as $r) $n += (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}trp_dictionary_en_us_" . strtolower($r["lang"]) . " WHERE id = " . (int) $r["row_id"] . " AND (status = 0 OR translated = \'\')"); echo wp_json_encode(array("n" => $n));' ).n;
+
+		if ( part === 1 ) {
 		// 1. Set, refuse nonsense, remove; no limit by default.
 		const h0 = await page();
 		await post( h0, { do: 'cap', month_cap: 'US$ 12,50' } );
@@ -2540,7 +2549,6 @@ const S = {
 		json( wp( 'aitp', 'audit', 'scan', '--minutes=5' ) );
 		setOpt( { month_cap: '5' } );
 		spent( 1 );
-		const zero = () => ev( 'global $wpdb; $n = 0; foreach ($wpdb->get_results("SELECT lang, row_id FROM {$wpdb->prefix}aitp_repair WHERE kind = \'dictionary\'", ARRAY_A) as $r) $n += (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}trp_dictionary_en_us_" . strtolower($r["lang"]) . " WHERE id = " . (int) $r["row_id"] . " AND (status = 0 OR translated = \'\')"); echo wp_json_encode(array("n" => $n));' ).n;
 		await post( await page(), { do: 'fixall' } );
 		let af = {};
 		for ( let i = 0; i < 40; i++ ) {
@@ -2568,6 +2576,92 @@ const S = {
 			finished_after_raising: end.stage === 'done' && end.wrong === 0 && end.fixed > cut.fixed,
 		} );
 
+		} else {
+		wp( 'aitp', 'queue', 'sync' );
+		wp( 'aitp', 'queue', 'start' );
+		json( wp( 'aitp', 'queue', 'run', '--ignore-rate', '--minutes=8' ) );
+		wp( 'aitp', 'queue', 'pause' );
+
+		// 4b. Resets by a person: refused without room; what was reset before the limit was reached is put back.
+		const bad = () => {
+			ev( 'global $wpdb; foreach (array("audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_audit_state","aitp_autofix_state","aitp_autofix_settings","aitp_fixall","aitp_month_cut") as $o) delete_option($o); wp_clear_scheduled_hook("aitp_month_cut"); echo "{}";' );
+			wp( 'eval-file', '/e2e/audit-seed.php', 'seed' );
+			json( wp( 'aitp', 'audit', 'scan', '--minutes=5' ) );
+			return ev( 'echo wp_json_encode(array("ids" => AITP_Audit::ids_for(array("state" => "open", "tier" => "a", "kind" => "dictionary"))));' ).ids;
+		};
+		const ids = bad();
+		setOpt( { month_cap: '5' } );
+		spent( 5 );
+		const no1 = ev( '$r = AITP_Audit::repair($in); echo wp_json_encode(array("reset" => $r["reset"], "blocked" => isset($r["blocked"]) ? $r["blocked"] : ""));', ids );
+		spent( 4.9999 );
+		const no2 = ev( '$r = AITP_Audit::repair($in); echo wp_json_encode(array("reset" => $r["reset"], "blocked" => isset($r["blocked"]) ? $r["blocked"] : ""));', ids );
+		spent( 1 );
+		const yes = ev( '$r = AITP_Audit::repair($in); echo wp_json_encode(array("reset" => $r["reset"], "batch" => $r["batch"]));', ids );
+		const urls = ev( 'echo wp_json_encode(array("urls" => AITP_Audit::batch_urls($in)));', yes.batch ).urls;
+		await fetchRetry( urls[ 0 ].url ); // A visitor opens one of its pages: those rows are translated.
+		const some = zero();
+		const early = ev( 'AITP_Audit::month_cut(); echo wp_json_encode(array("opt" => get_option("aitp_month_cut", "none")));' ).opt;
+		spent( 5 );
+		ev( 'global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_cache"); echo "{}";' ); // Or the page is served from translations made before, without asking for anything.
+		await fetchRetry( urls[ urls.length - 1 ].url );
+		const planned = ev( 'echo wp_json_encode(array("in" => (int) wp_next_scheduled("aitp_month_cut") - time()));' ).in;
+		const cutm = ev( 'AITP_Audit::month_cut(); $i = AITP_Batches::get($in); echo wp_json_encode(array("opt" => get_option("aitp_month_cut"), "partial" => ! empty($i["partial_rollback"]), "open" => array_sum(AITP_Fixall::wrong_by_lang())));', yes.batch );
+		const after = zero();
+		ev( 'wp_clear_scheduled_hook("aitp_month_cut"); echo "{}";' );
+		await fetchRetry( urls[ 0 ].url );
+		const again = ev( 'AITP_Spend::cut_later(); echo wp_json_encode(array("in" => (int) wp_next_scheduled("aitp_month_cut")));' ).in;
+		setOpt( { month_cap: '6' } );
+		const anew = ev( 'echo wp_json_encode(array("done" => AITP_Spend::cut_state()["done"], "opt" => get_option("aitp_month_cut", "none")));' );
+		record( 'spend: rows a person reset are put back when the limit is reached, and no new reset is made', { ids: ids.length, no1, no2, yes, some, early, planned, cutm, after, again, anew }, {
+			refused_at_the_limit: no1.reset === 0 && no1.blocked === 'month_cap',
+			refused_without_room_for_all: no2.reset === 0 && no2.blocked === 'month_cap',
+			allowed_with_room: yes.reset > 0,
+			some_were_waiting: some > 0 && some < yes.reset,
+			nothing_below_the_limit: early === 'none' && some > 0,
+			planned_by_itself: planned > -5 && planned <= 35,
+			put_back: after === 0 && cutm.partial && cutm.open > 0 && cutm.opt.done === true,
+			only_once: again === 0,
+			another_limit_counts_anew: anew.done === false && anew.opt === 'none',
+		} );
+
+		// 4c. Paused by a person in the middle of a batch; going on near the limit; small limits.
+		bad();
+		setOpt( { month_cap: '5' } );
+		spent( 1 );
+		await post( await page(), { do: 'fixall' } );
+		const until = ( ui ) => { let x = {}; for ( let i = 0; i < 40; i++ ) { x = ev( 'AITP_Autofix::step(1); $s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "reason" => $s["reason"], "ui" => $s["batch"] ? (int) $s["batch"]["ui"] : -1, "urls" => $s["batch"] ? count($s["batch"]["urls"]) : 0));' ); if ( x.ui >= ui || x.status !== 'running' ) break; } return x; };
+		const p1 = until( 1 );
+		await post( await page(), { do: 'fix_pause' } );
+		spent( 4.99999 ); // No room for a new batch, but the limit is not reached: the open one may go on.
+		await post( await page(), { do: 'fix_resume' } );
+		const res = ev( 'echo wp_json_encode(array("status" => AITP_Autofix::state()["status"]));' ).status;
+		await post( await page(), { do: 'fix_pause' } );
+		spent( 5 );
+		const hold = zero();
+		const pc = ev( 'AITP_Audit::month_cut(); $s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "batch" => $s["batch"], "result" => $s["history"] ? $s["history"][0]["result"] : ""));' );
+		const none = zero();
+		const small = ev( '$out = array(); $s = AITP_Settings::get(); $one = AITP_Home_Logic::estimate_cost(400, AITP_Spend::counting_price())[1]; foreach (array(0, 5, 19.5, 20.5, 60.5, 500) as $n) { update_option("aitp_usage", array(gmdate("Y-m-d") => array("fr_FR" => array("input" => 0, "output" => 0, "thinking" => 0, "requests" => 1, "usd" => 5 - $n * $one, "pin" => 0, "pout" => 0)))); $out[(string) $n] = array(AITP_Spend::rows(200), AITP_Autofix::month_cap()); } echo wp_json_encode($out);' );
+		record( 'spend: a paused repair is put back too; near the limit it goes on in smaller batches', { p1, res, hold, pc, none, small }, {
+			paused_in_a_batch: p1.ui >= 1 && hold > 0,
+			resume_goes_on_near_the_limit: res === 'running',
+			put_back_while_paused: none === 0 && pc.batch === null && pc.result === 'month_cap' && pc.status === 'stopped',
+			smaller_batches: small[ '500' ][ 0 ] === 200 && small[ '60.5' ][ 0 ] === 60 && small[ '60.5' ][ 1 ] === false && small[ '20.5' ][ 1 ] === false,
+			not_below_twenty_rows: small[ '19.5' ][ 1 ] === true && small[ '5' ][ 1 ] === true && small[ '0' ][ 1 ] === true,
+		} );
+
+		// 4d. At the limit for weeks: page views with new text stay cheap and do not fill the log.
+		spent( 5 );
+		const cheap = ev( `global $wpdb; $wpdb->query("DELETE FROM {$wpdb->options} WHERE option_name LIKE '%aitp_mc_%'"); $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_log");
+			$texts = array(); for ($i = 0; $i < 120; $i++) $texts[] = "Never seen text number $i about frames";
+			$t = AITP_Plugin::instance()->translator(); $t->translate(array("Warm up text"), "en_US", "ja", microtime(true) + 20);
+			$n = $wpdb->num_queries; $r = null; for ($i = 0; $i < 3; $i++) $r = $t->translate($texts, "en_US", "fr_FR", microtime(true) + 20); $q = $wpdb->num_queries - $n;
+			echo wp_json_encode(array("queries_each" => $q / 3, "failed" => array_count_values($r["failed"]), "lines" => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$wpdb->prefix}aitp_log WHERE event = 'call'")));` );
+		record( 'spend: page views at the limit are cheap', cheap, {
+			few_queries: cheap.queries_each <= 12,
+			nothing_translated: cheap.failed.month_cap === 120,
+			one_log_line_per_language: cheap.lines === 2,
+		} );
+
 		// 5. Two processes recording at the same moment: nothing is lost.
 		ev( 'delete_option("aitp_usage"); echo "{}";' );
 		const at = Date.now() / 1000 + 12;
@@ -2579,6 +2673,7 @@ const S = {
 			all_counted: rec.fr === 300 && rec.ja === 300,
 			amount_right: Math.abs( rec.usd - rec.want ) < 1e-6,
 		} );
+		}
 
 		ev( 'global $wpdb; update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); foreach (array("queue","audit","repair","batches") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_state","aitp_queue_sync","aitp_audit_state","aitp_autofix_state","aitp_autofix_settings","aitp_fixall") as $o) delete_option($o); echo "{}";', keep );
 	},
@@ -2702,9 +2797,11 @@ const S = {
 			define("BREEZE_VERSION", "0"); $n = 0; add_action("breeze_clear_all_cache", function () use (&$n) { $n++; });
 			class WpeCommon { public static $n = 0; public static function purge_varnish_cache() { self::$n++; } }
 			define("KINSTA_CACHE_ZONE", "x");
-			$cf = 0; define("CLOUDFLARE_PLUGIN_DIR", "/x"); foreach (apply_filters("cloudflare_purge_everything_actions", array("switch_theme")) as $a) if ($a !== "switch_theme") add_action($a, function () use (&$cf) { $cf++; });
+			$cf = 0; define("CLOUDFLARE_PLUGIN_DIR", "/x"); $cfo = get_option("plugin_specific_cache", null); update_option("plugin_specific_cache", array("id" => "plugin_specific_cache", "value" => "off")); foreach (apply_filters("cloudflare_purge_everything_actions", array("switch_theme")) as $a) if ($a !== "switch_theme") add_action($a, function () use (&$cf) { $cf++; });
 			AITP_Cache_Purge::clear();
-			$out = array("found" => AITP_Cache_Purge::detected());
+			$out = array("cf_off" => AITP_Cache_Purge::detected());
+			update_option("plugin_specific_cache", array("id" => "plugin_specific_cache", "value" => "on"));
+			$out["found"] = AITP_Cache_Purge::detected();
 			for ($i = 0; $i < 3; $i++) AITP_Cache_Purge::urls(array("http://localhost:8088/fr/p$i/"));
 			$out["after_urls"] = $n; $out["planned"] = (int) wp_next_scheduled("aitp_purge_whole") - time();
 			wp_clear_scheduled_hook("aitp_purge_whole"); AITP_Cache_Purge::whole_tick();
@@ -2713,8 +2810,10 @@ const S = {
 			$out["quiet"] = array($n, WpeCommon::$n, $cf); $out["left"] = get_option("aitp_purge_whole", "none"); $out["planned_after"] = wp_next_scheduled("aitp_purge_whole");
 			update_option("aitp_purge_whole", array("first" => time() - 7300, "last" => time() - 5)); AITP_Cache_Purge::whole_tick(); $out["busy_for_hours"] = $n;
 			$out["site"] = AITP_Cache_Purge::site("test"); $out["after_site"] = $n;
+			if ($cfo === null) delete_option("plugin_specific_cache"); else update_option("plugin_specific_cache", $cfo);
 			echo wp_json_encode($out);` );
 		record( 'tools: caches that only clear as a whole are cleared once translating pauses', whole, {
+			cloudflare_only_when_it_listens: whole.cf_off.whole.join() === 'Breeze,WP Engine' && whole.cf_off.whole_only.includes( 'Cloudflare' ),
 			told_apart: whole.found.whole.join() === 'Breeze,Cloudflare,WP Engine' && whole.found.whole_only.join() === 'Kinsta',
 			not_after_every_page: whole.after_urls === 0 && whole.planned > 500 && whole.planned <= 600,
 			waits_until_quiet: whole.too_early === 0 && whole.again > 400,

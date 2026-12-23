@@ -136,3 +136,48 @@ test( 'spending limit: banners', function () {
 	eq( array( 'cap_unpriced' ), AITP_Home_Logic::banners( array_merge( $use, array( 'cap_unpriced' => true ) ) ) );
 	eq( array( 'mt_off' ), AITP_Home_Logic::banners( array_merge( $use, array( 'mt_on' => false, 'month_cap' => true ) ) ), 'nothing is translated anyway' );
 } );
+
+test( 'spending limit: a request without an answer counts as an estimate, for visitors and for the AI check', function () {
+	$late = new AITP_Test_Transport( function () {
+		return array( 'status' => 0, 'headers' => array(), 'body' => '', 'error' => 'cURL error 28: Operation timed out', 'error_type' => 'timeout', 'duration_ms' => 9000 );
+	} );
+	$usage = new AITP_Memory_Usage();
+	$text  = str_repeat( 'Flexible frames for kids. ', 12 );
+	make_translator( $late, array( 'http_timeout' => 30 ), array( 'usage' => $usage ) )->translate( array( $text ), 'en_US', 'fr_FR', microtime( true ) + 9 );
+	eq( 1, count( $usage->rows ), 'cut off by the page view\'s own time' );
+	ok( $usage->rows[0]['input'] > AITP_Text::estimate_tokens( $text ), 'the instructions count too' );
+	ok( $usage->rows[0]['output'] >= AITP_Text::estimate_tokens( $text ) && $usage->rows[0]['output'] < 3 * AITP_Text::estimate_tokens( $text ), 'an answer about as long as the text, not the reserve' );
+	$spend = new AITP_Test_Spend( 100 );
+	$n     = count( $late->calls );
+	make_translator( $late, array( 'http_timeout' => 2 ), array( 'spend' => $spend ) )->translate( array( $text, $text . ' Two' ), 'en_US', 'fr_FR', later() );
+	eq( $n + 1, count( $late->calls ), 'the halves are not sent when the lost request alone reached the limit' );
+	$p = new AITP_Provider_Gemini( array( 'api_key' => 'k', 'model' => 'gemini-3.8-flash' ) );
+	$u = new AITP_Memory_Usage();
+	( new AITP_Pair_Checker( $p, $p->default_caps(), array( 'transport' => $late, 'usage' => $u ) ) )->check( array( '7' => array( 'Frames', 'Montures' ) ), AITP_Languages::info( 'en_US' ), AITP_Languages::info( 'fr_FR' ), later() );
+	eq( 1, count( $u->rows ) );
+	ok( $u->rows[0]['input'] > 100 && $u->rows[0]['output'] === 16 && $u->rows[0]['requests'] === 1 );
+} );
+
+test( 'spending limit: only rows nothing was asked for are put back after a reset by hand', function () {
+	$b    = array( array( 'kind' => 'dictionary', 'lang' => 'ja', 'row_id' => 1 ), array( 'kind' => 'dictionary', 'lang' => 'ja', 'row_id' => 2 ), array( 'kind' => 'dictionary', 'lang' => 'ja', 'row_id' => 3 ) );
+	$cats = array( 'dictionary|ja|1' => 'left', 'dictionary|ja|2' => 'refused', 'dictionary|ja|3' => 'ok' );
+	eq( array( 0 ), array_keys( AITP_Audit_Logic::only_bad( $b, $cats, array( 'left' ) ) ) );
+	eq( array( 0, 1 ), array_keys( AITP_Audit_Logic::only_bad( $b, $cats ) ), 'as before without a choice' );
+} );
+
+class AITP_Test_Ahead_Cache extends AITP_Memory_Cache {
+	public $primed = array();
+	public function prime( array $keys ) {
+		$this->primed[] = count( $keys );
+	}
+}
+
+test( 'translator: stores that can are asked for all texts of a call at once', function () {
+	$tr = new AITP_Test_Transport( function ( $r ) {
+		return gemini_ok( array_map( 'pseudo', req_items( $r )[0] ) );
+	} );
+	$c = new AITP_Test_Ahead_Cache();
+	$r = make_translator( $tr, array(), array( 'cache' => $c ) )->translate( array( 'Alpha frames for men', '', 'Bravo frames for women' ), 'en_US', 'fr_FR', later() );
+	eq( array( 2 ), $c->primed, 'once, without the empty text' );
+	eq( 2, count( $r['translations'] ) );
+} );

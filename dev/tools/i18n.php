@@ -54,6 +54,11 @@ function code_strings( $root, $domain ) {
 		foreach ( $m[1] as $s ) {
 			$found[ str_replace( array( "\\'", '\\\\' ), array( "'", '\\' ), $s ) ] = str_replace( $root . '/', '', $f );
 		}
+		// The same with double quotes (texts with an apostrophe).
+		preg_match_all( '~\b(?:__|_e|esc_html__|esc_html_e|esc_attr__|esc_attr_e)\(\s*"((?:[^"\\\\$]|\\\\.)*)"\s*,\s*\'' . preg_quote( $domain, '~' ) . '\'~', $src, $m );
+		foreach ( $m[1] as $s ) {
+			$found[ po_unescape( $s ) ] = str_replace( $root . '/', '', $f );
+		}
 	}
 	return $found;
 }

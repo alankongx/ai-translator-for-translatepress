@@ -20,6 +20,9 @@ final class AITP_Spend implements AITP_Spend_Limit {
 	/** Source bytes assumed per row of a repair batch, for "is there room for one more batch". */
 	const ROW_BYTES = 400;
 
+	/** WP-Cron hook, and option holding how far it is: see AITP_Audit::month_cut(). */
+	const CUT = 'aitp_month_cut';
+
 	/** @return float US dollars a month, 0 = no limit. */
 	public static function cap() {
 		return (float) AITP_Settings::get()['month_cap'];
@@ -88,6 +91,54 @@ final class AITP_Spend implements AITP_Spend_Limit {
 		return $usd >= $cap;
 	}
 
+	/**
+	 * How many rows of a repair fit under the limit.
+	 *
+	 * @param int $want Rows wanted.
+	 * @return int At most $want; $want without a limit.
+	 */
+	public static function rows( $want ) {
+		$left = self::left();
+		if ( $left === null ) {
+			return (int) $want;
+		}
+		$one = AITP_Home_Logic::estimate_cost( self::ROW_BYTES, self::counting_price() )[1];
+		return $one > 0 ? (int) min( (int) $want, floor( $left / $one ) ) : (int) $want;
+	}
+
+	/**
+	 * The limit stopped something: rows reset by a repair and not translated yet would show the
+	 * original language until next month. Have them put back, once each time the limit is reached.
+	 */
+	public static function cut_later() {
+		if ( self::cut_state()['done'] || wp_next_scheduled( self::CUT ) ) {
+			return;
+		}
+		wp_schedule_single_event( time() + 30, self::CUT ); // What this request used is recorded by then.
+	}
+
+	/** @return array{mark:string,before:int,done:bool} How far putting back has come, for this month and limit. */
+	public static function cut_state() {
+		$mark = gmdate( 'Y-m' ) . '|' . self::cap();
+		$s    = get_option( self::CUT );
+		return is_array( $s ) && isset( $s['mark'], $s['before'], $s['done'] ) && $s['mark'] === $mark ? $s : array( 'mark' => $mark, 'before' => 0, 'done' => false );
+	}
+
+	/**
+	 * The settings were saved: with another limit, the next time it is reached counts anew.
+	 *
+	 * @param mixed $old Settings before.
+	 * @param mixed $new Settings now.
+	 */
+	public static function changed( $old, $new ) {
+		$cap = function ( $s ) {
+			return is_array( $s ) && isset( $s['month_cap'] ) ? (float) $s['month_cap'] : 0.0;
+		};
+		if ( $cap( $old ) !== $cap( $new ) ) {
+			delete_option( self::CUT );
+		}
+	}
+
 	/** @return int Unix time when the limit starts anew. */
 	public static function next_month() {
 		return AITP_Spend_Logic::next_month( time() );
@@ -95,6 +146,10 @@ final class AITP_Spend implements AITP_Spend_Limit {
 
 	/** {@inheritdoc} */
 	public function blocked( array $pending = array() ) {
-		return self::reached( 0, $pending );
+		if ( ! self::reached( 0, $pending ) ) {
+			return false;
+		}
+		self::cut_later();
+		return true;
 	}
 }

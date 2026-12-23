@@ -549,24 +549,24 @@ final class AITP_Admin {
 			$any = $any || $u['requests'] > 0;
 		}
 		echo '<h2>' . esc_html__( 'Tokens and cost (last 7 days, UTC)', 'ai-translator-for-translatepress' ) . '</h2>';
-		echo '<p class="description">' . esc_html__( 'Counted from the provider\'s answers, for comparison with its bill. "Thinking" tokens are billed like output by most providers.', 'ai-translator-for-translatepress' ) . '</p>';
+		echo '<p class="description">' . esc_html__( 'Counted from the provider\'s answers, for comparison with its bill. "Thinking" tokens are billed like output by most providers. A request that got no answer in time counts as an estimate, because most providers bill it too.', 'ai-translator-for-translatepress' ) . '</p>';
 		if ( ! $any ) {
 			echo '<p>' . esc_html__( 'None.', 'ai-translator-for-translatepress' ) . '</p>';
 		} else {
-			echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Day', 'ai-translator-for-translatepress' ) . '</th>' . $head; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			echo '<div class="aitp-scroll"><table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Day', 'ai-translator-for-translatepress' ) . '</th>' . $head; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 			foreach ( $days as $day => $u ) {
 				$c = AITP_Spend_Logic::sum( $all, $day, $price );
 				echo '<tr><td>' . esc_html( $day ) . '</td>' . $cells( $u, $usd( $c[0], $c[1] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in $cells.
 			}
-			echo '</tbody></table>';
+			echo '</tbody></table></div>';
 		}
 		if ( $langs ) {
 			echo '<h2>' . esc_html__( 'Cost by language (this month, UTC)', 'ai-translator-for-translatepress' ) . '</h2>';
-			echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th>' . $head; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
+			echo '<div class="aitp-scroll"><table class="widefat striped"><thead><tr><th scope="col">' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th>' . $head; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped above.
 			foreach ( $langs as $l => $u ) {
 				echo '<tr><td>' . esc_html( self::language_label( $l ) ) . '</td>' . $cells( $u, $usd( $u['usd'], $u['full'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped in $cells.
 			}
-			echo '</tbody></table>';
+			echo '</tbody></table></div>';
 		}
 	}
 
@@ -969,14 +969,14 @@ final class AITP_Admin {
 		foreach ( $pages as $l => $texts ) {
 			$url_of += AITP_Audit::page_of_texts( $l, $texts );
 		}
-		echo '<table class="widefat striped aitp-review"><thead><tr><td class="check-column"><input type="checkbox" aria-label="' . esc_attr__( 'Select all', 'ai-translator-for-translatepress' ) . '" onclick="document.querySelectorAll(\'.aitp-review input[name=\\\'ids[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"></td><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Original', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Translation', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Flags', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Saved', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Correct it', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
+		echo '<table class="widefat striped aitp-review"><thead><tr><td class="check-column"><input type="checkbox" id="aitp-review-all" aria-label="' . esc_attr__( 'Select all', 'ai-translator-for-translatepress' ) . '" onclick="document.querySelectorAll(\'.aitp-review input[name=\\\'ids[]\\\']\').forEach(function(c){c.checked=this.checked;}.bind(this))"> <label class="aitp-phone" for="aitp-review-all">' . esc_html__( 'Select all', 'ai-translator-for-translatepress' ) . '</label></td><th>' . esc_html__( 'Language', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Original', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Translation', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Flags', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Saved', 'ai-translator-for-translatepress' ) . '</th><th>' . esc_html__( 'Correct it', 'ai-translator-for-translatepress' ) . '</th></tr></thead><tbody>';
 		foreach ( $rows as $r ) {
 			$flags = array_map( array( __CLASS__, 'code_label' ), array_filter( explode( ',', $r['flags'] ) ) );
 			$url  = isset( $url_of[ (int) $r['id'] ] ) ? $url_of[ (int) $r['id'] ] : '';
 			$link = $url !== ''
 				? '<a href="' . esc_url( add_query_arg( 'trp-edit-translation', 'true', $url ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Open in the editor', 'ai-translator-for-translatepress' ) . '</a><br><a href="' . esc_url( $url ) . '" target="_blank" rel="noopener">' . esc_html__( 'See the page', 'ai-translator-for-translatepress' ) . '</a>'
 				: '<a href="' . esc_url( add_query_arg( 'trp-string-translation', 'true', home_url( '/' ) ) ) . '" target="_blank" rel="noopener">' . esc_html__( 'Search the text in TranslatePress', 'ai-translator-for-translatepress' ) . '</a>';
-			echo '<tr><th class="check-column"><input type="checkbox" name="ids[]" aria-label="' . esc_attr( AITP_Translator::excerpt( $r['original'], 60 ) ) . '" value="' . (int) $r['id'] . '"></th><td>' . esc_html( self::language_label( $r['target_locale'] ) ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['original'], 400 ) ) . '</td><td>' . esc_html( AITP_Translator::excerpt( $r['translation'], 400 ) ) . '</td><td>' . esc_html( implode( ', ', $flags ) ) . '</td><td>' . ( $r['saved'] ? esc_html__( 'Yes', 'ai-translator-for-translatepress' ) : esc_html__( 'No', 'ai-translator-for-translatepress' ) ) . '</td><td>' . $link . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $link is built from escaped parts.
+			echo '<tr><th class="check-column"><input type="checkbox" name="ids[]" aria-label="' . esc_attr( AITP_Translator::excerpt( $r['original'], 60 ) ) . '" value="' . (int) $r['id'] . '"></th><td data-label="' . esc_attr__( 'Language', 'ai-translator-for-translatepress' ) . '">' . esc_html( self::language_label( $r['target_locale'] ) ) . '</td><td data-label="' . esc_attr__( 'Original', 'ai-translator-for-translatepress' ) . '">' . esc_html( AITP_Translator::excerpt( $r['original'], 400 ) ) . '</td><td data-label="' . esc_attr__( 'Translation', 'ai-translator-for-translatepress' ) . '">' . esc_html( AITP_Translator::excerpt( $r['translation'], 400 ) ) . '</td><td data-label="' . esc_attr__( 'Flags', 'ai-translator-for-translatepress' ) . '">' . esc_html( implode( ', ', $flags ) ) . '</td><td data-label="' . esc_attr__( 'Saved', 'ai-translator-for-translatepress' ) . '">' . ( $r['saved'] ? esc_html__( 'Yes', 'ai-translator-for-translatepress' ) : esc_html__( 'No', 'ai-translator-for-translatepress' ) ) . '</td><td class="aitp-links">' . $link . '</td></tr>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- $link is built from escaped parts.
 		}
 		echo '</tbody></table><p>';
 		if ( $status !== 'done' ) {

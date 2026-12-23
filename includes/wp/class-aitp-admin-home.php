@@ -997,7 +997,7 @@ final class AITP_Admin_Home {
 			if ( $wait && $af['wait_reason'] === 'month_cap' ) {
 				echo esc_html__( 'This month\'s limit does not leave enough for the next ones; fixing goes on next month, or as soon as you raise the limit.', 'ai-translator-for-translatepress' );
 			} elseif ( $wait ) {
-				echo esc_html__( "Today's allowance is used up; fixing goes on tomorrow.", 'ai-translator-for-translatepress' );
+				echo esc_html__( 'Today\'s allowance is used up; fixing goes on tomorrow.', 'ai-translator-for-translatepress' );
 			} elseif ( $stage === 'trial' ) {
 				echo esc_html__( 'First a few are fixed as a trial…', 'ai-translator-for-translatepress' );
 			} else {
@@ -1297,7 +1297,8 @@ final class AITP_Admin_Home {
 				self::set_flash( 'success', __( 'Paused. What was fixed stays fixed.', 'ai-translator-for-translatepress' ) );
 				break;
 			case 'fix_resume':
-				$why = AITP_Autofix::month_cap() ? 'month_cap' : AITP_Autofix::start();
+				// A batch in progress may always go on: at the limit its rows are put back.
+				$why = ! AITP_Autofix::state()['batch'] && AITP_Autofix::month_cap() ? 'month_cap' : AITP_Autofix::start();
 				/* translators: %s: reason */
 				self::set_flash( $why === '' ? 'success' : 'error', $why === '' ? __( 'Fixing again.', 'ai-translator-for-translatepress' ) : sprintf( __( 'Not started: %s', 'ai-translator-for-translatepress' ), self::fix_reason( $why ) ) );
 				break;

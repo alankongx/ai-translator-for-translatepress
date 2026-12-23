@@ -83,7 +83,8 @@ final class AITP_Cache_Purge {
 			};
 		}
 		if ( defined( 'CLOUDFLARE_PLUGIN_DIR' ) ) {
-			$out['Cloudflare'] = ! has_action( 'aitp_purge_cloudflare' ) ? null : function () {
+			// Its plugin ignores the call while both of its cache settings are off.
+			$out['Cloudflare'] = ! has_action( 'aitp_purge_cloudflare' ) || ! self::cloudflare_on() ? null : function () {
 				do_action( 'aitp_purge_cloudflare' ); // phpcs:ignore WordPress.NamingConventions.ValidHookName
 			};
 		}
@@ -95,6 +96,17 @@ final class AITP_Cache_Purge {
 			$out['WP Engine'] = is_callable( array( 'WpeCommon', 'purge_varnish_cache' ) ) ? array( 'WpeCommon', 'purge_varnish_cache' ) : null;
 		}
 		return $out;
+	}
+
+	/** @return bool Whether Cloudflare's plugin clears the cache at all (automatic cache management, or APO). */
+	private static function cloudflare_on() {
+		foreach ( array( 'plugin_specific_cache', 'automatic_platform_optimization' ) as $o ) {
+			$v = get_option( $o );
+			if ( is_array( $v ) && isset( $v['value'] ) && $v['value'] !== false && $v['value'] !== 'off' ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** Translations changed: clear the caches that only clear as a whole when things are quiet again. */

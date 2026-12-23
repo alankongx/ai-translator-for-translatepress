@@ -1033,6 +1033,7 @@ final class AITP_Queue {
 	 */
 	private static function budget_block( array $s, array $set ) {
 		if ( AITP_Spend::reached() ) {
+			AITP_Spend::cut_later();
 			return 'month_cap';
 		}
 		return AITP_Queue_Logic::budget_block( (int) $s['day_bytes'], (int) $set['queue_cap'], self::tp_counter(), AITP_TP_Quota::limit(), (int) $set['reserve'] / 100 );

@@ -88,7 +88,8 @@ class AITP_Fixall {
 		if ( ! $wrong ) {
 			return 'nothing';
 		}
-		if ( AITP_Spend::reached( AITP_Spend::ROW_BYTES * min( self::TRIAL, $wrong ) ) ) {
+		$few = min( AITP_Autofix::MIN_ROWS, $wrong );
+		if ( AITP_Spend::rows( $few ) < $few ) {
 			return 'month_cap';
 		}
 		$before = AITP_Autofix::settings();

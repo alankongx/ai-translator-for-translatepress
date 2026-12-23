@@ -1,12 +1,21 @@
 .aitp-wrap .form-table th { width: 220px; }
 .aitp-wrap .aitp-kv th { font-weight: 600; }
 .aitp-wrap .aitp-log td code { white-space: pre-wrap; word-break: break-word; background: none; padding: 0; }
+.aitp-wrap .aitp-log th:nth-child(1) { width: 150px; }
+.aitp-wrap .aitp-log th:nth-child(2) { width: 190px; }
+.aitp-wrap .aitp-log th:nth-child(3) { width: 130px; }
+.aitp-wrap .aitp-log-filter { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 8px 0 12px; }
+.aitp-wrap .aitp-log-filter label { display: inline-flex; align-items: center; gap: 6px; }
+.aitp-wrap .aitp-warn-text { color: #8a6100; }
+.aitp-wrap .aitp-caps { list-style: disc; margin: 4px 0 8px 20px; }
+.aitp-wrap .aitp-caps li { margin: 2px 0; }
 .aitp-wrap .aitp-level-error td, .aitp-wrap .aitp-level-warning td { background: #fcf0f1; }
 .aitp-wrap .aitp-review td { vertical-align: top; word-break: break-word; }
 .aitp-wrap .aitp-test ul { margin: 0 0 8px 18px; list-style: disc; }
 .aitp-wrap .aitp-hidden { display: none; }
+.aitp-wrap .aitp-phone { display: none; }
 .aitp-button-delete{color:#b32d2e!important;border-color:#b32d2e!important;}
-.aitp-wrap .aitp-audit th:nth-child(2), .aitp-wrap .aitp-audit td:nth-child(2) { width: 64px; word-break: normal; white-space: nowrap; }
+.aitp-wrap .aitp-audit th:nth-child(2), .aitp-wrap .aitp-audit td:nth-child(2) { width: 110px; word-break: normal; }
 .aitp-wrap .aitp-audit th:nth-child(5), .aitp-wrap .aitp-audit td:nth-child(5) { width: 170px; word-break: normal; }
 .aitp-wrap .aitp-audit th:nth-child(6), .aitp-wrap .aitp-audit td:nth-child(6) { width: 110px; word-break: normal; }
 .aitp-wrap .aitp-scroll { max-width: 100%; overflow-x: auto; }
@@ -33,6 +42,22 @@
 .aitp-wrap .aitp-sm .aitp-kv th { width: 220px; }
 .aitp-wrap .aitp-sm td { word-break: break-word; }
 @media screen and (max-width: 782px) {
+	/* The log: one block per line, so that the details are readable on a phone. */
+	.aitp-wrap .aitp-log thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+	.aitp-wrap .aitp-log tr { display: block; padding: 6px 0; }
+	.aitp-wrap .aitp-log td { display: block; padding: 2px 10px; }
+	.aitp-wrap .aitp-log td:empty { display: none; }
+	.aitp-wrap .aitp-log-filter label { flex: 1 1 100%; justify-content: space-between; }
+	/* Texts to look at: one block per text, "Select all" stays on top. */
+	.aitp-wrap .aitp-review thead th { display: none; }
+	.aitp-wrap .aitp-review thead tr, .aitp-wrap .aitp-review tbody tr { display: block; position: relative; padding: 6px 0 6px 40px; }
+	.aitp-wrap .aitp-review thead tr { min-height: 32px; }
+	.aitp-wrap .aitp-review thead .check-column { width: auto; white-space: nowrap; }
+	.aitp-wrap .aitp-review .aitp-phone { display: inline; }
+	.aitp-wrap .aitp-review .check-column { position: absolute; left: 0; top: 4px; }
+	.aitp-wrap .aitp-review tbody td { display: block; padding: 3px 10px; }
+	.aitp-wrap .aitp-review tbody td[data-label]::before { content: attr(data-label) ": "; color: #646970; }
+	.aitp-wrap .aitp-review .aitp-links a { display: inline-block; padding: 6px 0; }
 	.aitp-wrap .aitp-sm .aitp-kv th, .aitp-wrap .aitp-sm .aitp-kv td { display: block; width: auto; }
 	.aitp-wrap .aitp-sm .aitp-kv th { padding-bottom: 0; }
 	.aitp-wrap .aitp-sm .aitp-scroll table { min-width: 560px; }

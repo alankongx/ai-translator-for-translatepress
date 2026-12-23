@@ -33,6 +33,7 @@ final class AITP_Autofix {
 	const LOCK     = 'aitp_autofix_lock';
 	const CRON     = 'aitp_autofix_tick';
 	const HISTORY  = 50;
+	const MIN_ROWS = 20; // Smallest batch the monthly limit may shrink one to.
 
 	/** Hooks. */
 	public static function boot() {
@@ -103,9 +104,35 @@ final class AITP_Autofix {
 		return $s;
 	}
 
-	/** @return bool Whether the monthly spending limit leaves no room for one more batch. */
+	/** @return bool Whether the monthly spending limit leaves no room for even a small batch (a batch shrinks to what fits). */
 	public static function month_cap() {
-		return AITP_Spend::cap() > 0 && AITP_Spend::reached( AITP_Spend::ROW_BYTES * (int) self::settings()['batch'] );
+		$min = min( self::MIN_ROWS, (int) self::settings()['batch'] );
+		return AITP_Spend::rows( $min ) < $min;
+	}
+
+	/**
+	 * The monthly limit was reached while a person had paused the run in the middle of a batch:
+	 * put its rows that were not translated yet back (see cut_batch()). A running one does it itself.
+	 *
+	 * @return bool False: busy, try again.
+	 */
+	public static function month_cut() {
+		if ( ! self::state()['batch'] ) {
+			return true;
+		}
+		if ( ! self::lock( 300 ) ) {
+			return false;
+		}
+		try {
+			$s = self::state();
+			if ( $s['batch'] && AITP_Spend::reached() && empty( AITP_Batches::get( (int) $s['batch']['id'] )['rolled_back'] ) ) {
+				self::cut_batch( $s );
+				return ! self::state()['batch'];
+			}
+		} finally {
+			self::unlock();
+		}
+		return true;
 	}
 
 	/**
@@ -294,11 +321,6 @@ final class AITP_Autofix {
 				}
 
 				if ( ! $s['batch'] ) {
-					if ( self::month_cap() ) {
-						$wait   = self::wait_for_month( $s );
-						$result = 'waiting';
-						break;
-					}
 					$budget = self::budget_block( $s );
 					if ( $budget !== '' ) {
 						$wait   = self::wait_for_tomorrow( $s, $budget );
@@ -308,6 +330,11 @@ final class AITP_Autofix {
 					$r = self::begin_batch( $s );
 					if ( $r === 'done' || $r === 'stopped' ) {
 						$result = $r;
+						break;
+					}
+					if ( $r === 'month_cap' ) {
+						$wait   = self::wait_for_month( self::state() );
+						$result = 'waiting';
 						break;
 					}
 					if ( $r === 'busy' ) {
@@ -339,12 +366,13 @@ final class AITP_Autofix {
 					sleep( $wait );
 					continue;
 				}
+				// Also after the last page: rows it could not translate any more would be judged and left.
+				if ( AITP_Spend::reached() && ( (int) $batch['ui'] < count( $batch['urls'] ) || AITP_Audit::batch_check( (int) $batch['id'], false )['left'] > 0 ) ) {
+					$result = 'waiting';
+					$wait   = self::cut_batch( $s );
+					break;
+				}
 				if ( (int) $batch['ui'] < count( $batch['urls'] ) ) {
-					if ( AITP_Spend::reached() ) {
-						$result = 'waiting';
-						$wait   = self::cut_batch( $s );
-						break;
-					}
 					$budget = self::budget_block( $s );
 					if ( $budget !== '' ) {
 						$wait   = self::wait_for_tomorrow( $s, $budget );
@@ -416,6 +444,7 @@ final class AITP_Autofix {
 		$s['wait_until']  = AITP_Spend::next_month();
 		$s['wait_reason'] = 'month_cap';
 		self::save( $s );
+		self::end_run(); // The wait can last for weeks: what was changed so far must show now.
 		return $s['wait_until'] - time();
 	}
 
@@ -470,7 +499,7 @@ final class AITP_Autofix {
 	 * Pick and reset the next batch.
 	 *
 	 * @param array $s State.
-	 * @return string started | empty | done | stopped | busy.
+	 * @return string started | mapping | empty | done | stopped | busy | month_cap.
 	 */
 	private static function begin_batch( array $s ) {
 		$set = self::settings();
@@ -484,7 +513,8 @@ final class AITP_Autofix {
 			self::stop( 'max_batches' );
 			return 'stopped';
 		}
-		$pick      = AITP_Audit::autofix_pick( $set['languages'], $set['batch'] );
+		$room      = AITP_Spend::rows( $set['batch'] ); // Rows that fit under the monthly limit.
+		$pick      = AITP_Audit::autofix_pick( $set['languages'], max( 1, $room ) );
 		$s['left'] = array( 'structured' => $pick['structured'], 'no_page' => $pick['no_page'] );
 		// Most wrong rows of a language on no known page: read a few of its pages first.
 		$todo = array_values( array_diff( $pick['unmapped'], (array) $s['mapped'] ) );
@@ -515,6 +545,11 @@ final class AITP_Autofix {
 			( new AITP_WP_Log() )->log( 'notice', 'autofix_done', array( 'batches' => $s['batches'], 'rows_ok' => $s['rows_ok'], 'left' => $s['left'] ) );
 			return 'done';
 		}
+		$least = min( count( $pick['ids'] ), self::MIN_ROWS );
+		if ( AITP_Spend::rows( $least ) < $least ) {
+			self::save( $s ); // Something is left to do, and no room under the limit for it.
+			return 'month_cap';
+		}
 		// Load one page of the language first (read only: nothing is translated or saved). When the
 		// site cannot load its own pages now, stop before anything is reset.
 		$check = self::visit_check( $pick['lang'] );
@@ -530,6 +565,9 @@ final class AITP_Autofix {
 		}
 		if ( ! $r['reset'] ) {
 			self::save( $s );
+			if ( ! empty( $r['blocked'] ) && $r['blocked'] === 'month_cap' ) {
+				return 'month_cap'; // Visitors used the rest of the limit meanwhile.
+			}
 			if ( ! empty( $r['blocked'] ) ) {
 				self::stop( $r['blocked'] ); // Checked before anything was reset.
 				return 'stopped';

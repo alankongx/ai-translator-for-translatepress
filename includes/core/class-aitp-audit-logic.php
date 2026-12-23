@@ -529,14 +529,15 @@ final class AITP_Audit_Logic {
 	 *
 	 * @param array $backups Backup rows (kind, lang, row_id, ...).
 	 * @param array $cats    "kind|lang|row id" => category (see AITP_Audit::batch_check()).
+	 * @param string[] $which Categories to restore.
 	 * @return array The backup rows to restore, keys kept.
 	 */
-	public static function only_bad( array $backups, array $cats ) {
+	public static function only_bad( array $backups, array $cats, array $which = self::BAD_ROWS ) {
 		return array_filter(
 			$backups,
-			function ( $b ) use ( $cats ) {
+			function ( $b ) use ( $cats, $which ) {
 				$k = $b['kind'] . '|' . $b['lang'] . '|' . (int) $b['row_id'];
-				return isset( $cats[ $k ] ) && in_array( $cats[ $k ], self::BAD_ROWS, true );
+				return isset( $cats[ $k ] ) && in_array( $cats[ $k ], $which, true );
 			}
 		);
 	}

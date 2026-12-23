@@ -158,7 +158,7 @@ final class AITP_Pair_Checker {
 			$req['not_after'] = $deadline - 5;
 			$req['deadline']  = $deadline;
 			$requests[ $bi ]  = $req;
-			$meta[ $bi ]      = array( 'ids' => $ids, 'bytes' => $bytes );
+			$meta[ $bi ]      = array( 'ids' => $ids, 'bytes' => $bytes, 'sent' => $system . $user );
 		}
 		if ( ! $requests ) {
 			return $out;
@@ -180,6 +180,10 @@ final class AITP_Pair_Checker {
 				if ( $code === 'timeout' ) {
 					$this->quota->commit( $bytes );
 					$out['sent'] += $bytes;
+					if ( $this->usage ) {
+						// May have been processed and billed: the monthly limit counts an estimate.
+						$this->usage->add( (string) $ti['locale'], AITP_Spend_Logic::unanswered( $meta[ $bi ]['sent'], 16 * count( $ids ) ) + array( 'requests' => 1 ) );
+					}
 				} else {
 					$this->quota->release( $bytes );
 				}

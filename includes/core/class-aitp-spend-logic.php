@@ -39,6 +39,32 @@ final class AITP_Spend_Logic {
 	}
 
 	/**
+	 * Tokens of a request that got no answer in time. Most providers finish and charge it all the
+	 * same, so the limit counts it: the text sent, and an answer about as long as the texts.
+	 *
+	 * @param string $sent   Everything sent (instructions and texts).
+	 * @param int    $answer Tokens expected back.
+	 * @return array{input:int,output:int}
+	 */
+	public static function unanswered( $sent, $answer ) {
+		return array( 'input' => AITP_Text::estimate_tokens( (string) $sent ), 'output' => max( 0, (int) $answer ) );
+	}
+
+	/**
+	 * Tokens a translation of these texts takes, roughly.
+	 *
+	 * @param string[] $texts Source texts.
+	 * @return int
+	 */
+	public static function answer_tokens( array $texts ) {
+		$n = 0;
+		foreach ( $texts as $t ) {
+			$n += (int) ceil( 1.3 * AITP_Text::estimate_tokens( (string) $t ) ) + 12;
+		}
+		return $n;
+	}
+
+	/**
 	 * What a usage row cost.
 	 *
 	 * @param array        $row   Row.

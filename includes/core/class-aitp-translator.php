@@ -198,6 +198,7 @@ final class AITP_Translator {
 		// 1. Backoff and cache.
 		$pending = array();
 		$ckeys   = array();
+		$fkeys   = array();
 		foreach ( $texts as $key => $text ) {
 			if ( trim( $text ) === '' ) {
 				$out['failed'][ $key ] = 'empty_source';
@@ -215,15 +216,26 @@ final class AITP_Translator {
 				$out['stats']['fixed']++;
 				continue;
 			}
-			$fkey = self::failure_key( $text, $src, $tgt );
+			$fkeys[ $key ] = self::failure_key( $text, $src, $tgt );
+			$ckeys[ $key ] = $this->cache_key( $text, $src, $tgt, $this->context_signature( $key, $order, $texts ), $prompt_v );
+		}
+		// A page asks for up to 150 texts at once: stores that can, read them all with one query.
+		if ( method_exists( $this->failures, 'prime' ) ) {
+			$this->failures->prime( array_values( $fkeys ) );
+		}
+		if ( method_exists( $this->cache, 'prime' ) ) {
+			$this->cache->prime( array_values( $ckeys ) );
+		}
+		foreach ( $fkeys as $key => $fkey ) {
+			$text = $texts[ $key ];
 			if ( $this->failures->held( $fkey ) ) {
+				unset( $ckeys[ $key ] );
 				$out['failed'][ $key ] = 'held';
 				$out['stats']['held']++;
 				continue;
 			}
-			$ckey           = $this->cache_key( $text, $src, $tgt, $this->context_signature( $key, $order, $texts ), $prompt_v );
-			$ckeys[ $key ]  = $ckey;
-			$cached         = $this->cache->get( $ckey );
+			$ckey   = $ckeys[ $key ];
+			$cached = $this->cache->get( $ckey );
 			if ( is_string( $cached ) ) {
 				$v = $this->validator->check( $text, $cached, $si, $ti );
 				$v_soft = array_diff( $v['soft'], array( AITP_Validator::CONFIRM_IDENTICAL ) );
@@ -417,7 +429,7 @@ final class AITP_Translator {
 				$req['not_after'] = $deadline - (float) $this->opt['min_request_seconds'];
 				$req['deadline']  = $deadline;
 				$requests[ $bi ] = $req;
-				$meta[ $bi ]     = array( 'ids' => $ids, 'bytes' => $bytes, 'caps' => $this->caps, 'max_out' => $max_out, 'cut' => $timeout < $natural - 0.5 );
+				$meta[ $bi ]     = array( 'ids' => $ids, 'bytes' => $bytes, 'caps' => $this->caps, 'max_out' => $max_out, 'cut' => $timeout < $natural - 0.5, 'sent' => $system . $user, 'texts' => $payload );
 			}
 
 			if ( ! $requests ) {
@@ -484,6 +496,12 @@ final class AITP_Translator {
 					continue;
 				}
 				$usage['requests']++;
+				if ( ! empty( $res['error'] ) && $res['error_type'] === 'timeout' ) {
+					// May have been processed and billed: the monthly limit counts an estimate.
+					$lost             = AITP_Spend_Logic::unanswered( $meta[ $bi ]['sent'], AITP_Spend_Logic::answer_tokens( $meta[ $bi ]['texts'] ) );
+					$usage['input']  += $lost['input'];
+					$usage['output'] += $lost['output'];
+				}
 				if ( ! empty( $res['error'] ) && $res['error_type'] === 'timeout' && $meta[ $bi ]['cut'] ) {
 					// Cut off by this call's own deadline, not slow by the provider's standard:
 					// no failure for the provider or the entries; they are sent again next time.

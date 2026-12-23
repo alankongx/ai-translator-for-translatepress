@@ -146,6 +146,7 @@ final class AITP_Admin_Audit {
 			'newer_batch'   => __( 'also reset by a newer repair that is not rolled back yet (roll that one back first, then this one again)', 'ai-translator-for-translatepress' ),
 			'automatic_off'   => __( 'nothing reset: automatic translation is off in TranslatePress, so the rows would stay untranslated', 'ai-translator-for-translatepress' ),
 			'not_configured'  => __( 'nothing reset: API key or model missing', 'ai-translator-for-translatepress' ),
+			'month_cap'       => __( 'nothing reset: there is no room for this many under this month\'s spending limit; raise the limit on the home page, or choose fewer', 'ai-translator-for-translatepress' ),
 			'provider_paused' => __( 'nothing reset: the AI provider is failing and translation is paused; try again when it is back', 'ai-translator-for-translatepress' ),
 			'language_paused' => __( 'not reset: translation of this language is paused after provider errors', 'ai-translator-for-translatepress' ),
 			'tp_keeps'        => __( 'not reset: TranslatePress keeps such text untranslated (addresses, numbers), so it would come back the same', 'ai-translator-for-translatepress' ),

@@ -12,13 +12,39 @@ if ( ! defined( 'ABSPATH' ) ) {
 // phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 
 final class AITP_WP_Cache implements AITP_Cache_Store {
+	/** @var array<string,string|null> Read ahead by prime(); each is used once. */
+	private $ahead = array();
+
+	/**
+	 * Read many entries with few queries; the next get() of each answers from here.
+	 *
+	 * @param string[] $keys Keys.
+	 */
+	public function prime( array $keys ) {
+		global $wpdb;
+		$this->ahead = array();
+		foreach ( array_chunk( array_values( array_unique( $keys ) ), 200 ) as $part ) {
+			$this->ahead += array_fill_keys( $part, null );
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT ckey, translation FROM ' . AITP_Schema::table( 'cache' ) . ' WHERE ckey IN (' . implode( ',', array_fill( 0, count( $part ), '%s' ) ) . ')', $part ), ARRAY_A );
+			foreach ( (array) $rows as $r ) {
+				$this->ahead[ $r['ckey'] ] = (string) $r['translation'];
+			}
+		}
+	}
 	public function get( $key ) {
 		global $wpdb;
+		if ( array_key_exists( $key, $this->ahead ) ) {
+			$v = $this->ahead[ $key ];
+			unset( $this->ahead[ $key ] );
+			return $v;
+		}
 		$v = $wpdb->get_var( $wpdb->prepare( 'SELECT translation FROM ' . AITP_Schema::table( 'cache' ) . ' WHERE ckey = %s', $key ) );
 		return is_string( $v ) ? $v : null;
 	}
 	public function set( $key, $target_locale, $text ) {
 		global $wpdb;
+		unset( $this->ahead[ $key ] );
 		$wpdb->replace(
 			AITP_Schema::table( 'cache' ),
 			array(
@@ -32,13 +58,39 @@ final class AITP_WP_Cache implements AITP_Cache_Store {
 	}
 	public function delete( $key ) {
 		global $wpdb;
+		unset( $this->ahead[ $key ] );
 		$wpdb->delete( AITP_Schema::table( 'cache' ), array( 'ckey' => $key ), array( '%s' ) );
 	}
 }
 
 final class AITP_WP_Failures implements AITP_Failure_Store {
+	/** @var array<string,int> Next try per key, read ahead by prime(); each is used once. */
+	private $ahead = array();
+
+	/**
+	 * Read many entries with few queries; the next held() of each answers from here.
+	 *
+	 * @param string[] $keys Keys.
+	 */
+	public function prime( array $keys ) {
+		global $wpdb;
+		$this->ahead = array();
+		foreach ( array_chunk( array_values( array_unique( $keys ) ), 200 ) as $part ) {
+			$this->ahead += array_fill_keys( $part, 0 );
+			// phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT fkey, next_retry_at FROM ' . AITP_Schema::table( 'failures' ) . ' WHERE fkey IN (' . implode( ',', array_fill( 0, count( $part ), '%s' ) ) . ')', $part ), ARRAY_A );
+			foreach ( (array) $rows as $r ) {
+				$this->ahead[ $r['fkey'] ] = (int) $r['next_retry_at'];
+			}
+		}
+	}
 	public function held( $fkey ) {
 		global $wpdb;
+		if ( array_key_exists( $fkey, $this->ahead ) ) {
+			$next = $this->ahead[ $fkey ];
+			unset( $this->ahead[ $fkey ] );
+			return $next > time();
+		}
 		$next = $wpdb->get_var( $wpdb->prepare( 'SELECT next_retry_at FROM ' . AITP_Schema::table( 'failures' ) . ' WHERE fkey = %s', $fkey ) );
 		return $next !== null && (int) $next > time();
 	}
@@ -91,6 +143,14 @@ final class AITP_WP_Review implements AITP_Review_Store {
 final class AITP_WP_Log implements AITP_Log {
 	public function log( $level, $event, array $data ) {
 		global $wpdb;
+		if ( $event === 'call' && isset( $data['stop_reason'] ) && $data['stop_reason'] === 'month_cap' && empty( $data['requests'] ) && empty( $data['translated'] ) ) {
+			// The monthly limit can last for weeks and every page view with new text comes here: one line an hour per language.
+			$k = 'aitp_mc_' . md5( isset( $data['target'] ) ? (string) $data['target'] : '' );
+			if ( get_transient( $k ) ) {
+				return;
+			}
+			set_transient( $k, 1, HOUR_IN_SECONDS );
+		}
 		$wpdb->insert(
 			AITP_Schema::table( 'log' ),
 			array(

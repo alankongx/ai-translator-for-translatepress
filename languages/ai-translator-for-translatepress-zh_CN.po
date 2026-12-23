@@ -54,10 +54,6 @@ msgstr "设置"
 msgid "AI Translator for TranslatePress needs the TranslatePress plugin to be installed and active."
 msgstr "AI 多语言助手需要先安装并启用 TranslatePress 插件。"
 
-#: includes/wp/class-aitp-admin.php:129
-msgid "The plugin \"HHG for TranslatePress\" is also active. Only one translation engine is used at a time (TranslatePress → Automatic Translation → engine). Deactivate HHG after switching to AI Translator to avoid confusion."
-msgstr "「HHG for TranslatePress」插件也处于启用状态。TranslatePress 同一时间只用一个翻译引擎（TranslatePress → 自动翻译 → 引擎）。把引擎切换到「AI 翻译」后请停用 HHG，以免混淆。"
-
 #: includes/wp/class-aitp-admin.php:132
 msgid "AI Translator: the saved API key can no longer be read (the site's secret keys in wp-config.php changed). Please enter the API key again."
 msgstr "AI 多语言助手：已保存的 API 密钥无法读取（wp-config.php 里的站点密钥变了）。请重新填写 API 密钥。"
@@ -215,10 +211,6 @@ msgstr "加密保存，之后不再显示。只会通过请求头发送到上面
 #: includes/wp/class-aitp-admin.php:305
 msgid "Model"
 msgstr "模型"
-
-#: includes/wp/class-aitp-admin.php:306
-msgid "Model name exactly as the provider writes it, e.g. gemini-3.8-flash, gpt-4.1-mini, deepseek-flash."
-msgstr "按服务商写法填写模型名称，例如 gemini-3.8-flash、gpt-4.1-mini、deepseek-flash。"
 
 #: includes/wp/class-aitp-admin.php:308
 msgid "Thinking"
@@ -396,10 +388,6 @@ msgstr "连接测试失败。"
 msgid "Not translated:"
 msgstr "未翻译："
 
-#: includes/wp/class-aitp-admin.php:388
-msgid "Detected features:"
-msgstr "检测到的功能："
-
 #: includes/wp/class-aitp-admin-queue.php:78
 #: includes/wp/class-aitp-admin.php:433
 msgid "Overview"
@@ -556,21 +544,9 @@ msgstr "最近的例子"
 msgid "Retry all now"
 msgstr "立即全部重试"
 
-#: includes/wp/class-aitp-admin.php:525
-msgid "Recent log"
-msgstr "最近日志"
-
 #: includes/wp/class-aitp-admin.php:527
 msgid "Nothing logged yet."
 msgstr "暂无日志。"
-
-#: includes/wp/class-aitp-admin.php:530
-msgid "Time (UTC)"
-msgstr "时间（UTC）"
-
-#: includes/wp/class-aitp-admin.php:530
-msgid "Event"
-msgstr "事件"
 
 #: includes/wp/class-aitp-admin.php:573
 msgid "translation too short"
@@ -996,10 +972,6 @@ msgstr "翻译哪些内容"
 msgid "Languages"
 msgstr "语言"
 
-#: includes/wp/class-aitp-admin-queue.php:162
-msgid "Languages configured in TranslatePress."
-msgstr "TranslatePress 里设置的语言。"
-
 #: includes/wp/class-aitp-admin-queue.php:164
 msgid "Content"
 msgstr "内容"
@@ -1051,16 +1023,6 @@ msgstr "后台访问一个页面的时间预算（10–40）。"
 #: includes/wp/class-aitp-admin-queue.php:182
 msgid "Save and rebuild page list"
 msgstr "保存并重新生成页面列表"
-
-#. translators: 1: pages, 2: queue entries
-#: includes/wp/class-aitp-admin-queue.php:220
-msgid "Saved. %1$s pages, %2$s page/language combinations in the queue."
-msgstr "已保存。共 %1$s 个页面，%2$s 个页面/语言组合在队列中。"
-
-#. translators: 1: pages, 2: queue entries
-#: includes/wp/class-aitp-admin-queue.php:225
-msgid "Page list rebuilt: %1$s pages, %2$s page/language combinations."
-msgstr "页面列表已重新生成：%1$s 个页面，%2$s 个页面/语言组合。"
 
 #: includes/wp/class-aitp-admin-queue.php:236
 msgid "The queue is running."
@@ -1318,16 +1280,6 @@ msgstr "把选中的译文改回「未翻译」？改之前会先备份，可以
 msgid "Reset selected (backup first)"
 msgstr "改回未翻译（先备份）"
 
-#. translators: %s: maximum number of rows
-#: includes/wp/class-aitp-admin-audit.php:240
-msgid "Reset ALL findings matching the filter (at most %s)? They are backed up first and can be rolled back."
-msgstr "把筛选出的全部问题改回未翻译（最多 %s 条）？改之前会先备份，可以回滚。"
-
-#. translators: %s: maximum number of rows
-#: includes/wp/class-aitp-admin-audit.php:242
-msgid "Reset all matching (at most %s)"
-msgstr "筛选结果全部改回（最多 %s 条）"
-
 #: includes/wp/class-aitp-admin-audit.php:243
 msgid "Not a problem"
 msgstr "不是问题"
@@ -1368,10 +1320,6 @@ msgstr "已回滚"
 #: includes/wp/class-aitp-admin-audit.php:276
 msgid "Download backup"
 msgstr "下载备份"
-
-#: includes/wp/class-aitp-admin-audit.php:278
-msgid "Put the old translations of this repair back? Rows translated manually since then are kept."
-msgstr "把这次修复前的旧译文恢复回去？之后被人工改过的行会保留不动。"
 
 #: includes/wp/class-aitp-admin-audit.php:280
 msgid "Roll back"
@@ -1430,10 +1378,6 @@ msgstr "已备份并改回 %1$s 条译文；%2$s 个页面重新排队。"
 #: includes/wp/class-aitp-admin-audit.php:359
 msgid "Skipped: %s."
 msgstr "跳过：%s。"
-
-#: includes/wp/class-aitp-admin-audit.php:366
-msgid "The backfill queue is paused: start it, or the strings are translated again when visitors open the pages."
-msgstr "补翻队列目前暂停：开启它，或者等访客打开页面时重新翻译。"
 
 #. translators: %s: rows restored
 #: includes/wp/class-aitp-admin-audit.php:373
@@ -1564,9 +1508,6 @@ msgstr "TranslatePress 现在用的不是「AI 翻译」引擎（TranslatePress 
 
 msgid "automatic translation is switched off in TranslatePress"
 msgstr "TranslatePress 的自动翻译已关闭"
-
-msgid "TranslatePress is still translating with the HHG engine (%s). AI Translator is installed but not in use: choose \"AI Translator\" under TranslatePress → Automatic Translation, then deactivate HHG."
-msgstr "TranslatePress 仍在用 HHG 引擎（%s）翻译。AI 多语言助手已安装但没有在用：请在 TranslatePress → 自动翻译里把引擎选为「AI 翻译（Gemini / OpenAI 兼容）」，再停用 HHG。"
 
 msgid "stopped by a person"
 msgstr "人工停止"
@@ -1756,9 +1697,6 @@ msgstr "连不在任何已知页面上的行也改回？不知道它们在哪些
 
 msgid "Also reset rows on no known page (queues every page of their language again)"
 msgstr "连不在已知页面上的行也改回（会把该语言全部页面重新排队）"
-
-msgid "Only rows on a known page are reset: a page TranslatePress links the string to, or a mapped page that shows it. One such page per row is queued again; start the backfill queue (or open those pages, or wait for visitors) to get new translations. Clear CDN or server caches outside WordPress yourself."
-msgstr "只有在已知页面上的行才会被改回：TranslatePress 把这条文字关联到的页面，或做过映射、显示这条文字的页面。每行只挑一个这样的页面重新排队；启动补翻队列（或直接打开这些页面，或等访客访问）就会得到新译文。WordPress 以外的 CDN 或服务器缓存请自己清。"
 
 msgid "Rows on no known page stay as they are: map the pages that show them (tab \"Page map & test journal\"), or tick \"also reset rows on no known page\"."
 msgstr "不在任何已知页面上的行保持原样：先给显示它们的页面做映射（「页面映射与测试记录」标签页），或者勾选「连不在已知页面上的行也改回」。"
@@ -2131,12 +2069,6 @@ msgstr "%1$s（到 %2$s）"
 
 msgid "Languages waiting (answers kept failing the checks)"
 msgstr "暂停中的语言（译文接连没通过校验）"
-
-msgid "Tokens used (last 7 days, UTC)"
-msgstr "Token 用量（最近 7 天，UTC）"
-
-msgid "Counted from the provider's answers, for comparison with its bill. \"Thinking\" tokens are billed like output by most providers."
-msgstr "按接口返回的数字统计，用来和账单对照。多数接口把「思考」Token 按输出计费。"
 
 msgid "Day"
 msgstr "日期"
@@ -3140,20 +3072,8 @@ msgstr "（现在做这一步）"
 msgid "(not yet)"
 msgstr "（还不能做）"
 
-msgid "Connected to %s."
-msgstr "已连上 %s。"
-
-msgid "Open all settings"
-msgstr "打开全部设置"
-
 msgid "The site translates with AI Translator."
 msgstr "网站已经在用 AI 多语言助手翻译。"
-
-msgid "In TranslatePress → Automatic Translation, switch automatic translation on and choose \"AI Translator\"."
-msgstr "到 TranslatePress →「自动翻译」里打开自动翻译，并选「AI 翻译」。"
-
-msgid "Open TranslatePress"
-msgstr "打开 TranslatePress"
 
 msgid "All set. When visitors open a page in another language, it is translated automatically."
 msgstr "好了！访客打开外语页面就会自动翻译。"
@@ -3169,9 +3089,6 @@ msgstr "翻译有事要处理（见上面）。"
 
 msgid "another service"
 msgstr "其它服务"
-
-msgid "AI service: %s"
-msgstr "AI 服务：%s"
 
 msgid "Change"
 msgstr "修改"
@@ -3205,9 +3122,6 @@ msgstr "去设置"
 
 msgid "Saved. Add a language to translate into in TranslatePress first, then test."
 msgstr "已保存。请先在 TranslatePress 里添加要翻译成的语言，再来测试。"
-
-msgid "Connected to %1$s. Tried in: %2$s."
-msgstr "已连上 %1$s，试翻过：%2$s。"
 
 msgid ", "
 msgstr "、"
@@ -3382,9 +3296,6 @@ msgstr "这个网站关掉了 WordPress 自带的定时任务。如果服务器�
 
 msgid "Background tasks are running late: the site has few visitors or its scheduler is blocked. Translating the whole site may move on slowly."
 msgstr "后台任务没按时运行：网站访客少，或者定时任务被拦了。「把全站翻好」可能走得慢。"
-
-msgid "Background tasks run on time."
-msgstr "后台任务按时运行。"
 
 msgid "TranslatePress translates up to about %s characters a day; past that it stops for the day and goes on the next day."
 msgstr "TranslatePress 每天最多翻译约 %s 个字符；超过了当天就停，第二天接着翻。"
@@ -3704,12 +3615,6 @@ msgstr "可以关掉这个页面，检查会在后台接着做。"
 msgid "Fixed %1$s of %2$s."
 msgstr "已修好 %1$s / %2$s 段。"
 
-msgid "First %s are fixed as a trial…"
-msgstr "先修 %s 段试一下……"
-
-msgid "The trial of %s went well; fixing the rest."
-msgstr "先修了 %s 段试，没问题，正在接着修。"
-
 msgid "You can close this page; fixing goes on in the background."
 msgstr "可以关掉这个页面，修复会在后台接着做。"
 
@@ -3770,9 +3675,6 @@ msgstr "另有 %s 段检查也拿不准，最好请懂这门语言的人看看�
 msgid "Fix them all"
 msgstr "全部修好"
 
-msgid "First %s are fixed as a trial; if that goes well, the rest follow. It stops by itself when more than 5%% of what it fixed is still wrong. A backup is made first; translations a person changed or accepted are not touched; you can undo it."
-msgstr "会先修 %s 段试一下，没问题再接着修完。修过的里面仍然不对的超过 5%%，会自己停下。修之前先备份；人工改过或确认过的译文不会动；随时能撤销。"
-
 msgid "Translations left by the translation plugin used before may contain mistakes. A check only looks and changes nothing; it costs nothing."
 msgstr "以前的翻译插件留下的译文里，可能有翻错的。检查一下：只看不改，不花钱。"
 
@@ -3814,9 +3716,6 @@ msgstr "站点地图需要先处理一下。"
 
 msgid "A repair is running; pause it first."
 msgstr "正在修复，请先暂停。"
-
-msgid "Started: first %s are fixed as a trial."
-msgstr "开始了：先修 %s 段试一下。"
 
 msgid "Not started: %s"
 msgstr "没有开始：%s"
@@ -3896,20 +3795,8 @@ msgstr "其他模型（自己填型号）"
 msgid "Model name exactly as the AI service writes it"
 msgstr "照 AI 服务网站上的写法填型号"
 
-msgid "%s (recommended: fast, low cost)"
-msgstr "%s（推荐：快、便宜）"
-
-msgid "%1$s (lowest cost, about 1/%2$s of the price)"
-msgstr "%1$s（最便宜，价钱约为推荐的 1/%2$s）"
-
 msgid "%s (lowest cost)"
 msgstr "%s（最便宜）"
-
-msgid "%1$s (more accurate, about %2$s times the price)"
-msgstr "%1$s（更准，价钱约为推荐的 %2$s 倍）"
-
-msgid "%s (more accurate, costs more)"
-msgstr "%s（更准，贵一些）"
 
 msgid "Type the model name exactly as the AI service writes it (letters, digits, dots and dashes)."
 msgstr "请照 AI 服务网站上的写法填型号（只能有字母、数字、点和横线）。"
@@ -4141,3 +4028,12 @@ msgstr "页面网址，一行一个"
 
 msgid "Part of the address"
 msgstr "网址里的一段"
+
+msgid "nothing reset: there is no room for this many under this month's spending limit; raise the limit on the home page, or choose fewer"
+msgstr "没有重置任何内容：本月花费上限剩下的钱不够翻这么多；可以在首页调高上限，或者少选一些"
+
+msgid "Counted from the provider's answers, for comparison with its bill. \"Thinking\" tokens are billed like output by most providers. A request that got no answer in time counts as an estimate, because most providers bill it too."
+msgstr "按服务商返回的数字统计，方便和它的账单对照。多数服务商把“思考” token 按输出计费。等太久没收到回答的请求按估算计入，因为多数服务商照样收费。"
+
+msgid "Today's allowance is used up; fixing goes on tomorrow."
+msgstr "今天的额度用完了，明天接着修。"

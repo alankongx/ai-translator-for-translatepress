@@ -34,6 +34,8 @@ final class AITP_Audit {
 	/** Hooks. */
 	public static function boot() {
 		add_action( self::CRON, array( __CLASS__, 'tick' ) );
+		add_action( AITP_Spend::CUT, array( __CLASS__, 'month_cut' ), 10, 0 );
+		add_action( 'update_option_' . AITP_Settings::OPTION, array( 'AITP_Spend', 'changed' ), 10, 2 );
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -1105,9 +1107,10 @@ final class AITP_Audit {
 	 * whatever engine TranslatePress uses, and only when automatic translation is on and the
 	 * provider answers; otherwise they would just show the original text.
 	 *
-	 * @return string engine_not_selected | automatic_off | not_configured | provider_paused | ''
+	 * @param int $rows Rows to reset: they must fit under the monthly spending limit.
+	 * @return string engine_not_selected | automatic_off | not_configured | provider_paused | month_cap | ''
 	 */
-	public static function repair_blocker() {
+	public static function repair_blocker( $rows = 1 ) {
 		if ( ! AITP_Plugin::engine_selected() ) {
 			return 'engine_not_selected';
 		}
@@ -1121,8 +1124,62 @@ final class AITP_Audit {
 		if ( $b['status'] !== 'closed' && time() < (int) $b['until'] ) {
 			return 'provider_paused';
 		}
+		if ( AITP_Spend::rows( max( 1, (int) $rows ) ) < max( 1, (int) $rows ) ) {
+			return 'month_cap';
+		}
 		return '';
 	}
+
+	/**
+	 * WP-Cron, after the monthly spending limit was reached: rows reset by a repair that no
+	 * request was made for yet are put back as they were; they are listed again and can be
+	 * repaired next month. Rows translated meanwhile, or refused by the provider, stay.
+	 *
+	 * @param int $seconds Time budget; the rest is done by the next event.
+	 */
+	public static function month_cut( $seconds = 40 ) {
+		if ( ! AITP_Spend::reached() ) {
+			return;
+		}
+		$end  = time() + max( 5, (int) $seconds );
+		$at   = AITP_Spend::cut_state(); // Newest batch first, from where the last event stopped.
+		$wide = false;
+		$sum  = array( 'batches' => 0, 'restored' => 0 );
+		$more = ! AITP_Autofix::month_cut();
+		$auto = AITP_Autofix::state()['batch'];
+		foreach ( $more ? array() : AITP_Batches::since( time() - 45 * DAY_IN_SECONDS ) as $id ) {
+			if ( ( $at['before'] && $id >= $at['before'] ) || ( $auto && (int) $auto['id'] === $id ) ) {
+				continue;
+			}
+			if ( time() >= $end ) {
+				$more = true;
+				break;
+			}
+			if ( self::batch_check( $id, false )['left'] > 0 ) {
+				$r = self::rollback( $id, array( 'only_left' => true, 'site_purge_later' => true ) );
+				if ( ! empty( $r['busy'] ) ) {
+					$more = true;
+					break;
+				}
+				$wide             = $wide || ! empty( $r['wide'] );
+				$sum['restored'] += (int) $r['restored'];
+				$sum['batches']++;
+			}
+			$at['before'] = $id;
+		}
+		if ( $wide ) {
+			AITP_Cache_Purge::site( 'rollback' );
+		}
+		if ( $sum['restored'] ) {
+			( new AITP_WP_Log() )->log( 'notice', 'month_cut', $sum );
+		}
+		$at['done'] = ! $more;
+		update_option( AITP_Spend::CUT, $at, false );
+		if ( $more ) {
+			wp_schedule_single_event( time() + 60, AITP_Spend::CUT );
+		}
+	}
+
 
 	/**
 	 * Back up and reset findings to "not translated", then queue their pages.
@@ -1148,7 +1205,7 @@ final class AITP_Audit {
 	public static function repair( array $ids, array $opts = array() ) {
 		$batch = (int) round( microtime( true ) * 1000 );
 		$out   = array( 'batch' => $batch, 'reset' => 0, 'group' => 0, 'skipped' => array(), 'pages' => 0, 'all_pages' => array(), 'urls' => array(), 'no_page' => array(), 'wide' => false );
-		$why   = self::repair_blocker();
+		$why   = self::repair_blocker( min( count( $ids ), AITP_Audit_Logic::MAX_ACTION_ROWS ) );
 		if ( $why !== '' ) {
 			$out['skipped'][ $why ] = count( $ids );
 			$out['blocked']         = $why;
@@ -1684,11 +1741,12 @@ final class AITP_Audit {
 	 * With $opts['only_bad'] only the rows that did not come out well are restored: still
 	 * untranslated (refused by the engine or not reached) and new translations that fail the
 	 * checks. The other backup rows stay as they are, so the whole batch can still be rolled
-	 * back later.
+	 * back later. With $opts['only_left'] only rows nothing was asked for yet are restored (the
+	 * monthly spending limit came in between).
 	 *
 	 * @param int   $batch Batch id.
-	 * @param array $opts  only_bad (bool), site_purge_later (bool: report 'wide' instead of
-	 *                     clearing the whole cache now).
+	 * @param array $opts  only_bad (bool), only_left (bool), site_purge_later (bool: report 'wide'
+	 *                     instead of clearing the whole cache now).
 	 * @return array{restored:int,skipped:array<string,int>,total?:int} restored and skipped: this round; total: rows of the batch restored by all rounds.
 	 */
 	public static function rollback( $batch, array $opts = array() ) {
@@ -1757,10 +1815,11 @@ final class AITP_Audit {
 		// Rows already handled by an earlier (perhaps cut-off) rollback are skipped: running it again finishes it.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $repair WHERE batch = %d AND restored = ''", (int) $batch ), ARRAY_A );
-		$only = ! empty( $opts['only_bad'] );
+		$left = ! empty( $opts['only_left'] );
+		$only = $left || ! empty( $opts['only_bad'] );
 		if ( $only ) {
 			// Which rows did not come out well (checked now, nothing recorded).
-			$rows = AITP_Audit_Logic::only_bad( $rows, self::batch_check( $batch, true, true, false )['rows'] );
+			$rows = AITP_Audit_Logic::only_bad( $rows, self::batch_check( $batch, ! $left, true, false )['rows'], $left ? array( 'left' ) : AITP_Audit_Logic::BAD_ROWS );
 			$out['only_bad'] = true;
 		}
 		$by = array();
