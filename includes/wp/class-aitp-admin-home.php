@@ -1096,7 +1096,11 @@ final class AITP_Admin_Home {
 			// Stopped because too many came out wrong: the owner looks at the list, then may go on.
 			$may_go_on = $stage === 'stopped' && in_array( (string) AITP_Autofix::state()['reason'], array( 'too_many_failures', 'many_left' ), true );
 			// Stopped by the site, not by the results: nothing to look at first, just try again.
-			$retry     = $stage === 'stopped' && in_array( (string) AITP_Autofix::state()['reason'], array( 'visit_failed', 'visit_signature', 'visit_check', 'search_cut' ), true );
+			$closed    = $stage === 'stopped' && in_array( (string) AITP_Autofix::state()['reason'], array( 'visit_failed', 'visit_signature', 'visit_check' ), true );
+			$retry     = $closed || ( $stage === 'stopped' && AITP_Autofix::state()['reason'] === 'search_cut' );
+			if ( $closed ) {
+				echo '<p><a href="' . esc_url( AITP_Admin::url( 'queue' ) ) . '">' . esc_html__( 'See how to fix it', 'ai-translator-for-translatepress' ) . '</a></p>';
+			}
 			if ( $may_go_on ) {
 				echo '<p>' . esc_html__( 'It stopped so you can look at these first. If they are acceptable, go on; it stops again if the next ones are no better.', 'ai-translator-for-translatepress' ) . '</p>';
 			}

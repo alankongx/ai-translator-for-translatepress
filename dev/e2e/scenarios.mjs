@@ -2543,6 +2543,10 @@ const S = {
 				const v8 = visible( p8.html );
 				ev( '$s = get_option("aitp_autofix_state"); $s["status"] = "stopped"; $s["reason"] = "english_saved"; update_option("aitp_autofix_state", $s); echo "{}";' );
 				const p9 = await page();
+				// Stopped by the site: go on, and where to see how to repair it. Not only a reason.
+				ev( '$s = get_option("aitp_autofix_state"); $s["status"] = "stopped"; $s["reason"] = "visit_check"; update_option("aitp_autofix_state", $s); echo "{}";' );
+				const p10 = await page();
+				const v10 = visible( p10.html );
 				ev( '$s = get_option("aitp_autofix_state"); $s["status"] = "done"; $s["reason"] = ""; update_option("aitp_autofix_state", $s); echo "{}";' );
 				await post( formNonce( p9.html ), { do: 'fix_undo' } );
 				ev( 'foreach (array("aitp_autofix_state", "aitp_autofix_settings", "aitp_fixall") as $o) delete_option($o); echo "{}";' ); // The batch record above is made up.
@@ -2552,7 +2556,8 @@ const S = {
 					paused_card_counts_the_unjudged_batch: shown.stage === 'paused' && open.ok > 0 && shown.stored === s7.fixed - open.ok && shown.shown === s7.fixed && !! m && +m[1].replace( /,/g, '' ) === shown.shown,
 					go_on_after_too_many: /name="do" value="fix_resume"/.test( p8.html ) && /先看看这些/.test( v8 ),
 					no_going_on_after_english_saved: ! /name="do" value="fix_resume"/.test( p9.html ),
-					plain_words: jargon( v6 + ' ' + v8 ).length === 0,
+					go_on_and_help_after_the_site_did_not_open: /name="do" value="fix_resume"/.test( p10.html ) && /看怎么解决/.test( v10 ) && ! /看怎么解决/.test( v8 ),
+					plain_words: jargon( v6 + ' ' + v8 + ' ' + v10 ).length === 0,
 				} );
 			}
 		}
