@@ -221,6 +221,14 @@ final class AITP_Home_Logic {
 	}
 
 	/**
+	 * @param string $m Model, for OpenRouter "maker/model".
+	 * @return string The name shown in the drop-down, without the maker.
+	 */
+	public static function model_short( $m ) {
+		return (string) substr( (string) strrchr( '/' . $m, '/' ), 1 );
+	}
+
+	/**
 	 * How a model is described in the drop-down, against the recommended one's price.
 	 *
 	 * @param string $tag    recommended | cheapest | accurate.

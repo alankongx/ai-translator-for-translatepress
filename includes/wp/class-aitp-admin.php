@@ -124,19 +124,41 @@ final class AITP_Admin {
 	}
 
 	/**
+	 * Print the page's own style or script inside the page itself. With an address, a new build
+	 * is only seen when the browser asks for a new "?ver=": themes and "speed" plugins strip that
+	 * (style_loader_src / script_loader_src), and the browser goes on with the old script. The
+	 * two files are small and only on this page. The address is the fallback when a file cannot be read.
+	 *
+	 * @param string $type style | script.
+	 * @param string $file Path in the plugin.
+	 */
+	private function asset( $type, $file ) {
+		$code = is_readable( AITP_DIR . $file ) ? (string) file_get_contents( AITP_DIR . $file ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$src  = $code === '' ? AITP_URL . $file : false;
+		if ( $type === 'style' ) {
+			wp_register_style( 'aitp-admin', $src, array(), AITP_VERSION ); // Enqueuing alone does not register a handle without an address.
+			wp_enqueue_style( 'aitp-admin' );
+			if ( $code !== '' ) {
+				wp_add_inline_style( 'aitp-admin', $code );
+			}
+			return;
+		}
+		wp_register_script( 'aitp-admin', $src, array(), AITP_VERSION, true );
+		wp_enqueue_script( 'aitp-admin' );
+		if ( $code !== '' ) {
+			wp_add_inline_script( 'aitp-admin', $code );
+		}
+	}
+
+	/**
 	 * @param string $hook Admin page hook.
 	 */
 	public function assets( $hook ) {
 		if ( $hook !== 'settings_page_' . self::PAGE ) {
 			return;
 		}
-		// The file's time in the version: a new build under the same version number is not served from the browser cache.
-		$ver = function ( $f ) {
-			$t = @filemtime( AITP_DIR . $f ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
-			return AITP_VERSION . ( $t ? '.' . $t : '' );
-		};
-		wp_enqueue_style( 'aitp-admin', AITP_URL . 'admin/assets/admin.css', array(), $ver( 'admin/assets/admin.css' ) );
-		wp_enqueue_script( 'aitp-admin', AITP_URL . 'admin/assets/admin.js', array(), $ver( 'admin/assets/admin.js' ), true );
+		$this->asset( 'style', 'admin/assets/admin.css' );
+		$this->asset( 'script', 'admin/assets/admin.js' );
 		$presets = array();
 		foreach ( AITP_Provider_OpenAI::presets() as $k => $p ) {
 			$presets[ $k ] = array( 'base_url' => $p['base_url'], 'model' => $p['model'] );

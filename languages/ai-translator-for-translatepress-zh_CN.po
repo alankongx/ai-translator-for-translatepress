@@ -3922,3 +3922,21 @@ msgstr "停下来是让你先看看这些。觉得可以就接着修；接下来
 
 msgid "AI service: %1$s, model %2$s"
 msgstr "AI 服务：%1$s，模型 %2$s"
+
+msgid "%s (recommended)"
+msgstr "%s（推荐）"
+
+msgid "%s (more accurate)"
+msgstr "%s（更准）"
+
+msgid "The recommended one is fast and low in cost."
+msgstr "推荐的那个又快又便宜。"
+
+msgid "%1$s costs about 1/%2$s as much."
+msgstr "%1$s 的价格约为它的 1/%2$s。"
+
+msgid "%1$s costs about %2$s times as much."
+msgstr "%1$s 的价格约为它的 %2$s 倍。"
+
+msgid "%s costs more."
+msgstr "%s 更贵。"

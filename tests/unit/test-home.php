@@ -278,9 +278,23 @@ test( 'home model drop-down: what was picked or typed', function () {
 } );
 
 test( 'home model drop-down: price against the recommended one', function () {
+	eq( 'deepseek-v4.1-flash', AITP_Home_Logic::model_short( 'deepseek/deepseek-v4.1-flash' ) );
+	eq( 'gpt-6-luna', AITP_Home_Logic::model_short( 'gpt-6-luna' ) );
+	foreach ( AITP_Home_Logic::model_choices() as $list ) {
+		foreach ( array_keys( $list ) as $m ) {
+			eq( true, strlen( AITP_Home_Logic::model_short( $m ) ) <= 23, $m . ': fits a closed drop-down on a phone' );
+		}
+	}
 	eq( array( 'accurate', 2 ), AITP_Home_Logic::model_tag( 'accurate', array( 3.0, 15.0 ), array( 1.5, 7.5 ) ) );
 	eq( array( 'cheapest', 3 ), AITP_Home_Logic::model_tag( 'cheapest', array( 0.3, 2.5 ), array( 1.5, 7.5 ) ) );
 	eq( array( 'cheapest', 0 ), AITP_Home_Logic::model_tag( 'cheapest', array( 1.2, 6.0 ), array( 1.5, 7.5 ) ), 'not much cheaper: no figure' );
 	eq( array( 'accurate', 0 ), AITP_Home_Logic::model_tag( 'accurate', null, array( 1.5, 7.5 ) ), 'price unknown' );
 	eq( array( 'recommended', 0 ), AITP_Home_Logic::model_tag( 'recommended', array( 1.5, 7.5 ), array( 1.5, 7.5 ) ) );
+} );
+
+test( 'admin script and style can be printed inside the page', function () {
+	$dir = dirname( __DIR__, 2 ) . '/admin/assets/';
+	eq( 0, preg_match( '~</(script|style)~i', (string) file_get_contents( $dir . 'admin.js' ) . file_get_contents( $dir . 'admin.css' ) ), 'nothing that would end the tag early' );
+	eq( 0, preg_match( '~url\(|@import~i', (string) file_get_contents( $dir . 'admin.css' ) ), 'no address relative to the style file' );
+	eq( true, filesize( $dir . 'admin.js' ) <= 20480, 'script at most 20 KB' );
 } );

@@ -1153,5 +1153,11 @@ return array (
     'Model name exactly as the provider writes it, e.g. gemini-3.8-flash, gpt-6.1-terra, deepseek-flash.' => '按服务商写法填写模型名称，例如 gemini-3.8-flash、gpt-6.1-terra、deepseek-flash。',
     'It stopped so you can look at these first. If they are acceptable, go on; it stops again if the next ones are no better.' => '停下来是让你先看看这些。觉得可以就接着修；接下来的要是还这样，会再停下。',
     'AI service: %1$s, model %2$s' => 'AI 服务：%1$s，模型 %2$s',
+    '%s (recommended)' => '%s（推荐）',
+    '%s (more accurate)' => '%s（更准）',
+    'The recommended one is fast and low in cost.' => '推荐的那个又快又便宜。',
+    '%1$s costs about 1/%2$s as much.' => '%1$s 的价格约为它的 1/%2$s。',
+    '%1$s costs about %2$s times as much.' => '%1$s 的价格约为它的 %2$s 倍。',
+    '%s costs more.' => '%s 更贵。',
   ),
 );

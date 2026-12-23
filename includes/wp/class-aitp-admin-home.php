@@ -372,8 +372,9 @@ final class AITP_Admin_Home {
 
 	/**
 	 * One "Model" drop-down per service, only the chosen service's shown and sent: the
-	 * recommended model first, then cheaper or more accurate ones with their price against it,
-	 * last "Another model" with a box to type its name.
+	 * recommended model first, then cheaper or more accurate ones, last "Another model" with a
+	 * box to type its name. The prices are compared in a line below: a closed drop-down cuts
+	 * long options off on a phone.
 	 *
 	 * @param array  $services services().
 	 * @param string $cur      Service in use.
@@ -397,36 +398,58 @@ final class AITP_Admin_Home {
 			$rec   = AITP_Home_Logic::price_for( (string) key( $list ), $prices );
 			$id    = 'aitp-h-pick-' . $k;
 			echo '<div class="aitp-field aitp-model-one" data-service="' . esc_attr( $k ) . '"' . ( $on ? '' : ' hidden' ) . '><label for="' . esc_attr( $id ) . '">' . esc_html__( 'Model', 'ai-translator-for-translatepress' ) . '</label>';
-			echo '<select id="' . esc_attr( $id ) . '" name="model_pick"' . ( $on ? '' : ' disabled' ) . '>';
+			$hint = array();
+			echo '<select id="' . esc_attr( $id ) . '" name="model_pick" aria-describedby="aitp-h-hint-' . esc_attr( $k ) . '"' . ( $on ? '' : ' disabled' ) . '>';
 			$first = true;
 			foreach ( $list as $m => $tag ) {
 				$sel = $on && ! $own ? ( $model === $m || ( $model === '' && $first ) ) : ( ! $on && $first );
-				echo '<option value="' . esc_attr( $m ) . '"' . selected( $sel, true, false ) . '>' . esc_html( self::model_option_label( $m, AITP_Home_Logic::model_tag( $tag, AITP_Home_Logic::price_for( $m, $prices ), $rec ) ) ) . '</option>';
+				$name   = AITP_Home_Logic::model_short( $m );
+				$hint[] = self::model_hint( $name, AITP_Home_Logic::model_tag( $tag, AITP_Home_Logic::price_for( $m, $prices ), $rec ) );
+				echo '<option value="' . esc_attr( $m ) . '"' . selected( $sel, true, false ) . '>' . esc_html( self::model_option_label( $name, $tag ) ) . '</option>';
 				$first = false;
 			}
 			echo '<option value="own"' . selected( $own, true, false ) . '>' . esc_html__( 'Another model (type its name)', 'ai-translator-for-translatepress' ) . '</option></select>';
 			echo '<input type="text" class="aitp-model-own" id="aitp-h-own-' . esc_attr( $k ) . '" name="model_own" value="' . esc_attr( $own ? $model : '' ) . '" aria-label="' . esc_attr__( 'Model name', 'ai-translator-for-translatepress' ) . '" placeholder="' . esc_attr__( 'Model name exactly as the AI service writes it', 'ai-translator-for-translatepress' ) . '" spellcheck="false"' . ( $own ? '' : ' hidden' ) . ( $on ? '' : ' disabled' ) . '>';
-			echo '</div>';
+			echo '<p class="aitp-muted" id="aitp-h-hint-' . esc_attr( $k ) . '">' . esc_html( implode( ' ', array_filter( $hint ) ) ) . '</p></div>';
 		}
 	}
 
 	/**
-	 * @param string $model Model.
-	 * @param array  $tag   AITP_Home_Logic::model_tag().
+	 * @param string $name Model name as shown.
+	 * @param string $tag  recommended | cheapest | accurate.
+	 * @return string Short: must fit a closed drop-down on a phone.
+	 */
+	private static function model_option_label( $name, $tag ) {
+		if ( $tag === 'recommended' ) {
+			/* translators: %s: model name */
+			return sprintf( __( '%s (recommended)', 'ai-translator-for-translatepress' ), $name );
+		}
+		if ( $tag === 'cheapest' ) {
+			/* translators: %s: model name */
+			return sprintf( __( '%s (lowest cost)', 'ai-translator-for-translatepress' ), $name );
+		}
+		/* translators: %s: model name */
+		return sprintf( __( '%s (more accurate)', 'ai-translator-for-translatepress' ), $name );
+	}
+
+	/**
+	 * One sentence about a model's price for the line below the drop-down.
+	 *
+	 * @param string $name Model name as shown.
+	 * @param array  $tag  AITP_Home_Logic::model_tag().
 	 * @return string
 	 */
-	private static function model_option_label( $model, array $tag ) {
+	private static function model_hint( $name, array $tag ) {
 		list( $kind, $n ) = $tag;
 		if ( $kind === 'recommended' ) {
-			/* translators: %s: model name */
-			return sprintf( __( '%s (recommended: fast, low cost)', 'ai-translator-for-translatepress' ), $model );
+			return __( 'The recommended one is fast and low in cost.', 'ai-translator-for-translatepress' );
 		}
 		if ( $kind === 'cheapest' ) {
 			/* translators: 1: model name, 2: n in "1/n of the price" */
-			return $n ? sprintf( __( '%1$s (lowest cost, about 1/%2$s of the price)', 'ai-translator-for-translatepress' ), $model, number_format_i18n( $n ) ) : sprintf( __( '%s (lowest cost)', 'ai-translator-for-translatepress' ), $model );
+			return $n ? sprintf( __( '%1$s costs about 1/%2$s as much.', 'ai-translator-for-translatepress' ), $name, number_format_i18n( $n ) ) : '';
 		}
 		/* translators: 1: model name, 2: how many times the price */
-		return $n ? sprintf( __( '%1$s (more accurate, about %2$s times the price)', 'ai-translator-for-translatepress' ), $model, number_format_i18n( $n ) ) : sprintf( __( '%s (more accurate, costs more)', 'ai-translator-for-translatepress' ), $model );
+		return $n ? sprintf( __( '%1$s costs about %2$s times as much.', 'ai-translator-for-translatepress' ), $name, number_format_i18n( $n ) ) : sprintf( __( '%s costs more.', 'ai-translator-for-translatepress' ), $name );
 	}
 
 	/** Results of the stored test of the current settings, one line per language. */

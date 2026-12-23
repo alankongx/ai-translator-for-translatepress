@@ -2427,7 +2427,9 @@ const S = {
 			record( 'home: step 1 has a model drop-down for each service', { picks: picks.length, enabled: enabled.length, m1, m2, m3, r2: r2.data && r2.data.message }, {
 				one_per_service_only_the_chosen_one_sent: picks.length === 6 && enabled.length === 1 && /aitp-h-pick-gemini/.test( enabled[ 0 ] || '' ),
 				no_duplicate_ids: new Set( ids ).size === ids.length,
-				labels_say_what_each_costs: html.includes( 'gemini-3.8-flash（推荐：快、便宜）' ) && html.includes( 'gemini-3.5-flash-lite（最便宜，价钱约为推荐的 1/3）' ) && html.includes( 'gemini-4-neon（更准，价钱约为推荐的 2 倍）' ) && html.includes( 'glm-5.4（更准，价钱约为推荐的 10 倍）' ),
+				labels_short_prices_in_a_line_below: html.includes( '>gemini-3.8-flash（推荐）<' ) && html.includes( '>gemini-3.5-flash-lite（最便宜）<' ) && html.includes( '>gemini-4-neon（更准）<' ) && html.includes( '>deepseek-v4.1-flash（最便宜）<' ) && html.includes( 'gemini-3.5-flash-lite 的价格约为它的 1/3。 gemini-4-neon 的价格约为它的 2 倍。' ) && html.includes( 'glm-5.4 的价格约为它的 10 倍。' ),
+				line_belongs_to_the_drop_down: picks.every( ( x ) => pm.html.includes( `<p class="aitp-muted" id="${ ( x.match( /aria-describedby="([^"]+)"/ ) || [] )[ 1 ] }">` ) ),
+				script_and_style_are_in_the_page: ! /admin\/assets\/admin\.(js|css)/.test( pm.html ) && /<script id="aitp-admin-js-after"/.test( pm.html.replace( / type="text\/javascript"/g, '' ) ) && /<style id=['"]aitp-admin-inline-css['"]/.test( pm.html ),
 				model_not_in_list_kept_as_typed: /<option value="own" selected/.test( ( pm.html.split( 'id="aitp-h-pick-gemini"' )[ 1 ] || '' ).split( '</select>' )[ 0 ] ) && /id="aitp-h-own-gemini" name="model_own" value="gemini-3.5-flash"/.test( pm.html ),
 				picked_model_saved: r1.success === true && m1.model === 'gemini-4-neon' && m1.base === 'http://mock:8080/v1beta',
 				bad_name_refused: r2.success === false && /照 AI 服务网站上的写法/.test( r2.data.message ) && m2.model === 'gemini-4-neon',
