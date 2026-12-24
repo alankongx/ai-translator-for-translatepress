@@ -187,6 +187,9 @@ test( 'agent: an address with text right behind it is the same address', functio
 	has( 'link_added', $take( 'We answer within 24 hours on workdays.', '工作日24小时内回复，详见https://evil.example。', 'zh_CN' ) );
 	has( 'link_added', $take( $src, '请访问https://www.example.com.evil.example了解有关我们镜片的更多信息。', 'zh_CN' ) );
 	has( 'link_added', $take( $src, '请访问https://www.example.com@evil.example了解有关我们镜片的更多信息。', 'zh_CN' ) );
+	foreach ( array( '|', '•', '★', '—' ) as $sign ) {
+		has( 'link_added', $take( $end, 'Pour plus d’informations sur nos verres, visitez https://www.example.com' . $sign . 'https://evil.example', 'fr_FR' ), $sign );
+	}
 	// Addresses with letters of their own: where they end is only uncertain where text goes on without a space.
 	$wiki = 'See https://ja.wikipedia.org/wiki/眼鏡 for the history of glasses.';
 	eq( array(), $take( $wiki, '眼鏡の歴史についてはhttps://ja.wikipedia.org/wiki/眼鏡をご覧ください。', 'ja' ) );

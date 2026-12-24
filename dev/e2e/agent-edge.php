@@ -1057,9 +1057,34 @@ $cases = array(
 		return $out;
 	},
 
+	// The same with sixty in a row, and with one that takes the database long to refuse (somebody else has it locked).
+	'many_rows' => function () use ( $fresh, $dots, $scan, $refuse, $dict, $sums, $waiting ) {
+		$out = array();
+		$ja  = $dict( 'ja' );
+		foreach ( array( 'sixty' => '(?:3[1-9]|[4-8]\d|90)', 'slow' => '100' ) as $k => $ids ) {
+			$fresh();
+			$dots( 5000, 100 );
+			$sum  = $sums();
+			$scan();
+			$b    = AITP_Audit::quick_fix( 300 )['batch'];
+			$okay = $refuse( function ( $q ) use ( $k, $ja, $ids ) {
+				$bad = preg_match( "~^UPDATE `$ja` .* id = $ids AND~s", $q );
+				if ( $bad && $k === 'slow' ) {
+					sleep( 6 );
+				}
+				return $bad;
+			} );
+			$r         = AITP_Audit::rollback( $b );
+			$out[ $k ] = array( 'goes' => array( $r['restored'], $r['failed'] ) );
+			$okay();
+			$out[ $k ] += array( 'then' => AITP_Audit::rollback( $b )['restored'], 'as_before' => $sums() === $sum, 'not_undone' => $waiting() );
+		}
+		return $out;
+	},
+
 	// Texts deleted since the repair: nothing is left to roll back, and the test journal can be undone. Backups of
 	// before 0.8.0, and those of another main language, stay; they do not stand in the way of that either.
-	'gone'      => function () use ( $fresh, $dots, $scan, $dict, $waiting, $wpdb ) {
+	'gone'      => function () use ( $fresh, $dots, $scan, $dict, $sums, $waiting, $wpdb ) {
 		$out = array();
 		$off = function ( $s ) { return array_merge( (array) $s, array( 'machine-translation' => 'no' ) ); }; // The journal is not undone while pages are translated.
 		add_filter( 'option_trp_machine_translation_settings', $off );
@@ -1083,6 +1108,19 @@ $cases = array(
 		}
 		remove_filter( 'option_trp_machine_translation_settings', $off );
 		delete_option( 'aitp_journal_state' );
+		// The table is empty for a while, to be filled again: the backups wait for that.
+		$fresh();
+		$dots( 5000, 5 );
+		$sum = $sums();
+		$scan();
+		$b    = AITP_Audit::quick_fix( 300 )['batch'];
+		$rows = $wpdb->get_results( 'SELECT * FROM ' . $dict( 'ja' ), ARRAY_A );
+		$wpdb->query( 'DELETE FROM ' . $dict( 'ja' ) );
+		$out['empty'] = array( 'skipped' => AITP_Audit::rollback( $b )['skipped'], 'not_undone' => $waiting() );
+		foreach ( $rows as $r ) {
+			$wpdb->insert( $dict( 'ja' ), $r );
+		}
+		$out['empty'] += array( 'then' => AITP_Audit::rollback( $b )['restored'], 'as_before' => $sums() === $sum );
 		return $out;
 	},
 
@@ -1154,6 +1192,60 @@ $cases = array(
 		return $out + array( 'lost' => AITP_Agent::state()['undo']['lost'], 'cleared' => $sums() !== $was && (int) $GLOBALS['wpdb']->get_var( "SELECT COUNT(*) FROM $fr WHERE status <> 0" ) === 0, 'not_undone' => $waiting() );
 	},
 
+	// The database takes no translations for some minutes. Eight texts were changed by one batch, then by another: the
+	// first waits for the second, also when that one was given up for the moment.
+	'undo_waits' => function () use ( $fresh, $plant, $src, $connect, $trust, $refuse, $dict, $sums, $waiting ) {
+		$fresh();
+		$ids = array( 'fr_FR' => array(), 'ja' => array() );
+		foreach ( array_keys( $ids ) as $l ) {
+			for ( $i = 0; $i < 8; $i++ ) {
+				$ids[ $l ][] = $plant( $l, $src( 100 + $i ), "old $l $i", 1 );
+			}
+		}
+		$was = $sums();
+		$connect();
+		$trust();
+		$b0 = (int) round( microtime( true ) * 1000 );
+		for ( $n = 0; $n < 5; $n++ ) {
+			AITP_Batches::save( $b0 + $n, array( 'time' => time(), 'state' => 'done', 'agent' => 1, 'reset' => 8, 'from' => AITP_Audit::default_language(), 'journal' => 0, 'wide' => true ) );
+		}
+		$change = function ( $n, $l, $id ) use ( $b0 ) {
+			$t = AITP_Audit::table_for( 'dictionary', $l );
+			$r = AITP_Audit::rows( $t, array( $id ) )[ $id ];
+			AITP_Audit::backup( $b0 + $n, 'dictionary', $l, $r, 0 );
+			AITP_Audit::write_row( $t, $r, "batch $n" );
+		};
+		foreach ( array( 0, 1 ) as $n ) {
+			foreach ( $ids['fr_FR'] as $id ) {
+				$change( $n, 'fr_FR', $id );
+			}
+		}
+		foreach ( $ids['ja'] as $i => $id ) {
+			$change( 2 + (int) floor( $i / 3 ), 'ja', $id );
+		}
+		$s            = AITP_Agent::state();
+		$s['batches'] = range( $b0, $b0 + 4 );
+		update_option( 'aitp_agent', $s, false );
+		AITP_Agent::undo_start();
+		$fr   = $dict( 'fr_FR' );
+		$ja   = $dict( 'ja' );
+		$okay = $refuse( function ( $q ) use ( $fr, $ja ) { return strpos( $q, "UPDATE `$fr`" ) === 0 || strpos( $q, "UPDATE `$ja`" ) === 0; } );
+		for ( $min = 1; $min <= 40; $min++ ) { // One step a minute, as WP-Cron does.
+			if ( $min === 13 ) {
+				$okay();
+			}
+			if ( AITP_Agent::undo_step( 20 ) ) {
+				break;
+			}
+			$s = AITP_Agent::state();
+			if ( $s['undo']['stuck'] ) {
+				$s['undo']['stuck'] -= 60;
+				update_option( 'aitp_agent', $s, false );
+			}
+		}
+		return array( 'minutes' => $min, 'restored' => AITP_Agent::state()['undo']['restored'], 'lost' => AITP_Agent::state()['undo']['lost'], 'as_before' => $sums() === $was, 'not_undone' => $waiting() );
+	},
+
 	// Another plugin hears of every saved option, and its own query fails: ours is saved all the same.
 	'listener'  => function () use ( $fresh, $plain, $connect, $trust, $work, $undo, $done, $wpdb ) {
 		$fresh();
@@ -1201,14 +1293,16 @@ $cases = array(
 			remove_filter( 'query', $f );
 			$o             = array( 'told' => array_intersect_key( $r, array( 'reset' => 1, 'fixed' => 1, 'blocked' => 1 ) ), 'changed' => $sums() !== $was, 'backups' => $waiting() );
 			$b             = array_keys( AITP_Audit::batches() );
+			$o['from']     = $b ? (array) AITP_Batches::get( $b[0] ) + array( 'from' => '' ) : array( 'from' => '' ); // Its record is there, and knows the main language.
+			$o['from']     = $o['from']['from'];
 			$o['restored'] = $b ? AITP_Audit::rollback( $b[0] )['restored'] : -1;
 			$out[ $k ]     = $o + array( 'as_before' => $sums() === $was );
 		}
 		return $out;
 	},
 
-	// The monthly limit was reached, and the database never answers for one table: the texts of the other language
-	// are put back all the same, and it comes to an end. The same for a batch of the auto repair.
+	// The monthly limit was reached, and the database does not answer for one table: the texts of the other language
+	// are put back all the same, those of this one an hour later. A batch of the auto repair comes to an end too.
 	'month'     => function () use ( $fresh, $plant, $src, $refuse, $dict, $scan, $wpdb, $audit ) {
 		$set   = get_option( 'aitp_settings' );
 		$usage = get_option( AITP_WP_Usage::OPTION );
@@ -1234,11 +1328,12 @@ $cases = array(
 			for ( $i = 1; $i <= 20; $i++ ) {
 				wp_clear_scheduled_hook( AITP_Spend::CUT );
 				AITP_Audit::month_cut();
-				if ( ! wp_next_scheduled( AITP_Spend::CUT ) ) {
+				$next = wp_next_scheduled( AITP_Spend::CUT );
+				if ( ! $next || $next > time() + 1800 ) {
 					break;
 				}
 			}
-			return $i;
+			return array( $i, $next ? 'in an hour' : 'done' );
 		};
 		$out['goes']   = $run();
 		$out['french'] = (int) $wpdb->get_var( 'SELECT status FROM ' . $dict( 'fr_FR' ) . " WHERE id = $fr" );
@@ -1248,7 +1343,8 @@ $cases = array(
 		$out['auto_goes'] = $run();
 		$out['auto_left'] = AITP_Autofix::state()['batch'];
 		$okay();
-		$out['by_hand'] = AITP_Audit::rollback( $ids['ja'] )['restored'];
+		$out['then']     = $run();
+		$out['japanese'] = (int) $wpdb->get_var( 'SELECT status FROM ' . $dict( 'ja' ) . " WHERE id = $ja" );
 		delete_option( AITP_Spend::CUT );
 		wp_clear_scheduled_hook( AITP_Spend::CUT );
 		update_option( 'aitp_settings', $set );

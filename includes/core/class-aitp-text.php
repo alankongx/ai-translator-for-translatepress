@@ -415,8 +415,8 @@ final class AITP_Text {
 
 	/**
 	 * Web and e-mail addresses in a text, to be compared: in lower case, without a "/" or a
-	 * punctuation mark at their end. Right behind letters of a script without spaces another
-	 * address may begin ("https://ja.wikipedia.org/wiki/眼鏡とhttps://example.com").
+	 * punctuation mark at their end. Right behind letters of a script without spaces, or a sign,
+	 * another address may begin ("https://ja.wikipedia.org/wiki/眼鏡とhttps://example.com", "www.a.com|www.b.com").
 	 *
 	 * @param string $s Text (entities are decoded).
 	 * @return string[]
@@ -424,7 +424,7 @@ final class AITP_Text {
 	public static function addresses( $s ) {
 		$out = array();
 		foreach ( self::matches( self::decode_entities( $s ), array( self::URL_REGEX, self::EMAIL_REGEX ) ) as $a ) {
-			foreach ( preg_split( '~(?<=[' . self::NO_SPACE . '])(?=https?://|www\.)~iu', $a ) ?: array( $a ) as $one ) {
+			foreach ( preg_split( '~(?<=[' . self::NO_SPACE . ']|[^\x00-\x7F\p{L}\p{M}\p{N}]|\|)(?=https?://|www\.)~iu', $a ) ?: array( $a ) as $one ) {
 				$out[] = self::bare_address( $one );
 			}
 		}
@@ -469,11 +469,13 @@ final class AITP_Text {
 		if ( preg_match_all( self::NO_ADDRESS, $x, $hits, PREG_OFFSET_CAPTURE ) ) {
 			$ends = $hits[0];
 		}
-		if ( AITP_Languages::runs_on( $lang['script'] ) && preg_match( '~^(?:https?://)?+(?:(?:[a-z0-9\-]+\.)+[a-z]{2,}[.:/?#]|[^/?#]+[/?#])~', $x, $m ) && preg_match_all( '~[' . self::NO_SPACE . ']~u', $x, $hits, PREG_OFFSET_CAPTURE, strlen( $m[0] ) ) ) {
+		if ( AITP_Languages::runs_on( $lang['script'] ) && preg_match( '~^(?:https?://)?+(?:www\.)?+(?:(?:[a-z0-9\-]+\.)+[a-z]{2,}[^a-z0-9\x80-\xFF]|[^/?#]+[/?#])~', $x, $m ) && preg_match_all( '~[' . self::NO_SPACE . ']~u', $x, $hits, PREG_OFFSET_CAPTURE, strlen( $m[0] ) ) ) {
 			$ends = array_merge( $ends, $hits[0] );
 		}
 		foreach ( $ends as $h ) {
-			$out[ self::bare_address( substr( $x, 0, $h[1] ) ) ] = true;
+			$cut = self::bare_address( substr( $x, 0, $h[1] ) );
+			$out[ $cut ] = true;
+			$out[ self::bare_address( rtrim( $cut, '-~&+*=%@_|(' ) ) ] = true; // "https://example.com(官网)".
 		}
 		return $out;
 	}

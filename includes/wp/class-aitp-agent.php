@@ -2226,6 +2226,8 @@ final class AITP_Agent {
 						$u['later'][] = $id;
 					} elseif ( ( $turn || $u['stuck'] ) && AITP_Audit::comes_again( $r, $rest ) ) {
 						$rest[] = $id;
+					} elseif ( AITP_Audit::comes_again( $r, $u['later'] ) ) {
+						$u['later'][] = $id; // It waits for one that was given up for now.
 					}
 					if ( $r['restored'] ) { // The database takes something again: those given up have another go.
 						$rest       = array_merge( $rest, $u['later'] );

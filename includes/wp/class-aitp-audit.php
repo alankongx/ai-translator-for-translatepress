@@ -1438,7 +1438,7 @@ final class AITP_Audit {
 			return;
 		}
 		$end  = time() + max( 5, (int) $seconds );
-		$at   = AITP_Spend::cut_state() + array( 'tries' => 0 ); // Newest batch first, from where the last event stopped.
+		$at   = AITP_Spend::cut_state() + array( 'tries' => 0, 'again' => 0 ); // Newest batch first, from where the last event stopped.
 		$wide = false;
 		$sum  = array( 'batches' => 0, 'restored' => 0 );
 		$more = ! AITP_Autofix::month_cut();
@@ -1478,8 +1478,15 @@ final class AITP_Audit {
 				$more        = true;
 				break;
 			}
+			$at['again']  = $bad ? 1 : $at['again'];
 			$at['before'] = $id;
 			$at['tries']  = 0;
+		}
+		$wait = MINUTE_IN_SECONDS;
+		if ( ! $more && $at['again'] ) { // The others are through: these have another go in an hour.
+			$at   = array( 'before' => 0, 'again' => 0 ) + $at;
+			$more = true;
+			$wait = HOUR_IN_SECONDS;
 		}
 		if ( $wide ) {
 			AITP_Cache_Purge::site( 'rollback' );
@@ -1490,7 +1497,7 @@ final class AITP_Audit {
 		$at['done'] = ! $more;
 		update_option( AITP_Spend::CUT, $at, false );
 		if ( $more ) {
-			wp_schedule_single_event( time() + 60, AITP_Spend::CUT );
+			wp_schedule_single_event( time() + $wait, AITP_Spend::CUT );
 		}
 	}
 
@@ -1573,6 +1580,7 @@ final class AITP_Audit {
 		$repair   = AITP_Schema::table( 'repair' );
 		$held     = AITP_Plugin::breaker()->held_locales();
 		$started  = false;
+		$unsure   = false; // Of a row it is not known whether it was reset.
 		$pages_of = array(); // row key => pages to visit for the row.
 		$purge_of = array(); // row key => known pages showing the row (at most AITP_Pagemap::ROW_PAGES).
 		$all_lang = array(); // Languages with reset rows on no known page.
@@ -1586,7 +1594,7 @@ final class AITP_Audit {
 			}
 		};
 		// Back up one row and reset it. False when it was not reset (counted in skipped).
-		$reset = function ( array $t, array $r, $fid ) use ( &$started, &$out, &$done, $batch, $auto, $only, $wpdb, $audit, $repair, $failures, $skip ) {
+		$reset = function ( array $t, array $r, $fid ) use ( &$started, &$unsure, &$out, &$done, $batch, $auto, $only, $wpdb, $audit, $repair, $failures, $skip ) {
 			$kind = $t['kind'];
 			$lang = $t['lang'];
 			if ( ! $started ) {
@@ -1620,7 +1628,9 @@ final class AITP_Audit {
 			}
 			$n = self::write_row( $t, $r, null );
 			if ( $n !== 1 ) {
-				if ( $n !== null ) {
+				if ( $n === null ) {
+					$unsure = true; // Whether it was reset is not known: the backup stays, and so does the batch.
+				} else {
 					$wpdb->delete( $repair, array( 'id' => $backup_id ) );
 				}
 				if ( ! is_int( $n ) ) {
@@ -1750,7 +1760,7 @@ final class AITP_Audit {
 				}
 			}
 		}
-		if ( $out['reset'] ) {
+		if ( $out['reset'] || $unsure ) {
 			$prev_info    = AITP_Batches::get( $batch );
 			$prev_info    = is_array( $prev_info ) ? $prev_info : array();
 			$visit        = AITP_Audit_Logic::cover_pages( $pages_of );
@@ -1778,7 +1788,7 @@ final class AITP_Audit {
 					'only'      => $only,
 					'wide'      => $out['wide'],
 					'journal'   => isset( $prev_info['journal'] ) ? $prev_info['journal'] : 0,
-				)
+				) + array_intersect_key( $prev_info, array( 'from' => 1 ) )
 			);
 			// Cached copies of the pages showing the rows: cleared in the background, in small steps.
 			$out['purge'] = AITP_Cache_Purge::urls( self::all_urls( $purge_of ) );
@@ -2035,7 +2045,7 @@ final class AITP_Audit {
 		} catch ( AITP_Db_Error $e ) {
 			$mute        = true; // Only thrown before the first row is changed.
 			$out['more'] = true;
-			if ( $started && ! $out['rows'] ) {
+			if ( $started && ! $out['rows'] && ! $held ) {
 				AITP_Batches::delete( $batch );
 			}
 		} finally {
@@ -2625,24 +2635,33 @@ final class AITP_Audit {
 				}
 			}
 			// Is this the table they were changed in? The site may have another main language now. (Not known of
-			// batches made before 0.8.0: then not even half of the texts are there.) If not, they stay, should
-			// that one come back.
-			$other = ! $t || ( isset( $mine['from'] ) ? $kind === 'dictionary' && $mine['from'] !== self::default_language() : 2 * count( $here ) < count( $list ) );
+			// batches made before 0.8.0: then not even half of the texts are there.) Or it is empty, to be filled
+			// again. If not, they stay, should that one come back.
+			$other = ! $t || ! $here || ( isset( $mine['from'] ) ? $kind === 'dictionary' && $mine['from'] !== self::default_language() : 2 * count( $here ) < count( $list ) );
 			$lost  = array(); // Rows the database did not take: an older backup of the same row must not go first.
-			$fails = 0;       // How many since it took one, and seconds spent on them.
-			$secs  = 0.0;
+			$fails = 0;       // How many since it took one.
+			$secs  = 0.0;     // Spent on all of them, but for the slow ones (a row somebody else has locked): how many.
+			$slow  = 0;
 			$sound = false;   // It took some.
+			$mixed = false;
+			$fail  = function ( $id, $from ) use ( &$out, &$lost, &$secs, &$slow ) {
+				$took = microtime( true ) - $from;
+				$out['failed']++;
+				$lost[ $id ] = true;
+				$slow       += $took > 5 ? 1 : 0;
+				$secs       += $took > 5 ? 0 : $took;
+			};
 			$list  = array_values( $list );
 			$total = count( $list );
 			for ( $i = 0; $i < $total; $i++ ) {
-				if ( $fails === 3 && ! $sound ) {
+				if ( ! $sound && ! $mixed && ( $fails >= 3 || $slow ) ) {
 					// Is it only these few, or the whole table? Some from all over the list tell.
 					$list  = array_merge( array_slice( $list, 0, $i ), AITP_Audit_Logic::spread( array_slice( $list, $i ), 8 ) );
-					$fails = 4;
+					$mixed = true;
 				}
 				$b  = $list[ $i ];
 				$id = (int) $b['row_id'];
-				if ( $fails >= ( $sound ? 50 : 12 ) || $secs > 30 || isset( $lost[ $id ] ) ) {
+				if ( $fails >= ( $sound ? 500 : 11 ) || $slow > 1 || $secs > 30 || isset( $lost[ $id ] ) ) {
 					$out['failed']++;
 					continue;
 				}
@@ -2673,9 +2692,7 @@ final class AITP_Audit {
 						// Only its finding cannot be opened again: once more in the next round. Then the text was back
 						// already, and it is left to the next check to find it.
 						if ( ! self::reopen( $t, $b, ! empty( $mine['quick'] ) ) && ( (string) $was['translated'] !== (string) $b['translated'] || (int) $was['status'] !== (int) $b['status'] ) ) {
-							$out['failed']++;
-							$secs       += microtime( true ) - $from;
-							$lost[ $id ] = true;
+							$fail( $id, $from );
 							continue;
 						}
 					}
@@ -2684,10 +2701,8 @@ final class AITP_Audit {
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$n = $block === 'failed' ? false : $wpdb->query( $wpdb->prepare( "UPDATE $repair SET restored = %s WHERE id = %d AND restored = ''", $block === '' ? 'yes' : 'skip:' . $block, (int) $b['id'] ) );
 				if ( $n === false ) {
-					$out['failed']++;
 					$fails++;
-					$secs       += microtime( true ) - $from;
-					$lost[ $id ] = true;
+					$fail( $id, $from );
 					continue;
 				}
 				if ( $block !== '' ) {

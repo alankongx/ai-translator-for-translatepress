@@ -289,7 +289,22 @@ test( 'validator: a sign right behind an address belongs to the sentence, in eve
 			has( 'link_changed', $from( $src, 'You find the complete price list of all lenses from our factory at ' . str_replace( 'example', 'another', $u ) . '. Please contact our sales team at any time.', 'zh_CN', 'en_US' ), 'another website: ' . $u . $sign );
 		}
 	}
+	// "," and the like right behind the bare name of a website.
+	foreach ( array( ',', ';', '!', '-', '~', '&', '+', '(' ) as $sign ) {
+		foreach ( array( 'https://example.com', 'https://www.example.com', 'https://example.com/shop' ) as $u ) {
+			not_has( 'link_changed', $from( '我们工厂所有镜片的完整价目表请见' . $u . $sign . '欢迎随时与我们的销售团队联系', "You find the complete price list of all lenses from our factory at $u. Please contact our sales team at any time.", 'zh_CN', 'en_US' ), $u . $sign );
+		}
+	}
+	// A sign with another address right behind it.
+	foreach ( array( '|', '｜', '•', '—', '★' ) as $sign ) {
+		$src = 'The websites of our two shops: www.example.com' . $sign . 'https://second.example';
+		has( 'link_changed', $from( $src, 'Les sites de nos deux boutiques : www.example.com', 'en_US', 'fr_FR' ), 'the second is lost: ' . $sign );
+		has( 'link_changed', $from( $src, 'Les sites de nos deux boutiques : www.example.com' . $sign . 'https://evil.example', 'en_US', 'fr_FR' ), 'the second is another one: ' . $sign );
+		not_has( 'link_changed', $from( $src, 'Les sites de nos deux boutiques : www.example.com' . $sign . 'https://second.example', 'en_US', 'fr_FR' ), $sign );
+		not_has( 'link_changed', $from( $src, 'Les sites de nos deux boutiques : www.example.com et https://second.example', 'en_US', 'fr_FR' ), $sign );
+	}
 	// The name of a website is never cut short.
+	has( 'link_changed', $from( '更多信息请访问https://www.example.中国。', 'For more information visit https://www.example.公司.', 'zh_CN', 'en_US' ) );
 	has( 'link_changed', $from( '请访问https://眼镜.中国了解我们工厂所有镜片的更多信息。', 'Visit https://眼睛.中国 for more information about all lenses of our factory.', 'zh_CN', 'en_US' ) );
 	not_has( 'link_changed', $from( '更多信息请访问https://www.example.com.详情请咨询我们的销售团队。', 'For more information visit https://www.example.com. Our sales team will be happy to help.', 'zh_CN', 'en_US' ), 'a sentence behind a full stop' );
 	// A "-" that belongs to the address is no dash.

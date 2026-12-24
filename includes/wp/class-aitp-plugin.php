@@ -78,6 +78,7 @@ final class AITP_Plugin {
 		add_filter( 'trp_machine_translation_engines', array( $this, 'add_engine' ), 30 );
 		add_filter( 'trp_automatic_translation_engines_classes', array( $this, 'add_engine_class' ), 30 );
 		add_filter( 'trp_translateable_strings', array( __CLASS__, 'page_text_turn' ), 1, 2 );
+		add_filter( 'pre_update_option_trp_machine_translation_counter', array( 'AITP_TP_Quota', 'write_counter' ), PHP_INT_MAX, 2 );
 		add_action( 'aitp_daily', array( $this, 'daily_cleanup' ) );
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'init', array( __CLASS__, 'remember_shortcodes' ), 999 );

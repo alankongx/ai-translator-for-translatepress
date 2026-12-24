@@ -175,6 +175,25 @@ const S = {
 			partial: ver.status1 > 0 && ver.status1 < ver.rows,
 			no_mismatch: ver.mismatch === 0,
 		} );
+		// TranslatePress sets its counter back on a new day. With a persistent object cache that knows only the 0 of
+		// the day before (here: the same request twice), WordPress writes nothing by itself.
+		const days = json( wp( 'eval', `global $wpdb; $n = 'trp_machine_translation_counter'; $out = array();
+			$l = TRP_Translate_Press::get_trp_instance()->get_component( 'machine_translator_logger' );
+			foreach ( array( 'with', 'with', 'without' ) as $k ) {
+				if ( $k === 'without' ) { remove_all_filters( 'pre_update_option_' . $n ); }
+				$l->increase_counter_with_value( 400000 );
+				update_option( $n, 0 ); // As in maybe_reset_counter_date().
+				$out[] = (int) $l->get_current_counter();
+			}
+			$l->increase_counter_with_value( 5 );
+			$out[] = AITP_TP_Quota::used_today();
+			$wpdb->update( $wpdb->options, array( 'option_value' => 0 ), array( 'option_name' => $n ) ); wp_cache_flush();
+			echo wp_json_encode( array( "days" => $out ) );` ) ).days;
+		record( 'quota: the count of the day before goes on a new day, also with a persistent object cache', { days }, {
+			back_to_zero_every_day: days[ 0 ] === 0 && days[ 1 ] === 0,
+			not_without_the_plugin: days[ 2 ] === 400000,
+			the_card_knows_the_real_number: days[ 3 ] === 400005,
+		} );
 	},
 
 	async concurrent() {
@@ -3818,20 +3837,23 @@ const S = {
 		} );
 		const x = e.old_utf8;
 		const few = e.few_rows;
-		record( 'the check, the rollback and the repair: trouble with a few texts or one table does not hold up the rest', { old_utf8: x, few, silent: e.no_answer, month: e.month }, {
+		record( 'the check, the rollback and the repair: trouble with a few texts or one table does not hold up the rest', { old_utf8: x, few, many: e.many_rows, silent: e.no_answer, month: e.month }, {
 			an_emoji_leaves_no_language_out: [ x.utf8, x.utf8mb4 ].every( ( v ) => v.status === 'done' && v.left.length === 0 && v.rows.join() === '4,5' ) && x.utf8.found.length === 9 && x.utf8.found.join() === x.utf8mb4.found.join(),
 			the_other_texts_are_put_back_at_once: few.rows.goes[ 0 ].join() === '35,5' && few.rows.open[ 0 ] === 5 && few.rows.then === 5,
 			texts_are_back_though_the_list_is_not: few.findings.open.join() === '0,0,0' && few.findings.goes.join( '|' ) === '0,40|40,0|0,0',
+			also_sixty_in_a_row_or_a_slow_one: e.many_rows.sixty.goes.join() === '40,60' && e.many_rows.slow.goes.join() === '99,1' && [ e.many_rows.sixty, e.many_rows.slow ].every( ( v ) => v.as_before && v.not_undone === 0 ),
 			not_the_whole_list_for_nothing: few.all.refused === 66 && few.all.then === 40,
 			whole_in_the_end: [ few.rows, few.findings, few.all ].every( ( v ) => v.as_before && v.not_undone === 0 && v.found_again === 40 ),
-			backup_stays_when_it_is_not_known: [ e.no_answer.reset, e.no_answer.reset_silent, e.no_answer.rule_silent ].every( ( v ) => v.changed && v.backups === 1 && v.restored === 1 && v.as_before ) && e.no_answer.reset.told.reset === 1 && e.no_answer.reset_silent.told.reset === 0 && e.no_answer.rule_silent.told.fixed === 0,
-			month_limit_comes_to_an_end: e.month.reached && e.month.reset.join() === '1,1' && e.month.goes === 6 && e.month.french === 1 && e.month.auto_goes === 10 && e.month.auto_left === null && e.month.by_hand === 1,
+			backup_stays_when_it_is_not_known: [ e.no_answer.reset, e.no_answer.reset_silent, e.no_answer.rule_silent ].every( ( v ) => v.changed && v.backups === 1 && v.restored === 1 && v.from === 'en_US' && v.as_before ) && e.no_answer.reset.told.reset === 1 && e.no_answer.reset_silent.told.reset === 0 && e.no_answer.rule_silent.told.fixed === 0,
+			month_limit_comes_to_an_end: e.month.reached && e.month.reset.join() === '1,1' && e.month.goes.join() === '6,in an hour' && e.month.french === 1 && e.month.auto_goes[ 1 ] === 'in an hour' && e.month.auto_left === null && e.month.then.join() === '1,done' && e.month.japanese === 1,
 		} );
 		const h2 = e.gone;
-		record( 'rollback: texts that are gone, batches in turns, and other plugins', { gone: h2, turns: e.in_turns, undo: e.undo_turns, listener: e.listener }, {
+		record( 'rollback: texts that are gone, batches in turns, and other plugins', { gone: h2, turns: e.in_turns, undo: e.undo_turns, waits: e.undo_waits, listener: e.listener }, {
 			deleted_texts_are_crossed_off: h2.now.restored === 1 && h2.now.skipped.missing === 2 && h2.now.not_undone === 0,
 			or_stay_when_it_may_be_another_table: [ h2.before_080, h2.other_main ].every( ( v ) => v.restored === 1 && v.skipped.not_here === 2 && v.not_undone === 2 ),
 			the_journal_can_be_undone: [ h2.now, h2.before_080, h2.other_main ].every( ( v ) => v.before === 'open_batches' && v.then === '' ),
+			an_empty_table_is_waited_for: h2.empty.skipped.not_here === 5 && h2.empty.not_undone === 5 && h2.empty.then === 5 && h2.empty.as_before,
+			also_one_given_up_is_waited_for: e.undo_waits.as_before && e.undo_waits.lost === 0 && e.undo_waits.not_undone === 0,
 			as_it_began: Object.values( e.in_turns ).filter( ( v ) => typeof v === 'object' ).every( ( v ) => v.text === 'T0' && v.not_undone === 0 ),
 			others_do_not_wait: e.undo_turns.batches === 4 && e.undo_turns.texts === 40 && e.undo_turns.others_first.restored === 20 && e.undo_turns.others_first.left === 2,
 			patient_then_goes_on: e.undo_turns.patient.left === 2 && e.undo_turns.gives_one_up.left === 1 && e.undo_turns.gives_one_up.later === 1,

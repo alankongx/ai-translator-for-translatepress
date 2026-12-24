@@ -304,7 +304,25 @@ final class AITP_TP_Quota implements AITP_Quota {
 	public static function used_today() {
 		$mt = get_option( 'trp_machine_translation_settings', array() );
 		$on = isset( $mt['machine_translation_counter_date'] ) ? (string) $mt['machine_translation_counter_date'] : '';
-		return $on !== '' && $on !== gmdate( 'Y-m-d' ) ? 0 : (int) get_option( 'trp_machine_translation_counter', 0 );
+		return $on !== '' && $on !== gmdate( 'Y-m-d' ) ? 0 : AITP_Queue::tp_counter(); // From the database: get_option() may know an old number.
+	}
+
+	/**
+	 * TranslatePress counts in the database, past the object cache, and sets the number back to 0 with
+	 * update_option() on a new day. A persistent object cache (LiteSpeed, Redis) still holds the 0 of
+	 * the day before, so WordPress finds nothing to change and writes nothing: the number only grows,
+	 * and after some days automatic translation stops for good. Written here in that case.
+	 *
+	 * @param mixed $value New value.
+	 * @param mixed $old   Value as far as the cache knows.
+	 * @return mixed
+	 */
+	public static function write_counter( $value, $old ) {
+		global $wpdb;
+		if ( $value === $old ) {
+			$wpdb->update( $wpdb->options, array( 'option_value' => $value ), array( 'option_name' => 'trp_machine_translation_counter' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
+		return $value;
 	}
 
 	public function reserve( $bytes ) {
