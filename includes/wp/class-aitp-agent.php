@@ -1542,18 +1542,26 @@ final class AITP_Agent {
 		if ( $s['phase'] !== 'undoing' ) {
 			return true;
 		}
-		foreach ( (array) $s['undo']['left'] as $id ) {
-			$r = AITP_Audit::rollback( (int) $id, array( 'site_purge_later' => true ) );
+		$left = (array) $s['undo']['left'];
+		while ( $left ) {
+			$id = (int) reset( $left );
+			$r  = AITP_Audit::rollback( $id, array( 'site_purge_later' => true ) );
 			if ( ! empty( $r['busy'] ) ) {
 				return false;
 			}
 			$left = self::locked(
 				function () use ( $id, $r ) {
 					$s = self::state();
-					if ( $s['phase'] !== 'undoing' || ! in_array( (int) $id, (array) $s['undo']['left'], true ) ) {
-						return array(); // Another request did it.
+					if ( $s['phase'] !== 'undoing' ) {
+						return array(); // Another request finished it.
 					}
-					$s['undo']['left']      = array_values( array_diff( $s['undo']['left'], array( (int) $id ) ) );
+					if ( in_array( $id, $s['undo']['left'], true ) ) {
+						$rest = array_values( array_diff( $s['undo']['left'], array( $id ) ) );
+						if ( AITP_Audit::comes_again( $r, $rest ) ) {
+							$rest[] = $id;
+						}
+						$s['undo']['left'] = $rest;
+					}
 					$s['undo']['restored'] += (int) $r['restored'];
 					$s['undo']['kept']     += array_sum( (array) $r['skipped'] );
 					self::save( $s );
@@ -1569,6 +1577,9 @@ final class AITP_Agent {
 				$s = self::state();
 				if ( $s['phase'] !== 'undoing' ) {
 					return true;
+				}
+				if ( $s['undo']['left'] ) {
+					return false;
 				}
 				$undo = $s['undo'];
 				foreach ( $s['off'] as $l => $n ) {

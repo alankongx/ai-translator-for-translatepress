@@ -1,6 +1,6 @@
 <?php
 /**
- * Test site only. wp eval-file /e2e/agent-seed.php <seed|check|sums>
+ * Test site only. wp eval-file /e2e/agent-seed.php <seed|check|sums|twice>
  *
  * For "Let my own AI translate" (scenario group "agent").
  * seed   After pages were translated: takes the translation away from two thirds of the rows
@@ -9,6 +9,8 @@
  *        taken apart, a translation by a person, a text that is far too long.
  * check  How the planted rows and the emptied ones are now.
  * sums   One checksum per language over id, status and translation (NULL and '' differ).
+ * twice  In the middle of a run: a row that is changed by rule first and by the AI afterwards,
+ *        while the batch of the rule repairs is the one begun later (the one before was full).
  */
 global $wpdb;
 $mode  = isset( $args[0] ) ? $args[0] : 'check';
@@ -17,10 +19,22 @@ $langs = array( 'fr_FR', 'es_MX', 'ja', 'ar', 'de_DE', 'pt_BR' );
 $dict  = function ( $l ) use ( $wpdb ) {
 	return $wpdb->prefix . 'trp_dictionary_en_us_' . strtolower( $l );
 };
+$twice = array( 'The bridge is molded as one flexible piece with the front.', 'ブリッジは前面と一体の柔軟な قطعةとして成形されています。.' );
+if ( $mode === 'twice' ) {
+	$wpdb->insert( $dict( 'ja' ), array( 'original' => $twice[0], 'translated' => $twice[1], 'status' => 1, 'block_type' => 0 ) );
+	$id = (int) $wpdb->insert_id;
+	$f  = AITP_Audit_Logic::check_row( new AITP_Validator( AITP_Settings::rules() ), $twice[0], $twice[1], AITP_Languages::info( 'en_US' ), AITP_Languages::info( 'ja' ) );
+	$wpdb->insert( AITP_Schema::table( 'audit' ), array( 'kind' => 'dictionary', 'lang' => 'ja', 'row_id' => $id, 'original_hash' => sha1( $twice[0] ), 'translated_hash' => sha1( $twice[1] ), 'severity' => $f['severity'], 'codes' => implode( ',', $f['codes'] ), 'details' => wp_json_encode( $f['details'] ), 'source' => 'scan', 'state' => 'open', 'tier' => AITP_Audit_Logic::tier( $f['severity'], $f['codes'] ), 'updated_at' => current_time( 'mysql', true ) ) );
+	$s = get_option( 'aitp_agent' );
+	$s['rule_batch'] = 0;
+	update_option( 'aitp_agent', $s, false );
+	echo wp_json_encode( array( 'id' => $id, 'codes' => $f['codes'] ) );
+	return;
+}
 if ( $mode === 'sums' ) {
 	$out = array();
 	foreach ( $langs as $l ) {
-		$out[ $l ] = md5( implode( "\n", $wpdb->get_col( 'SELECT CONCAT(id, "|", status, "|", IF(translated IS NULL, "NULL", MD5(translated))) FROM ' . $dict( $l ) . ' ORDER BY id' ) ) );
+		$out[ $l ] = md5( implode( "\n", $wpdb->get_col( 'SELECT CONCAT(id, "|", status, "|", IF(translated IS NULL, "NULL", MD5(translated))) FROM ' . $dict( $l ) . ' WHERE original <> "' . esc_sql( $twice[0] ) . '" ORDER BY id' ) ) );
 	}
 	echo wp_json_encode( $out );
 	return;

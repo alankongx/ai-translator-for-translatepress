@@ -3547,9 +3547,11 @@ const S = {
 		let n = 0;
 		let maxBytes = 0;
 		let end = x;
+		let dbl = null; // A row changed twice in batches that are open at the same time.
 		const seen = {};
 		while ( ( x.pack || x.wait ) && n < 80 ) {
 			n++;
+			if ( ! dbl && end.saved ) dbl = seedc( 'twice' );
 			if ( x.wait ) { x = await tool( key, 'next' ); end = x; continue; }
 			maxBytes = Math.max( maxBytes, x.bytes || JSON.stringify( x ).length );
 			for ( const i of x.items ) seen[ x.code + ':' + i.id ] = i.text;
@@ -3572,6 +3574,8 @@ const S = {
 		wp( 'aitp', 'audit', 'scan', '--minutes=5' );
 		const c3 = ev( 'echo wp_json_encode(array("wrong" => AITP_Fixall::wrong_by_lang()));' );
 		const p_ = c2.plant;
+		const DBL = `global $wpdb; echo wp_json_encode(array("now" => $wpdb->get_var("SELECT translated FROM " . ${ T( 'ja' ) } . " WHERE id = " . (int) $in), "kept" => $wpdb->get_results("SELECT batch, translated, restored FROM " . AITP_Schema::table("repair") . " WHERE lang = 'ja' AND row_id = " . (int) $in . " ORDER BY id", ARRAY_A)));`;
+		const dbl1 = ev( DBL, dbl.id );
 		record( 'own AI: to the end', { packs: n, poison, left, askedAbout, maxBytes, end, state: { ...s8, tools: undefined }, open: c2.open, wrong: c2.wrong, plant: Object.fromEntries( Object.entries( p_ ).map( ( [ k, v ] ) => [ k, [ v.status, String( v.text ).slice( 0, 60 ) ] ] ) ) }, {
 			finished: end.stop === true && /Everything is done/.test( end.say ) && s8.phase === 'done' && stage( h6 ) === 'done',
 			nothing_left: Object.values( s8.todo.new ).every( ( v ) => v === 0 ) && Object.values( s8.todo.fix ).every( ( v ) => v === 0 ),
@@ -3581,6 +3585,7 @@ const S = {
 			nothing_wrong_by_the_same_rules: c2.wrong.length === 0 && Object.keys( c3.wrong ).length === 0,
 			never_handed_out: [ 'code', 'json', 'form', 'part', 'long', 'person' ].every( ( k ) => p_[ k ].as_it_was && ! seen[ seed.plant[ k ].lang + ':' + seed.plant[ k ].id ] ),
 			wrong_one_repaired: p_.english.status === 1 && p_.english.text !== 'Our testing lab checks every single delivery of lenses.',
+			rule_first_then_the_ai: dbl.codes.join() === 'foreign_script,extra_period' && dbl1.kept.length === 2 && dbl1.kept[ 1 ].translated + '.' === dbl1.kept[ 0 ].translated && +dbl1.kept[ 0 ].batch > +dbl1.kept[ 1 ].batch && ! /قطعة/.test( dbl1.now ),
 			by_rule: p_.rule.text === '子供には紫外線を遮断するレンズが必要です。' && p_.sku.text === 'OK-A7732',
 			address_kept: p_.link.text.includes( 'href="https://example.com/a%20b/care-guide"' ),
 			entities_decoded_for_the_ai: Object.values( seen ).concat( packs.flatMap( ( k ) => k.items.map( ( i ) => i.text ) ) ).every( ( t ) => ! /&amp;|&#8217;/.test( t ) ),
@@ -3600,11 +3605,13 @@ const S = {
 		// Two rows were changed by "somebody else" in step 7: put back by hand for the comparison.
 		const restoreTheirs = ev( `global $wpdb; $t = ${ T( q3.code ) }; foreach ($in as $id) { $e = ((int) $id) % 3 === 0 ? "NULL" : "''"; $wpdb->query("UPDATE $t SET translated = $e, status = 0 WHERE id = " . (int) $id); } echo "{}";`, [ m1.id, m2.id ] );
 		const after2 = seedc( 'sums' );
+		const dbl2 = ev( DBL, dbl.id );
 		record( 'own AI: the list of changes, and undoing all of it', { csv: [ csv.type, csv.body.split( '\n' ).length, changed ], undo: s9.undo, stage: ( u.data.html.match( /data-stage="(\w+)"/ ) || [] )[ 1 ], differs: Object.keys( before ).filter( ( l ) => after2[ l ] !== before[ l ] ) }, {
 			list: /text\/csv/.test( csv.type ) && csv.body.split( '\n' ).length > changed * 0.9,
 			nothing_handed_out_meanwhile: whileUndo.stop === true && ! whileUndo.pack,
 			undone: s9.phase === 'undone' && s9.undo.restored === changed && s9.undo.kept === 0,
 			byte_for_byte: !! restoreTheirs && JSON.stringify( after2 ) === JSON.stringify( before ),
+			changed_twice_and_back_to_the_first: dbl2.now === dbl1.kept[ 0 ].translated,
 			only_ours: Object.keys( before ).every( ( l ) => l === q3.code || after[ l ] === before[ l ] ),
 			counted_again: Object.values( s9.todo.new ).every( ( v ) => v > 0 ),
 		} );

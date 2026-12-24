@@ -2045,7 +2045,9 @@ final class AITP_Audit {
 		$out  = array( 'batches' => array(), 'left' => array(), 'restored' => 0, 'skipped' => array() );
 		$end  = time() + max( 5, (int) $seconds );
 		$wide = false;
-		foreach ( AITP_Batches::since( (int) $since, (bool) $auto_only ) as $id ) {
+		$todo = AITP_Batches::since( (int) $since, (bool) $auto_only );
+		while ( $todo ) {
+			$id = array_shift( $todo );
 			if ( time() >= $end ) {
 				$out['left'][] = $id;
 				continue;
@@ -2056,7 +2058,11 @@ final class AITP_Audit {
 				$out['left'][] = $id;
 				continue;
 			}
-			$out['batches'][] = $id;
+			if ( self::comes_again( $r, $todo ) ) {
+				$todo[] = $id;
+			} else {
+				$out['batches'][] = $id;
+			}
 			$out['restored'] += (int) $r['restored'];
 			foreach ( $r['skipped'] as $k => $n ) {
 				$out['skipped'][ $k ] = ( isset( $out['skipped'][ $k ] ) ? $out['skipped'][ $k ] : 0 ) + (int) $n;
@@ -2068,6 +2074,23 @@ final class AITP_Audit {
 		}
 		( new AITP_WP_Log() )->log( 'notice', 'rollback_since', array( 'since' => (int) $since, 'auto_only' => (bool) $auto_only ) + $out );
 		return $out;
+	}
+
+	/**
+	 * Two batches can be open at the same time (repairs by rule, and what the owner's own AI
+	 * translates), and each may hold the last change of some rows. When several batches are rolled
+	 * back, one whose rows wait for another that is still to come is done once more after it.
+	 *
+	 * @param array $r    Result of rollback(). Rows that wait are not counted as kept.
+	 * @param int[] $rest Batches still to come.
+	 * @return bool
+	 */
+	public static function comes_again( array &$r, array $rest ) {
+		if ( empty( $r['newer'] ) || ! array_intersect( $r['newer'], $rest ) ) {
+			return false;
+		}
+		unset( $r['skipped']['newer_batch'] );
+		return true;
 	}
 
 	/**
@@ -2085,8 +2108,9 @@ final class AITP_Audit {
 			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		}
 		// Rows already handled by an earlier (perhaps cut-off) rollback are skipped: running it again finishes it.
+		// The last change first, should a batch have changed a row twice.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $repair WHERE batch = %d AND restored = ''", (int) $batch ), ARRAY_A );
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT * FROM $repair WHERE batch = %d AND restored = '' ORDER BY id DESC", (int) $batch ), ARRAY_A );
 		$left = ! empty( $opts['only_left'] );
 		$only = $left || ! empty( $opts['only_bad'] );
 		if ( $only ) {
@@ -2109,11 +2133,11 @@ final class AITP_Audit {
 			list( $kind, $lang ) = explode( '|', $k );
 			$t                   = self::table_for( $kind, $lang );
 			$cur                 = $t ? self::rows( $t, wp_list_pluck( $list, 'row_id' ) ) : array();
-			$newer               = self::newer_batches( $kind, $lang, (int) $batch, wp_list_pluck( $list, 'row_id' ) );
+			$newer               = self::newer_batches( $kind, $lang, (int) $batch, $list );
 			$acc                 = self::accepted( $kind, $lang, wp_list_pluck( $list, 'row_id' ) );
 			foreach ( $list as $b ) {
 				if ( isset( $newer[ (int) $b['row_id'] ] ) ) {
-					// A newer repair, not rolled back yet, also reset this row: its backup holds the text in
+					// A later repair, not rolled back yet, also changed this row: its backup holds the text in
 					// between. Left for a later round (not marked), after that batch is rolled back.
 					$out['skipped']['newer_batch'] = ( isset( $out['skipped']['newer_batch'] ) ? $out['skipped']['newer_batch'] : 0 ) + 1;
 					$out['newer'][ $newer[ (int) $b['row_id'] ] ] = true;
@@ -2165,6 +2189,7 @@ final class AITP_Audit {
 				if ( $r && $t ) {
 					$restored[ $kind . '|' . $lang ][ (int) $r['id'] ] = $r;
 				}
+				$cur[ (int) $b['row_id'] ]       = array( 'translated' => $b['translated'], 'status' => $b['status'] ) + $r;
 				$marked[ $kind . '|' . $lang ][] = (int) $b['row_id'];
 				$out['restored']++;
 			}
@@ -2222,23 +2247,31 @@ final class AITP_Audit {
 	}
 
 	/**
-	 * Newer repair batches that reset some of these rows and are not rolled back for them.
+	 * Other batches that changed some of these rows later and are not rolled back for them. The
+	 * backups tell which change came later, not the batches: of two that were open at the same time,
+	 * the one begun first may have changed a row last.
 	 *
-	 * @param string $kind    Table kind.
-	 * @param string $lang    Language.
-	 * @param int    $batch   This batch.
-	 * @param int[]  $row_ids Rows.
-	 * @return array<int,int> row id => newest such batch
+	 * @param string  $kind    Table kind.
+	 * @param string  $lang    Language.
+	 * @param int     $batch   This batch.
+	 * @param array[] $backups Its backup rows (id, row_id).
+	 * @return array<int,int> row id => batch of the last change
 	 */
-	private static function newer_batches( $kind, $lang, $batch, array $row_ids ) {
+	private static function newer_batches( $kind, $lang, $batch, array $backups ) {
 		global $wpdb;
-		$out = array();
-		$ids = array_values( array_filter( array_map( 'intval', $row_ids ) ) );
-		foreach ( array_chunk( $ids, 500 ) as $chunk ) {
+		$out  = array();
+		$mine = array();
+		foreach ( $backups as $b ) {
+			$mine[ (int) $b['row_id'] ] = max( (int) $b['id'], isset( $mine[ (int) $b['row_id'] ] ) ? $mine[ (int) $b['row_id'] ] : 0 );
+		}
+		unset( $mine[0] );
+		foreach ( array_chunk( $mine, 500, true ) as $chunk ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-			$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT row_id, MAX(batch) AS b FROM ' . AITP_Schema::table( 'repair' ) . " WHERE lang = %s AND kind = %s AND batch > %d AND restored = '' AND row_id IN (" . implode( ',', $chunk ) . ') GROUP BY row_id', (string) $lang, (string) $kind, (int) $batch ), ARRAY_A );
+			$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, row_id, batch FROM ' . AITP_Schema::table( 'repair' ) . " WHERE lang = %s AND kind = %s AND batch <> %d AND id > %d AND restored = '' AND row_id IN (" . implode( ',', array_keys( $chunk ) ) . ') ORDER BY id', (string) $lang, (string) $kind, (int) $batch, min( $chunk ) ), ARRAY_A );
 			foreach ( $rows as $r ) {
-				$out[ (int) $r['row_id'] ] = (int) $r['b'];
+				if ( (int) $r['id'] > $chunk[ (int) $r['row_id'] ] ) {
+					$out[ (int) $r['row_id'] ] = (int) $r['batch'];
+				}
 			}
 		}
 		return $out;

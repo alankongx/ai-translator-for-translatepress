@@ -80,7 +80,7 @@ final class AITP_Sitemap_Feed {
 			$undone += is_wp_error( $n ) ? 0 : (int) $n;
 		}
 		$sm['state']  = 'undone';
-		$sm['undone'] = $undone;
+		$sm['undone'] = $undone + ( isset( $sm['undone'] ) ? (int) $sm['undone'] : 0 ); // Rows that had to wait come in a second round.
 		AITP_Audit::tag_batch( (int) $batch, array( 'sitemap' => $sm ) );
 	}
 

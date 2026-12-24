@@ -1347,5 +1347,8 @@ return array (
     'the AI finds the old translation right' => 'AI 认为原来的译文没错',
     'the database did not take it' => '数据库存不进去',
     'last answer of the AI:' => 'AI 最后一次的答案：',
+    'Cannot find the file? Send these lines to Codex in a conversation and ask it to add them to its settings file.' => '找不到这个文件？在 Codex 里开个对话，把上面这几行发给它，请它加到自己的设置文件里。',
+    'Mac: the Terminal is in the folder Applications → Utilities. Windows: open PowerShell from the Start menu.' => 'Mac：「终端」在「应用程序 → 实用工具」里。Windows：从「开始」菜单打开 PowerShell。',
+    'It does not know the command "claude"? Then only the desktop app is installed: send this line to Claude Code in a conversation and ask it to add the connection for you.' => '它说不认识 claude 这个命令？说明这台电脑只装了桌面版：在 Claude Code 里开个对话，把上面这一行发给它，请它帮你加上这个连接。',
   ),
 );
