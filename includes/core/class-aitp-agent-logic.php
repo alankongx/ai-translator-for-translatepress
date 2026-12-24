@@ -545,7 +545,9 @@ TXT;
 			case 'part':
 				return 'There is nothing left of what you asked for. Call next without "language" and "work" to go on with the rest, unless the user wanted only this.';
 			case 'others':
-				return 'The last texts are being translated by another AI at the moment. There is nothing more for you to do. Tell the user.';
+				return 'What may be handed out now is with another AI tool or another conversation already, so there is nothing for you to do. Tell the user. If that one does not work any more, its texts are free again after half an hour at most; then ask for the next pack again.';
+			case 'not_saved':
+				return 'The database of the website takes no new entries at the moment, so nothing more can be saved. What was saved before is not lost. Tell the user: ask the company that hosts the website whether its database is full or damaged; when that is repaired, tell you here to continue.';
 			case 'no_tp':
 				return 'TranslatePress is not active on the website, so there is nothing to translate. Tell the user.';
 			case 'done':

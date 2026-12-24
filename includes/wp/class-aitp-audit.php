@@ -1551,7 +1551,8 @@ final class AITP_Audit {
 	 * @param int   $limit Rows at most in this call.
 	 * @param array $opts  auto: part of the auto repair; batch: go on with this batch (id) while
 	 *                     it has room; langs: only these languages; site_purge_later: the
-	 *                     caller clears the page cache once at the end.
+	 *                     caller clears the page cache once at the end; begin: called with the
+	 *                     id of a new batch before its first row is changed.
 	 * @return array{batch:int,fixed:int,rows:int,more:bool,skipped:array<string,int>,busy?:string,rolled_back?:bool}
 	 *         rows: rows now in the batch; more: findings of this kind are left.
 	 */
@@ -1643,6 +1644,9 @@ final class AITP_Audit {
 						// Recorded before the first row changes: a cut-off run can still be rolled back.
 						self::save_batch( $batch, array( 'time' => time(), 'user' => get_current_user_id(), 'state' => 'running', 'auto' => empty( $opts['auto'] ) ? 0 : 1, 'auto_result' => 'ok', 'quick' => 1, 'lang' => '', 'reset' => 0, 'skipped' => array(), 'pages' => 0, 'urls' => array(), 'all_pages' => array(), 'only' => array(), 'journal' => AITP_Journal::max_id() ) );
 						$started = true;
+						if ( isset( $opts['begin'] ) ) {
+							call_user_func( $opts['begin'], $batch );
+						}
 					}
 					// phpcs:disable WordPress.DB.DirectDatabaseQuery
 					$wpdb->insert(
@@ -2022,14 +2026,21 @@ final class AITP_Audit {
 	 * @return array{restored:int,skipped:array<string,int>,total?:int} restored and skipped: this round; total: rows of the batch restored by all rounds.
 	 */
 	public static function rollback( $batch, array $opts = array() ) {
+		if ( empty( $opts['only_left'] ) && ! AITP_Agent::hold() ) {
+			return array( 'restored' => 0, 'skipped' => array(), 'busy' => array( 'who' => 'agent', 'since' => time() ) );
+		}
 		if ( ! self::write_lock( 'rollback' ) ) {
 			return array( 'restored' => 0, 'skipped' => array(), 'busy' => self::write_lock_holder() );
 		}
 		try {
-			return self::rollback_locked( (int) $batch, $opts );
+			$out = self::rollback_locked( (int) $batch, $opts );
 		} finally {
 			self::write_unlock();
 		}
+		$new = $out['new'];
+		unset( $out['new'] );
+		AITP_Agent::rolled_back( (int) $batch, $out['restored'], $new );
+		return $out;
 	}
 
 	/**
@@ -2045,7 +2056,7 @@ final class AITP_Audit {
 		$out  = array( 'batches' => array(), 'left' => array(), 'restored' => 0, 'skipped' => array() );
 		$end  = time() + max( 5, (int) $seconds );
 		$wide = false;
-		$todo = AITP_Batches::since( (int) $since, (bool) $auto_only );
+		$todo = AITP_Batches::since( (int) $since, (bool) $auto_only, true );
 		while ( $todo ) {
 			$id = array_shift( $todo );
 			if ( time() >= $end ) {
@@ -2096,13 +2107,13 @@ final class AITP_Audit {
 	/**
 	 * @param int   $batch Batch id.
 	 * @param array $opts  See rollback().
-	 * @return array
+	 * @return array Also new: restored rows that had no translation before.
 	 */
 	private static function rollback_locked( $batch, array $opts = array() ) {
 		global $wpdb;
 		$repair = AITP_Schema::table( 'repair' );
 		$audit  = AITP_Schema::table( 'audit' );
-		$out    = array( 'restored' => 0, 'skipped' => array(), 'newer' => array() );
+		$out    = array( 'restored' => 0, 'new' => 0, 'skipped' => array(), 'newer' => array() );
 		ignore_user_abort( true );
 		if ( function_exists( 'set_time_limit' ) ) {
 			@set_time_limit( 300 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
@@ -2192,6 +2203,7 @@ final class AITP_Audit {
 				$cur[ (int) $b['row_id'] ]       = array( 'translated' => $b['translated'], 'status' => $b['status'] ) + $r;
 				$marked[ $kind . '|' . $lang ][] = (int) $b['row_id'];
 				$out['restored']++;
+				$out['new'] += (int) $b['status'] === 0 && trim( (string) $b['translated'] ) === '' ? 1 : 0;
 			}
 		}
 		$out['newer'] = array_keys( $out['newer'] );
@@ -2211,7 +2223,7 @@ final class AITP_Audit {
 				$info[ $batch ]['rolled_back'] = time();
 				unset( $info[ $batch ]['todo'] );
 			}
-			$out['total'] = (int) $info[ $batch ]['restored'];
+			$out['total'] = isset( $info[ $batch ]['restored'] ) ? (int) $info[ $batch ]['restored'] : 0; // Not set: every row waits for a later batch.
 			self::save_batch( $batch, $info[ $batch ] );
 		}
 		if ( $restored ) {

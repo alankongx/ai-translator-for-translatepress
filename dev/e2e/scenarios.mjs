@@ -1853,7 +1853,7 @@ const S = {
 		record( 'batch3: old batch records move to their table, tiers filled', mig, {
 			all_250_moved: mig.rows === 250 && mig.created === '2020-09-13 12:26:41' && mig.auto === 0,
 			existing_record_kept: mig.kept === 'table' && mig.kept_reset === 7,
-			option_copied_not_deleted: mig.option_left === true && mig.version === '11',
+			option_copied_not_deleted: mig.option_left === true && mig.version === '12',
 			tiers_filled_the_same: mig.tiers > 0 && mig.tiers_same === mig.tiers,
 		} );
 
@@ -3266,7 +3266,7 @@ const S = {
 		const good = ( p ) => p.items.map( ( i ) => ( { id: i.id, text: pseudo( i.text, p.language, p.keep || [] ) } ) );
 		const st = () => json( wp( 'aitp', 'agent', 'status' ) );
 		const T = ( l ) => `$wpdb->prefix . "trp_dictionary_en_us_${ l.toLowerCase() }"`;
-		const CLEAR = 'global $wpdb; foreach (array("queue","audit","repair","batches","protect","tasks") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_settings","aitp_autofix_state","aitp_autofix_settings","aitp_autofix_lock","aitp_fixall","aitp_recheck","aitp_usage","aitp_agent","aitp_agent_keys","aitp_agent_todo","aitp_agent_lock","aitp_agent_count") as $o) delete_option($o); delete_transient("aitp_agent_badkey"); wp_clear_scheduled_hook("aitp_agent_purge"); echo "{}";';
+		const CLEAR = 'global $wpdb; foreach (array("queue","audit","repair","batches","protect","tasks") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_settings","aitp_autofix_state","aitp_autofix_settings","aitp_autofix_lock","aitp_fixall","aitp_recheck","aitp_usage","aitp_agent","aitp_agent_keys","aitp_agent_old","aitp_agent_todo","aitp_agent_lock","aitp_agent_count") as $o) delete_option($o); delete_transient("aitp_agent_badkey"); wp_clear_scheduled_hook("aitp_agent_purge"); echo "{}";';
 		const keep = ev( 'echo wp_json_encode(array("usage" => get_option("aitp_usage", array()), "settings" => get_option("aitp_settings"), "onb" => get_option("aitp_onboarding")));' );
 
 		await reset();
@@ -3306,7 +3306,7 @@ const S = {
 			settings_shown: con.success && con.data.html.includes( 'claude mcp add --transport http --scope user translate-localhost' ) && con.data.html.includes( key ) && con.data.url === API,
 			key_not_stored: /^aitp_[\w-]{43}$/.test( key ) && stored.all === 0 && ! JSON.stringify( stored.k ).includes( key ),
 			card_waits: stage( h1 ) === 'waiting' && ! h1.includes( key ),
-			listed_nowhere: ! ( await ( await fetchRetry( 'http://localhost:8088/wp-json/' ) ).text() ).includes( 'aitp/v1/mcp' ),
+			listed_nowhere: ! ( await ( await fetchRetry( 'http://localhost:8088/wp-json/' ) ).text() ).includes( 'aitp' ),
 		} );
 
 		// 3. The protocol.
@@ -3330,6 +3330,11 @@ const S = {
 		const none = await tool( '', 'status' );
 		const bearer = await raw( { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'status', arguments: {} } }, { authorization: 'Bearer ' + key } );
 		const h3 = await page();
+		// A key that was valid once: the owner is told. One a stranger made up is not worth a word.
+		const oldKey = ( await ajax( { do: 'agent_connect', tool: 'codex' } ) ).data.key;
+		await post( { do: 'agent_off', id: ev( 'echo wp_json_encode(array("id" => array_values(array_filter(AITP_Agent::keys(), function ($k) { return $k["tool"] === "codex"; }))[0]["id"]));' ).id } );
+		const ended = await tool( oldKey, 'next' );
+		const h3b = await page();
 		record( 'own AI: the protocol', { init: init.json && init.json.result && init.json.result.protocolVersion, note: [ note.status, note.text.length ], get: [ get.status, get.headers.get( 'allow' ), get.text.length ], oldv: oldv.json, junk: junk.status, many: many.status, wrong, none, bearer: bearer.text.slice( 0, 200 ) }, {
 			handshake: init.status === 200 && init.json.result.protocolVersion === '2025-06-18' && !! init.json.result.instructions && !! init.json.result.capabilities.tools,
 			own_test_does_not_count: self.headers.get( 'x-aitp-key-state' ) === 'known' && afterSelf === 'waiting:0',
@@ -3342,7 +3347,8 @@ const S = {
 			nonsense: junk.status === 400 && many.status === 400 && unknown.json.error.code === -32601 && notool.json.error.code === -32602,
 			wrong_key: wrong.isError === true && wrong.stop === true && none.isError === true && ! wrong.pack,
 			bearer_works: bearer.json && bearer.json.result.isError === false,
-			card_tells_about_the_wrong_key: /钥匙不对|does not know/.test( text( card( h3 ) ) ),
+			card_tells_about_an_old_key: ended.isError === true && ended.stop === true && /钥匙不对|does not know/.test( text( card( h3b ) ) ),
+			but_not_about_a_made_up_one: ! /钥匙不对|does not know/.test( text( card( h3 ) ) ),
 			not_cached: /no-store/.test( init.headers.get( 'cache-control' ) || '' ),
 		} );
 
@@ -3651,6 +3657,74 @@ const S = {
 		ev( CLEAR );
 		ev( 'update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); if ($in["onb"]) { update_option("aitp_onboarding", $in["onb"], false); } else { delete_option("aitp_onboarding"); } echo "{}";', keep );
 	},
+	// 0.8.0, what may go wrong meanwhile: agent-edge.php makes it happen, one case after the other.
+	async agentedge() {
+		await reset();
+		const e = json( wp( 'eval-file', '/e2e/agent-edge.php' ) );
+		const d = e.died;
+		record( 'own AI: a request that dies in the middle', { died: d, rule: e.died_rule, next: e.died_next }, {
+			did_die: [ d.again, d.pause, d.undo, e.died_rule, e.died_next ].every( ( x ) => x.died ) && d.undo.on_the_site === 16 && e.died_rule.changed > 1,
+			the_same_pack_again_saves_the_rest: d.again.again.saved === 4 && d.again.again.next && d.again.now === 20 && d.again.counted === 20,
+			counted_afterwards: d.pause.counted === 16,
+			undo_puts_everything_back: [ d.again, d.pause, d.undo, e.died_rule ].every( ( x ) => x.as_before && x.not_undone === 0 ) && d.again.restored === 20 && d.pause.restored === 16 && d.undo.restored === 16 && e.died_rule.restored === e.died_rule.changed,
+			a_pack_counts_before_the_next_is_looked_for: e.died_next.counted === 10 && e.died_next.saved === 10 && e.died_next.again.known && e.died_next.again.next,
+		} );
+		const n = e.no_backup;
+		record( 'own AI: the database takes nothing', { backup: n, one: e.one_row, list: e.no_list }, {
+			stops_at_once: n.first.saved === 0 && n.first.not_saved === 30 && n.first.stop === true && n.phase === 'stopped' && n.more.stop && ! n.more.pack,
+			says_why: /database of the website takes no new entries/.test( n.first.say ) && /hand in the same pack again first/.test( n.first.say ) && ! /[{}]/.test( n.first.say ),
+			card_says_why: n.card.stage === 'stopped' && /存不进|cannot save/.test( n.card.text ) && ! n.card.buttons.includes( 'agent_go' ),
+			goes_on_by_itself_when_it_works_again: n.again.saved === 30 && n.again.next && n.all === 90 && n.end === 'done' && n.gave_up === 0,
+			one_text_does_not_hold_up_the_others: e.one_row.saved === 89 && e.one_row.end === 'done' && e.one_row.most === 1 && e.one_row.left.join() === 'not_saved',
+			nothing_handed_out_that_cannot_be_noted: e.no_list.stop && ! e.no_list.pack && /takes no new entries/.test( e.no_list.say ) && e.no_list.afterwards === 40 && e.no_list.most === 1,
+		} );
+		const m = e.many;
+		record( 'own AI: many packs taken at once', m, {
+			not_past_the_trial: m.trial.texts === 50 && m.trial.saved === 50 && m.trial.phase === 'look',
+			not_past_the_limit: m.limit.texts === 40 && m.limit.saved === 40 && m.limit.phase === 'limit',
+			the_same_pack_again: m.trial.told === 15 && m.limit.told === 8,
+			another_tool_is_told: m.limit.another_tool.stop && /with another AI tool/.test( m.limit.another_tool.say ),
+			side_by_side_without_a_limit: m.free.packs === 7 && m.free.different,
+		} );
+		const q = e.rule_only;
+		record( 'own AI: a small site in one go, and much to repair by rule', { small: e.small, rule: q }, {
+			done: /Everything is done/.test( e.small.end ) && e.small.phase === 'done' && e.small.added === 20 && e.small.left === 0 && e.small.by_rule_left === 0 && e.small.card.stage === 'done',
+			product_codes_too: e.small.rule === 10 && e.small.codes.join() === 'OK-A7730,OK-A7731,OK-A7732,OK-A7733',
+			all_by_rule: q.found === 700 && q.step === 300 && q.rule === 700 && q.left === 0 && q.added === 5 && q.phase === 'done',
+			waits_while_somebody_else_writes: q.busy.wait && q.busy.saved === 0,
+			examples_are_the_ais: q.examples.join() === 'fr_FR',
+			one_batch_back: q.one_back.restored === 300 && q.one_back.rule === 400 && q.one_back.added === 5 && q.one_back.phase === 'paused',
+			undone_whole: e.small.as_before && q.as_before,
+		} );
+		const w = e.twins;
+		record( 'own AI: the same text in several rows, and tags', { twins: w, tags: e.tags }, {
+			counted_and_handed_out_once: w.counted === 3 && w.handed_out.length === 3 && new Set( w.handed_out ).size === 3,
+			visitors_see_what_a_person_wrote: w.visitors_see_the_person && w.saved === 2,
+			the_others_are_shown: w.others_shown,
+			tags_as_stored_pass: e.tags.counted === 3 && e.tags.saved === 3 && e.tags.most === 1 && e.tags.wrong.length === 0,
+			what_cannot_be_stored_stays: e.tags.handed_out.join() === 'style,amp,plain',
+		} );
+		const b = e.rollback;
+		record( 'own AI: somebody rolls back meanwhile, or closes the page during undo', { rollback: b, since: e.since, cron: e.undo_cron }, {
+			the_ai_waits: b.restored === 30 && b.phase === 'paused' && b.told && b.is_paused && b.on_the_site === 0 && b.counted === 0,
+			the_result_as_before: ! b.keys.includes( 'new' ),
+			pack_in_hand_is_taken: b.in_hand === 30,
+			the_rest_when_told: b.after_go_on === 90,
+			whichever_batch: b.another_batch.restored === 1 && b.another_batch.told && b.another_batch.phase === 'paused' && b.another_batch.stays,
+			in_two_goes: e.since.first[ 0 ] === 0 && e.since.second[ 0 ] === 2 && e.since.second[ 1 ].length === 0 && e.since.as_before && e.since.not_undone === 0,
+			undo_goes_on_by_itself: e.undo_cron.event && e.undo_cron.phase === 'undone' && e.undo_cron.restored === 60 && e.undo_cron.as_before,
+		} );
+		const c = e.connect;
+		record( 'own AI: connected again, a second tool, and a long list during the trial', { connect: c, credit: e.credit, trial: e.trial }, {
+			old_key_ends: c.old_key && c.only_once === 1,
+			the_new_one_gets_what_the_old_one_had: c.gets_them === 10,
+			told_about_old_keys_only: c.told_about_the_old_key && ! c.told_about_a_made_up_one,
+			the_first_tool_is_still_at_work: c.busy.join() === 'true,true' && c.stage === 'waiting',
+			disconnected_lets_go: c.packs_out === 0,
+			who_did_the_work: e.credit.tool === 'claude' && e.credit.card.stage === 'look' && /Claude Code/.test( e.credit.card.text ),
+			not_through_the_whole_list_with_every_pack: e.trial.texts.join() === '10,10,5' && e.trial.queries[ 1 ] < 30 && e.trial.queries[ 2 ] < 30 && e.trial.rule === 0,
+		} );
+	},
 	// 0.7.0, last part: results of the old check rules are counted again after the update, and a
 	// visitor's page text does not wait for the single texts of the page.
 	async oldresults() {
@@ -3677,7 +3751,7 @@ const S = {
 		const ends = run( 'while (AITP_Audit::step(20)["result"] === "running"); echo "{}";' );
 		const s1 = run( S9 );
 		record( 'old results: checked again after the update, false alarms go, real ones stay', { seed, up, s1 }, {
-			starts_by_itself: up.db === '11' && up.status === 'running' && up.cron === true,
+			starts_by_itself: up.db === '12' && up.status === 'running' && up.cron === true,
 			stopped_repair_can_still_be_undone: seed.stage === 'stopped' && up.stage === 'stopped' && s1.stage === 'stopped',
 			given_up_rows_stay_marked: s1.codes.some( ( c ) => c.startsWith( seed.ids.tried + ':a:' ) && c.endsWith( ',auto_retried' ) ) && ! ( s1.wrong.fr_FR > 3 ),
 			ai_findings_stay: s1.codes.includes( seed.ids.ai + ':a:shared_translation,ai_mismatch' ) && s1.codes.includes( seed.ids.ai_too + ':a:protected_pattern_missing,ai_mismatch' ),
@@ -3700,14 +3774,14 @@ const S = {
 		const off = run( 'echo wp_json_encode(array("db" => get_option("aitp_db_version"), "status" => AITP_Audit::state()["status"], "due" => (bool) get_option("aitp_recheck")));' );
 		wp( 'plugin', 'activate', 'translatepress-multilingual' );
 		const on = run( 'AITP_Audit::recheck_due(); $s = AITP_Audit::state(); $n = count($s["tables"]); $s["ti"] = 3; $s["phase"] = "rows"; update_option("aitp_audit_state", $s, false); AITP_Audit::recheck(); $r = AITP_Audit::state(); while (AITP_Audit::step(20)["result"] === "running"); echo wp_json_encode(array("status" => $s["status"], "tables" => $n, "due" => (bool) get_option("aitp_recheck"), "again" => $r["ti"], "end" => AITP_Audit::state()["status"]));' );
-		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '11' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
+		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '12' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
 		// Another request in the middle of a step: not started over under its feet, but with the next step.
 		const busy = run( 'global $wpdb; $s = AITP_Audit::state(); $s["started"] = 1; $s["status"] = "running"; $s["ti"] = 3; update_option("aitp_audit_state", $s, false); $wpdb->insert($wpdb->options, array("option_name" => "aitp_audit_lock", "option_value" => (time() + 60) . "|other||" . time(), "autoload" => "no")); AITP_Audit::recheck(); $o = array("due" => (bool) get_option("aitp_recheck"), "started" => AITP_Audit::state()["started"], "ti" => AITP_Audit::state()["ti"]); $wpdb->delete($wpdb->options, array("option_name" => "aitp_audit_lock")); AITP_Audit::tick(); while (AITP_Audit::step(20)["result"] === "running"); $o["due_after"] = (bool) get_option("aitp_recheck"); $o["started_after"] = AITP_Audit::state()["started"]; $o["end"] = AITP_Audit::state()["status"]; echo wp_json_encode($o);' );
 		record( 'old results: a step of another request is not disturbed', { busy }, { waits: busy.due === true && busy.started === 1 && busy.ti === 3, next_step_starts_over: busy.due_after === false && busy.started_after > 1 && busy.end === 'done' } );
 		// A repair that is only paused keeps its rows and its card.
 		run( 'update_option("aitp_fixall", array("since" => time() - 900, "phase" => "rest", "wrong" => 2, "fixed" => 1, "still" => 0, "cdn" => "", "undone" => 0), false); $s = AITP_Autofix::state(); $s["status"] = "stopped"; $s["reason"] = "manual"; update_option("aitp_autofix_state", $s, false); update_option("aitp_db_version", "8", false); echo "{}";' );
 		const paused = run( S9 );
-		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '11' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
+		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '12' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
 		run( `global $wpdb; ${ T } delete_option("aitp_fixall"); delete_option("aitp_recheck"); delete_option("aitp_autofix_state"); $wpdb->query("DELETE FROM $t WHERE id IN (${ Object.values( seed.ids ).join() })"); $wpdb->query("DELETE FROM $a"); echo "{}";` );
 		// "Out of time" holds a text back for visitors only, and is not a refusal of the AI.
 		const late = run( `$k = array(); foreach (array("deferred" => "Text that ran out of time", "too_short" => "Text the AI got wrong") as $why => $x) { $k[$why] = AITP_Translator::failure_key($x, "en_US", "fr_FR"); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); }

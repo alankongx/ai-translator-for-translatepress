@@ -11,7 +11,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class AITP_Schema {
 
-	const VERSION = '11';
+	const VERSION = '12';
 
 	/**
 	 * @param string $name Short name: cache, failures, review, log, queue, audit, repair.
@@ -112,6 +112,9 @@ final class AITP_Schema {
 	 *
 	 * Again for 0.7.1 (schema 11, no table changed): Japanese and Arabic post titles inside the
 	 * original's own escaped wrapper, and symbols such as "ΔE", are not wrong.
+	 *
+	 * Again for 0.8.0 (schema 12, no table changed): a web address with Chinese, Japanese, Korean or
+	 * Thai text right behind it, and tags TranslatePress wrote in its own way, are not wrong.
 	 */
 	private static function recheck_new_rules() {
 		AITP_Audit::recheck();
@@ -356,7 +359,7 @@ final class AITP_Schema {
 		foreach ( array( 'cache', 'failures', 'review', 'log', 'queue', 'audit', 'repair', 'protect', 'pagemap', 'pagestr', 'journal', 'tasks', 'batches' ) as $t ) {
 			$wpdb->query( 'DROP TABLE IF EXISTS ' . self::table( $t ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery
 		}
-		foreach ( array( 'aitp_settings', 'aitp_month_cut', 'aitp_db_version', 'aitp_breaker', 'aitp_caps', 'aitp_notice', 'aitp_queue_settings', 'aitp_queue_state', 'aitp_queue_lock', 'aitp_audit_state', 'aitp_recheck', 'aitp_audit_lock', 'aitp_audit_settings', 'aitp_repair_batches', 'aitp_autofix_settings', 'aitp_autofix_state', 'aitp_autofix_lock', 'aitp_map_state', 'aitp_map_lock', 'aitp_journal_state', 'aitp_purge_list', 'aitp_purge_whole', 'aitp_audit_actions', 'aitp_write_lock', 'aitp_usage', 'aitp_queue_sync', 'aitp_queue_sync_lock', 'aitp_onboarding', 'aitp_home_test', 'aitp_selfcheck', 'aitp_switch_backup', 'aitp_switched', 'aitp_mt_paused', 'aitp_fixall', 'aitp_agent', 'aitp_agent_keys', 'aitp_agent_todo', 'aitp_agent_lock', 'aitp_agent_count' ) as $o ) {
+		foreach ( array( 'aitp_settings', 'aitp_month_cut', 'aitp_db_version', 'aitp_breaker', 'aitp_caps', 'aitp_notice', 'aitp_queue_settings', 'aitp_queue_state', 'aitp_queue_lock', 'aitp_audit_state', 'aitp_recheck', 'aitp_audit_lock', 'aitp_audit_settings', 'aitp_repair_batches', 'aitp_autofix_settings', 'aitp_autofix_state', 'aitp_autofix_lock', 'aitp_map_state', 'aitp_map_lock', 'aitp_journal_state', 'aitp_purge_list', 'aitp_purge_whole', 'aitp_audit_actions', 'aitp_write_lock', 'aitp_usage', 'aitp_queue_sync', 'aitp_queue_sync_lock', 'aitp_onboarding', 'aitp_home_test', 'aitp_selfcheck', 'aitp_switch_backup', 'aitp_switched', 'aitp_mt_paused', 'aitp_fixall', 'aitp_agent', 'aitp_agent_keys', 'aitp_agent_old', 'aitp_agent_todo', 'aitp_agent_lock', 'aitp_agent_count' ) as $o ) {
 			delete_option( $o );
 		}
 		// Sitemap sync: its tables are the stand-alone plugin's and stay (as that plugin keeps

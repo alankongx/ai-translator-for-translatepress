@@ -1251,7 +1251,7 @@ return array (
     'No AI is connected now. %s texts were done.' => '现在没有连着的 AI。之前翻好了 %s 段。',
     'When new articles need translating, just tell your AI to start again.' => '以后有新文章要翻，再对你的 AI 说一次「开始」就行。',
     'Putting the old translations back…' => '正在把原来的译文放回去…',
-    '%1$s texts are back so far; parts left: %2$s. Keep this page open until it is finished.' => '已经放回 %1$s 段，还剩 %2$s 份。做完之前请不要关掉这个页面。',
+    '%1$s texts are back so far; parts left: %2$s. It is fastest while this page is open. If you close it, it goes on by itself, only more slowly.' => '已经放回 %1$s 段，还剩 %2$s 份。开着这个页面最快；关掉了它也会自己接着放回，只是慢一些。',
     'Undone: %s texts are as they were before.' => '已撤销：%s 段恢复成原来的样子。',
     '%s were left as they are, because somebody changed or approved them since.' => '另有 %s 段后来有人改过或确认过，保留现在的样子。',
     'Start again' => '重新开始',
@@ -1351,5 +1351,8 @@ return array (
     'Mac: the Terminal is in the folder Applications → Utilities. Windows: open PowerShell from the Start menu.' => 'Mac：「终端」在「应用程序 → 实用工具」里。Windows：从「开始」菜单打开 PowerShell。',
     'It does not know the command "claude"? Then only the desktop app is installed: send this line to Claude Code in a conversation and ask it to add the connection for you.' => '它说不认识 claude 这个命令？说明这台电脑只装了桌面版：在 Claude Code 里开个对话，把上面这一行发给它，请它帮你加上这个连接。',
     'It says that it cannot find the tool? Wait a few seconds and say it again: right after the start the connection needs a moment.' => '它说找不到这个工具？等几秒再说一遍：刚打开时，连接需要一点时间。',
+    'Stopped: your site cannot save anything at the moment.' => '停了：你的网站现在存不进任何东西。',
+    'Its database takes no new entries: it may be full or damaged. Please ask the company that hosts your site. Nothing that was done is lost. When it works again, just tell your AI to go on.' => '网站的数据库写不进新内容了，可能是满了，也可能是坏了，请找主机商看一下。已经翻好的都还在。修好以后，直接跟你的 AI 说「继续」就行。',
+    'Your own AI is paused, so that it does not change them again at once. To let it work again, press "%1$s" on the page "%2$s".' => '你自己的 AI 已经先暂停，免得它马上又把这些改回去。要让它接着干，请到「%2$s」页面点「%1$s」。',
   ),
 );

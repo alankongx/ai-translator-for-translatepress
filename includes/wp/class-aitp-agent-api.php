@@ -42,16 +42,35 @@ final class AITP_Agent_Api {
 					'methods'             => 'POST',
 					'callback'            => array( __CLASS__, 'handle' ),
 					'permission_callback' => '__return_true', // The key is looked at with every call (AITP_Agent::auth()).
+					'show_in_index'       => false,
 				),
 				array(
 					'methods'             => 'GET, DELETE',
 					'callback'            => array( __CLASS__, 'not_here' ),
 					'permission_callback' => '__return_true',
+					'show_in_index'       => false,
 				),
-				'show_in_index' => false,
 			)
 		);
 		add_filter( 'rest_pre_serve_request', array( __CLASS__, 'empty_body' ), 10, 3 );
+		add_filter( 'rest_index', array( __CLASS__, 'unlisted' ) );
+	}
+
+	/**
+	 * The list of addresses every visitor can read (/wp-json/) says nothing of this one: WordPress
+	 * would still name the part in front of it.
+	 *
+	 * @param WP_REST_Response $response Index.
+	 * @return WP_REST_Response
+	 */
+	public static function unlisted( $response ) {
+		$d = $response->get_data();
+		if ( isset( $d['namespaces'], $d['routes'] ) ) {
+			$d['namespaces'] = array_values( array_diff( $d['namespaces'], array( self::SPACE ) ) );
+			unset( $d['routes'][ '/' . self::SPACE ] );
+			$response->set_data( $d );
+		}
+		return $response;
 	}
 
 	/**

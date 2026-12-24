@@ -65,10 +65,11 @@ final class AITP_Tasks {
 	 *
 	 * @param int   $id   Entry.
 	 * @param array $data Data.
+	 * @return bool Whether the database took it.
 	 */
 	public static function update( $id, array $data ) {
 		global $wpdb;
-		$wpdb->update( AITP_Schema::table( 'tasks' ), array( 'data' => (string) wp_json_encode( $data ) ), array( 'id' => (int) $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		return false !== $wpdb->update( AITP_Schema::table( 'tasks' ), array( 'data' => (string) wp_json_encode( $data ) ), array( 'id' => (int) $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 	}
 
 	/**

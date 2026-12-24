@@ -460,7 +460,7 @@ final class AITP_CLI {
 				}
 				WP_CLI::log( wp_json_encode( $sum ) );
 				if ( ! empty( $r['busy'] ) ) {
-					WP_CLI::warning( 'Another repair, rollback or undo is running (' . $r['busy'] . '): run the same command again later.' );
+					WP_CLI::warning( 'Another repair, rollback or undo is running (' . $r['busy']['who'] . '): run the same command again later.' );
 				} elseif ( $sum['more'] ) {
 					WP_CLI::warning( 'Some are left: run the same command again.' );
 				}
@@ -484,9 +484,12 @@ final class AITP_CLI {
 					if ( $r['left'] ) {
 						WP_CLI::warning( count( $r['left'] ) . ' batches left: run the same command again.' );
 					}
-					break;
+				} else {
+					WP_CLI::log( wp_json_encode( AITP_Audit::rollback( (int) $args[1], array( 'only_bad' => ! empty( $assoc['only-bad'] ) ) ) ) );
 				}
-				WP_CLI::log( wp_json_encode( AITP_Audit::rollback( (int) $args[1], array( 'only_bad' => ! empty( $assoc['only-bad'] ) ) ) ) );
+				if ( AITP_Agent::is_paused() ) {
+					WP_CLI::warning( "The owner's own AI is paused, so that it does not change them again at once. To let it work again: wp aitp agent go-on" );
+				}
 				break;
 			case 'import':
 				if ( empty( $args[1] ) || ! is_readable( $args[1] ) ) {
@@ -697,7 +700,7 @@ final class AITP_CLI {
 					usleep( 200000 );
 				}
 				$s   = AITP_Agent::state();
-				$out = array_intersect_key( $s, array_flip( array( 'phase', 'trusted', 'limit', 'leg', 'fixed', 'added', 'rule', 'back', 'gave_up', 'bad', 'batches', 'lang', 'last', 'undo' ) ) );
+				$out = array_intersect_key( $s, array_flip( array( 'phase', 'halt', 'trusted', 'limit', 'leg', 'fixed', 'added', 'rule', 'back', 'gave_up', 'bad', 'batches', 'lang', 'last', 'undo' ) ) );
 				$out = array( 'allowed' => AITP_Agent::enabled(), 'stage' => AITP_Agent::stage() ) + $out + array(
 					'todo'  => AITP_Agent::todo( $s ),
 					'tools' => array_map( function ( $k ) { return array_intersect_key( $k, array_flip( array( 'id', 'tool', 'client', 'made', 'used', 'by' ) ) ); }, AITP_Agent::keys() ),

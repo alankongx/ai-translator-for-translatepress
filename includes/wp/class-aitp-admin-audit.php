@@ -898,6 +898,10 @@ final class AITP_Admin_Audit {
 					$msg .= ' ' . sprintf( __( 'Roll back these newer batches first, then roll back this one again: %s.', 'ai-translator-for-translatepress' ), '#' . implode( ', #', $r['newer'] ) );
 					$type = 'warning';
 				}
+				if ( $r['restored'] && AITP_Agent::is_paused() ) {
+					/* translators: 1: button, 2: page */
+					$msg .= ' ' . sprintf( __( 'Your own AI is paused, so that it does not change them again at once. To let it work again, press "%1$s" on the page "%2$s".', 'ai-translator-for-translatepress' ), __( 'Go on', 'ai-translator-for-translatepress' ), __( 'AI Translator', 'ai-translator-for-translatepress' ) );
+				}
 				break;
 			case 'dismiss':
 			case 'reopen':

@@ -131,19 +131,28 @@ final class AITP_Batches {
 	 *
 	 * @param int  $since     Unix time.
 	 * @param bool $auto_only Only batches of the auto repair.
+	 * @param bool $waiting   Also those rolled back but for rows a later batch had changed again.
 	 * @return int[]
 	 */
-	public static function since( $since, $auto_only = false ) {
+	public static function since( $since, $auto_only = false, $waiting = false ) {
 		global $wpdb;
-		$out = array();
+		$out  = array();
+		$back = array();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, info FROM ' . AITP_Schema::table( 'batches' ) . ' WHERE created_at >= %s' . ( $auto_only ? ' AND auto = 1' : '' ) . ' ORDER BY id DESC', gmdate( 'Y-m-d H:i:s', (int) $since ) ), ARRAY_A );
 		foreach ( $rows as $r ) {
 			$info = json_decode( (string) $r['info'], true );
 			if ( ! is_array( $info ) || empty( $info['rolled_back'] ) ) {
 				$out[] = (int) $r['id'];
+			} else {
+				$back[] = (int) $r['id'];
 			}
 		}
+		foreach ( $waiting ? array_chunk( $back, 500 ) : array() as $chunk ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$out = array_merge( $out, array_map( 'intval', (array) $wpdb->get_col( 'SELECT DISTINCT batch FROM ' . AITP_Schema::table( 'repair' ) . " WHERE restored = '' AND batch IN (" . implode( ',', $chunk ) . ')' ) ) );
+		}
+		rsort( $out );
 		return $out;
 	}
 

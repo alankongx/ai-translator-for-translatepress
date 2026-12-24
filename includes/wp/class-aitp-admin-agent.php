@@ -196,6 +196,13 @@ final class AITP_Admin_Agent {
 				$b = array( 'go' => __( 'Go on', 'ai-translator-for-translatepress' ), 'csv' => true, 'undo' => true );
 				break;
 			case 'stopped':
+				if ( $s['halt'] !== '' ) {
+					$say = __( 'Stopped: your site cannot save anything at the moment.', 'ai-translator-for-translatepress' );
+					echo '<p class="aitp-big">' . esc_html( $say ) . '</p><p>' . esc_html__( 'Its database takes no new entries: it may be full or damaged. Please ask the company that hosts your site. Nothing that was done is lost. When it works again, just tell your AI to go on.', 'ai-translator-for-translatepress' ) . '</p>';
+					self::tiles( $s, $todo );
+					$b = array( 'csv' => true, 'undo' => true );
+					break;
+				}
 				$say = __( 'Stopped: too many translations did not pass the checks.', 'ai-translator-for-translatepress' );
 				echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
 				/* translators: %s: number of packs */
@@ -223,7 +230,7 @@ final class AITP_Admin_Agent {
 				$say = __( 'Putting the old translations back…', 'ai-translator-for-translatepress' );
 				echo '<p class="aitp-big">' . esc_html( $say ) . '</p><p>' . esc_html(
 					/* translators: 1: texts put back, 2: parts left */
-					sprintf( __( '%1$s texts are back so far; parts left: %2$s. Keep this page open until it is finished.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['undo']['restored'] ), number_format_i18n( $n ) )
+					sprintf( __( '%1$s texts are back so far; parts left: %2$s. It is fastest while this page is open. If you close it, it goes on by itself, only more slowly.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['undo']['restored'] ), number_format_i18n( $n ) )
 				) . '</p>';
 				$live = 500;
 				break;
