@@ -3510,6 +3510,10 @@ const S = {
 			l1 = lim.next || {};
 		}
 		const hl = await page();
+		// Raised while it waits there: a new round of that size, and the card says that the tool has to be told.
+		await post( { do: 'agent_limit', limit: '14' } );
+		const raised = { phase: st().phase, leg: st().leg, stage: stage( await page() ) };
+		await post( { do: 'agent_limit', limit: '12' } );
 		// One text at a time is left before the next stop: nonsense must not go on for ever there either.
 		await post( { do: 'agent_go' } );
 		await tool( key, 'submit', { pack: ( l1 = await tool( key, 'next' ) ).pack, translations: good( l1 ).slice( 0, 11 ) } );
@@ -3528,10 +3532,11 @@ const S = {
 		const hp = await page();
 		const paused = await tool( key, 'submit', { pack: l2.pack, translations: good( l2 ) } );
 		const none2 = await tool( key, 'next' );
-		record( 'own AI: a limit, and a pause', { got, lim, stage: stage( hl ), one: { ...one, sizes: [ ...one.sizes ] }, phase: s7b.phase, paused, none2 }, {
+		record( 'own AI: a limit, and a pause', { got, lim, stage: stage( hl ), raised, one: { ...one, sizes: [ ...one.sizes ] }, phase: s7b.phase, paused, none2 }, {
 			nonsense_one_by_one_stops_too: one.sizes.size === 1 && one.sizes.has( 1 ) && one.calls === 30 && one.saved === 0 && s7b.phase === 'stopped',
 			all_tries_anew_after_a_stop: anew.gave_up === 0 && anew.tasks === 0,
 			stops_at_the_limit: got === 12 && lim.stop === true && stage( hl ) === 'limit',
+			raised_means_a_new_round: raised.phase === 'rest' && raised.leg === 0 && raised.stage === 'resume',
 			goes_on_without_it: !! l2.pack,
 			pack_in_hand_is_taken: paused.saved === l2.items.length && paused.stop === true && ! paused.next,
 			nothing_new: none2.stop === true && /paused/.test( none2.say ) && stage( hp ) === 'paused',

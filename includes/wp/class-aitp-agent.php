@@ -1496,7 +1496,9 @@ final class AITP_Agent {
 				$s          = self::state();
 				$s['limit'] = max( 0, min( 1000000, (int) $n ) );
 				if ( $s['phase'] === 'limit' && ( ! $s['limit'] || $s['leg'] < $s['limit'] ) ) {
-					$s['phase'] = $s['trusted'] ? 'rest' : 'trial';
+					$s['phase'] = $s['trusted'] ? 'rest' : 'trial'; // As with "Go on": a new round, and the tool has to be told.
+					$s['leg']   = 0;
+					$s['went']  = time();
 				}
 				self::save( $s );
 				return true;
