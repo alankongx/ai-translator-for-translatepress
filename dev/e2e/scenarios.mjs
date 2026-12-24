@@ -3596,6 +3596,9 @@ const S = {
 		// 13. The list, and undo: everything as before, NULL and empty too.
 		const csv = await post( { do: 'agent_csv' } );
 		const changed = s8.fixed + s8.added + s8.rule;
+		const listed2 = csv.body.split( '\n' ).filter( ( l ) => l.includes( 'The bridge is molded as one flexible piece' ) );
+		const { rows: rowsChanged } = ev( 'global $wpdb; $b = implode(",", array_map("intval", get_option("aitp_agent")["batches"])); echo wp_json_encode(array("rows" => (int) $wpdb->get_var("SELECT COUNT(DISTINCT lang, row_id) FROM {$wpdb->prefix}aitp_repair WHERE batch IN ($b)")));' );
+		const s8r = rowsChanged - s8.fixed - s8.added;
 		await post( { do: 'agent_undo' } );
 		const whileUndo = await tool( key, 'next' );
 		let u = null;
@@ -3608,6 +3611,8 @@ const S = {
 		const dbl2 = ev( DBL, dbl.id );
 		record( 'own AI: the list of changes, and undoing all of it', { csv: [ csv.type, csv.body.split( '\n' ).length, changed ], undo: s9.undo, stage: ( u.data.html.match( /data-stage="(\w+)"/ ) || [] )[ 1 ], differs: Object.keys( before ).filter( ( l ) => after2[ l ] !== before[ l ] ) }, {
 			list: /text\/csv/.test( csv.type ) && csv.body.split( '\n' ).length > changed * 0.9,
+			listed_once_with_the_first_text: listed2.length === 1 && listed2[ 0 ].includes( dbl1.kept[ 0 ].translated ),
+			counted_once: +s8.rule === s8r && s9.undo.restored === rowsChanged,
 			nothing_handed_out_meanwhile: whileUndo.stop === true && ! whileUndo.pack,
 			undone: s9.phase === 'undone' && s9.undo.restored === changed && s9.undo.kept === 0,
 			byte_for_byte: !! restoreTheirs && JSON.stringify( after2 ) === JSON.stringify( before ),

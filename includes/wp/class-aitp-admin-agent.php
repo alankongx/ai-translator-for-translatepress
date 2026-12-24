@@ -363,7 +363,7 @@ final class AITP_Admin_Agent {
 	 * @param array   $s    State.
 	 */
 	private static function buttons( array $b, array $keys, $who, array $s ) {
-		$changed = AITP_Agent::changed( $s );
+		$changed = (bool) array_filter( (array) $s['batches'] );
 		echo '<div class="aitp-agent-buttons">'; // Not a paragraph: browsers close that before a form.
 		if ( ! empty( $b['connect'] ) ) {
 			echo '<button type="button" class="button button-primary aitp-agent-open" aria-expanded="false" aria-controls="aitp-agent-connect">' . esc_html__( 'Connect my AI', 'ai-translator-for-translatepress' ) . '</button> <noscript>' . esc_html__( 'This needs JavaScript in your browser.', 'ai-translator-for-translatepress' ) . '</noscript>';

@@ -991,7 +991,7 @@ final class AITP_Agent {
 		$q = AITP_Audit::quick_fix( 300, array( 'batch' => (int) $s['rule_batch'], 'site_purge_later' => true ) );
 		if ( ! empty( $q['fixed'] ) ) {
 			$s['rule_batch'] = (int) $q['batch'];
-			$s['rule']      += (int) $q['fixed'];
+			$s['rule']      += (int) $q['clean']; // The others go to the AI and count when it is done with them.
 			$s['dirty']      = 1;
 			$s['batches']    = array_values( array_unique( array_merge( $s['batches'], array( (int) $q['batch'] ) ) ) );
 			self::save( $s );
@@ -1581,7 +1581,8 @@ final class AITP_Agent {
 				if ( $s['undo']['left'] ) {
 					return false;
 				}
-				$undo = $s['undo'];
+				$undo             = $s['undo'];
+				$undo['restored'] = self::put_back( $s ); // Texts, not changes.
 				foreach ( $s['off'] as $l => $n ) {
 					$s['off'][ $l ] = 0;
 				}
@@ -1683,6 +1684,41 @@ final class AITP_Agent {
 		return array_values( array_diff( array_map( 'intval', $s['batches'] ), array( (int) $s['rule_batch'], 0 ) ) );
 	}
 
+	/** @return string Condition for the backups of this run ('' when it has none). */
+	private static function of_run( array $s ) {
+		$ids = array_filter( array_map( 'intval', $s['batches'] ) );
+		return $ids ? 'batch IN (' . implode( ',', $ids ) . ')' : '';
+	}
+
+	/** @return int Texts of this run that are as they were before. */
+	private static function put_back( array $s ) {
+		global $wpdb;
+		$of = self::of_run( $s );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return $of === '' ? 0 : (int) $wpdb->get_var( 'SELECT COUNT(DISTINCT lang, row_id) FROM ' . AITP_Schema::table( 'repair' ) . " WHERE $of AND restored = 'yes'" );
+	}
+
+	/**
+	 * The first backup of some rows in this run: how they were before it. A text that a rule repaired
+	 * first and the AI after it has two.
+	 *
+	 * @param array  $s       State.
+	 * @param string $lang    Language.
+	 * @param int[]  $row_ids Rows.
+	 * @return array<int,int> row id => id of the backup
+	 */
+	private static function first_backups( array $s, $lang, array $row_ids ) {
+		global $wpdb;
+		$of  = self::of_run( $s );
+		$ids = array_filter( array_map( 'intval', $row_ids ) );
+		if ( $of === '' || ! $ids ) {
+			return array();
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT row_id, MIN(id) AS first FROM ' . AITP_Schema::table( 'repair' ) . " WHERE lang = %s AND row_id IN (" . implode( ',', $ids ) . ") AND $of AND restored = '' GROUP BY row_id", (string) $lang ), ARRAY_A );
+		return array_map( 'intval', wp_list_pluck( $rows, 'first', 'row_id' ) );
+	}
+
 	/**
 	 * Some of the texts of this run before and after, spread over the languages.
 	 *
@@ -1691,7 +1727,8 @@ final class AITP_Agent {
 	 */
 	public static function samples( $n = 10 ) {
 		global $wpdb;
-		$ids = self::ai_batches( self::state() );
+		$s   = self::state();
+		$ids = self::ai_batches( $s );
 		if ( ! $ids ) {
 			return array();
 		}
@@ -1711,7 +1748,10 @@ final class AITP_Agent {
 			$t     = AITP_Audit::table_for( 'dictionary', $l );
 			$cur   = $t ? AITP_Audit::rows( $t, array( (int) $r['row_id'] ) ) : array();
 			$cur   = reset( $cur );
-			$out[] = array( 'lang' => $l, 'original' => (string) $r['original'], 'before' => $r['translated'], 'now' => $cur ? (string) $cur['translated'] : '' );
+			$first = self::first_backups( $s, $l, array( $r['row_id'] ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$old   = $first ? $wpdb->get_var( $wpdb->prepare( "SELECT translated FROM $repair WHERE id = %d", reset( $first ) ) ) : $r['translated'];
+			$out[] = array( 'lang' => $l, 'original' => (string) $r['original'], 'before' => $old, 'now' => $cur ? (string) $cur['translated'] : '' );
 		}
 		return $out;
 	}
@@ -1747,13 +1787,18 @@ final class AITP_Agent {
 				foreach ( $rows as $r ) {
 					$ids[ $r['lang'] ][] = (int) $r['row_id'];
 				}
-				$cur = array();
+				$cur   = array();
+				$first = array();
 				foreach ( $ids as $l => $list ) {
-					$t         = AITP_Audit::table_for( 'dictionary', $l );
-					$cur[ $l ] = $t ? AITP_Audit::rows( $t, $list ) : array();
+					$t           = AITP_Audit::table_for( 'dictionary', $l );
+					$cur[ $l ]   = $t ? AITP_Audit::rows( $t, $list ) : array();
+					$first[ $l ] = self::first_backups( $s, $l, $list );
 				}
 				foreach ( $rows as $r ) {
 					$at = (int) $r['id'];
+					if ( isset( $first[ $r['lang'] ][ (int) $r['row_id'] ] ) && $first[ $r['lang'] ][ (int) $r['row_id'] ] !== $at ) {
+						continue; // Changed twice: listed once, with the text before the run.
+					}
 					AITP_Admin::csv_row( $out, array( $label( $r['lang'] ), $r['row_id'], $r['original'], (string) $r['translated'], isset( $cur[ $r['lang'] ][ (int) $r['row_id'] ] ) ? (string) $cur[ $r['lang'] ][ (int) $r['row_id'] ]['translated'] : '', $r['translated'] === null || $r['translated'] === '' ? __( 'translated', 'ai-translator-for-translatepress' ) : __( 'replaced', 'ai-translator-for-translatepress' ) ) );
 				}
 			} while ( count( $rows ) === 500 );
