@@ -1553,6 +1553,7 @@ const S = {
 			record( 'litespeed: real LiteSpeed Cache 7.9.3', {}, { installed: false } );
 			return;
 		}
+		wp( 'option', 'update', 'aitp_e2e_fake_litespeed', '0' ); // Left on by another group, the stand-in has the name of the real class.
 		wp( 'plugin', 'activate', 'litespeed-cache' );
 		wp( 'eval', 'update_option("aitp_e2e_purge_probe", 1); update_option("aitp_e2e_fake_litespeed", 0); update_option("aitp_e2e_purge_fault", 0); AITP_Cache_Purge::clear(); delete_option("aitp_audit_actions"); delete_option("litespeed.purge.queue"); echo 1;' );
 		const ck = ev( '$u = get_users(array("role" => "administrator", "number" => 1))[0]; $e = time() + 3600; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth")), "uid" => $u->ID));' );
@@ -3897,6 +3898,12 @@ const S = {
 			changed_code_is_wrong: s1.codes.some( ( c ) => c === seed.ids.code + ':a:protected_pattern_missing,code_changed' ),
 			once_only: run( S9 ).status === 'done',
 		} );
+		// From the version right before this one, as a site that always updates.
+		run( 'update_option("aitp_db_version", (string) (AITP_Schema::RULES - 1), false); echo "{}";' );
+		const prev = run( S9 );
+		run( 'while (AITP_Audit::step(20)["result"] === "running"); update_option("aitp_db_version", AITP_Schema::RULES, false); echo "{}";' );
+		const same = run( S9 );
+		record( 'old results: also after an update from the version right before', { prev, same }, { checked_again: prev.db === '12' && prev.status === 'running' && prev.cron === true, not_for_nothing: same.status === 'done' } );
 		// Findings of an older version are looked at again before a row is repaired.
 		const picked = run( `global $wpdb; ${ T } $wpdb->update($a, array("codes" => "markup_mismatch,too_short"), array("row_id" => ${ seed.ids.code }, "lang" => "fr_FR", "kind" => "dictionary"));
 			$bad = array("kind" => "dictionary", "lang" => "fr_FR", "row_id" => ${ seed.ids.title }, "severity" => "error", "codes" => "markup_mismatch,too_short", "tier" => "a", "details" => "{}", "source" => "scan", "scan" => 1, "state" => "open", "ai" => "", "updated_at" => current_time("mysql", true));

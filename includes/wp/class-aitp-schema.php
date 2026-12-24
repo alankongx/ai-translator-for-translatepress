@@ -13,6 +13,9 @@ final class AITP_Schema {
 
 	const VERSION = '12';
 
+	/** The last version with other rules of the check: a check finished by an older one is done again. */
+	const RULES = '12';
+
 	/**
 	 * @param string $name Short name: cache, failures, review, log, queue, audit, repair.
 	 * @return string
@@ -33,7 +36,7 @@ final class AITP_Schema {
 			if ( $from !== '' && version_compare( $from, '8', '<' ) ) {
 				self::upgrade_to_8();
 			}
-			if ( $from !== '' && version_compare( $from, '11', '<' ) ) {
+			if ( $from !== '' && version_compare( $from, self::RULES, '<' ) ) {
 				self::recheck_new_rules();
 			}
 			// Written last: a request that dies half way runs the (repeatable) steps again.

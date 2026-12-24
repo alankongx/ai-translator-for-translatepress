@@ -62,7 +62,7 @@
 | wp/class-aitp-settings.php | 459 | 设置默认值/读取/清洗、Key 加解密、地址校验、构建 provider 与 rules | `get()`、`sanitize()`、`provider()`、`rules()`、`is_configured()`、`api_key()` |
 | wp/class-aitp-wp-stores.php | 355 | WP 存储实现：`AITP_WP_Cache`、`AITP_WP_Failures`、`AITP_WP_Review`、`AITP_WP_Log`、`AITP_WP_Option_State`、`AITP_WP_Caps`（选项 `aitp_caps`，设置变更和测试连接时清空）、`AITP_WP_Usage`（选项 `aitp_usage`，按天的 Token 用量）、`AITP_TP_Quota`（TP 日计数器） | 由 `AITP_Plugin::translator()` 注入 |
 | wp/class-aitp-wp-transport.php | 282 | HTTP 发送，按并发数分波 | `send()`、`single()`（`wp_remote_post`）、`multi()`（`Requests::request_multiple`）；并行请求先过 `WP_HTTP_BLOCK_EXTERNAL` 和 `pre_http_request`（`wp_args()`、`from_wp()`） |
-| wp/class-aitp-schema.php | 382 | 13 张表的 dbDelta 与卸载（`VERSION='12'`） | `maybe_upgrade()`（plugins_loaded@5）、`upgrade_to_7()`、`upgrade_to_8()`、`install()`、`uninstall()`、`table()`、`map_key()` |
+| wp/class-aitp-schema.php | 385 | 13 张表的 dbDelta 与卸载（`VERSION='12'`） | `maybe_upgrade()`（plugins_loaded@5）、`upgrade_to_7()`、`upgrade_to_8()`、`install()`、`uninstall()`、`table()`、`map_key()` |
 | wp/class-aitp-db-error.php | 40 | 「数据库没响应」这件事（0.8.0）：读完 `check()`、写完 `saved()`，没成就抛出来，不让「没读到」被当成「没有」（约定见第 7 节最后一条） | `check()`、`saved()` |
 | wp/class-aitp-lock.php | 116 | 跨请求互斥锁：`INSERT IGNORE` 抢锁、过期用条件 UPDATE 接管、只删自己的值 | `acquire()`、`release()`、`holds()`、`holder()`、`parse()` |
 | wp/class-aitp-batches.php | 190 | 修复批次记录（0.7.0，表 `aitp_batches`，一批一行；旧选项 `aitp_repair_batches` 升级时复制、保留） | `all()`、`get()`、`save()`、`insert_missing()`、`auto_unjudged()`、`since()`、`delete()` |
@@ -169,7 +169,7 @@
 
 ## 5. 数据表与选项键清单
 
-**表**（`$wpdb->prefix . 'aitp_' . 名` ；`AITP_Schema::VERSION = '12'`，对应选项 `aitp_db_version`；9～12 没改表，只让更新后重查一遍（12 是 0.8.0：网址和标签比得更准））
+**表**（`$wpdb->prefix . 'aitp_' . 名` ；`AITP_Schema::VERSION = '12'`，对应选项 `aitp_db_version`；9～12 没改表，只让更新后重查一遍（12 是 0.8.0：网址和标签比得更准）。**改了体检规则，`VERSION` 和 `RULES` 两个都要加一**：从比 `RULES` 旧的版本升上来才会自动重查）
 
 | 表 | 用途与关键列 |
 |---|---|
