@@ -43,7 +43,7 @@
 | core/class-aitp-autofix-logic.php | 263 | 自动修复纯规则（0.7.0：连续 2 轮没进展 / 10 轮 / 访问满 30 分钟才判定，批数默认 1，样本页 24） | `clean_settings()`、`default_cap()`、`stalls()`、`after_pass()`、`judge()`（ok / english_saved / too_many_failures / many_left）、`post_id_in()`、`spellings()`、`sample_pages()`、`visit_stop()`、`is_english()` |
 | core/class-aitp-spend-logic.php | 206 | 花费纯规则：一次调用的钱加到当天当语言那一行（按当时的价格记 `usd`，另记已计价的 `pin` / `pout`）、按月和按语言合计、每月上限的写法检查、下月 1 号（UTC） | `add()`、`row_cost()`、`sum()`、`by_language()`、`dearest()`、`clean_cap()`、`next_month()`、`unanswered()`（没等到回答的请求按估算计费） |
 | core/class-aitp-log-logic.php | 74 | 日志纯规则：每种事件归到哪一类（筛选用）、一行详情压成短文字 | `EVENTS`、`topic()`、`summary()` |
-| core/class-aitp-agent-logic.php | 738 | 「用自己的 AI 来翻」的纯规则（0.8.0）：JSON-RPC 收发、四个工具的定义和给 AI 的说明、哪些文字不用翻、一包装多少、交上来的逐条怎么判、什么时候整包不要 / 停下、给 AI 的话术、钥匙、三种工具的配置 | `rpc()`、`tools()`、`entries()`、`needs_none()`、`fits()`、`judge()`、`tally()`、`why()`、`say()`、`ahead()`、`stage()`、`examples()`、`new_key()`、`find_key()`、`configs()`；`INSTRUCTIONS`、`RULES` |
+| core/class-aitp-agent-logic.php | 773 | 「用自己的 AI 来翻」的纯规则（0.8.0）：JSON-RPC 收发、四个工具的定义和给 AI 的说明、哪些文字不用翻、一包装多少、交上来的逐条怎么判、什么时候整包不要 / 停下、给 AI 的话术、钥匙、三种工具的配置 | `rpc()`、`tools()`、`entries()`、`needs_none()`、`fits()`、`judge()`、`tally()`、`why()`、`say()`、`ahead()`、`stage()`、`examples()`、`new_key()`、`find_key()`、`configs()`；`INSTRUCTIONS`、`RULES` |
 
 ### providers（3）
 
@@ -93,7 +93,7 @@
 | wp/class-aitp-switch.php | 185 | 开始使用 / 换回原来的翻译服务：切换前存 TP 设置快照（最近 3 份），切换一次写完并核对；停用本插件时暂停自动翻译、再启用时恢复 | `switch_to()`、`switch_back()`、`backups()`、`latest()`、`backup_engine()`、`backup_label()`、`backup_available()`、`on_deactivate()`、`on_activate()` |
 | wp/class-aitp-fixall.php | 308 | 首页「全部修好」：用现成的分批自动修复，先试修一批（最多 50 段），判定通过后在 `aitp_repair_checked` 里改成每批 200 段、不限批数；整次撤销用 `rollback_since()`；修后清单（CSV）、改动页面网址、CDN 识别 | `boot()`、`start()`、`checked()`、`stage()`、`undo()`、`wrong_by_lang()`、`cost()`、`urls()`、`cdn_probe()`、`send_list()`；`quick_fixed()`（按规则修好的计数） |
 | wp/class-aitp-updater.php | 173 | GitHub releases 自动更新 | `check()`、`info()`、`release()` |
-| wp/class-aitp-agent.php | 2573 | 「用自己的 AI 来翻」的状态机（0.8.0）：钥匙、领活、交活、写库、按规则顺手修、清缓存、撤销、数还剩多少、前后对照、改动清单 | `connect()`、`disconnect()`、`auth()`、`call()`（四个工具的入口）、`go_on()`、`pause()`、`set_limit()`、`undo_start()`、`undo_step()`、`todo()`、`count_step()`、`samples()`、`send_csv()`、`busy()`、`hold()` / `is_paused()` / `rolled_back()`（别处回滚时）、`purge_tick()`（后台收尾：清缓存、接着撤销）；私有 `gate()`、`hand()`、`take_fix()`、`take_new()`、`spare()`（同一段原文好几行）、`waiting()`、`once_more()`、`submit()`、`write()`、`by_rule()`、`settle()`（补数）、`halt()` / `refused()`（数据库写不进） |
+| wp/class-aitp-agent.php | 2589 | 「用自己的 AI 来翻」的状态机（0.8.0）：钥匙、领活、交活、写库、按规则顺手修、清缓存、撤销、数还剩多少、前后对照、改动清单 | `connect()`、`disconnect()`、`auth()`、`call()`（四个工具的入口）、`go_on()`、`pause()`、`set_limit()`、`undo_start()`、`undo_step()`、`todo()`、`count_step()`、`samples()`、`send_csv()`、`busy()`、`hold()` / `is_paused()` / `rolled_back()`（别处回滚时）、`purge_tick()`（后台收尾：清缓存、接着撤销）；私有 `gate()`、`hand()`、`take_fix()`、`take_new()`、`spare()`（同一段原文好几行）、`waiting()`、`once_more()`、`submit()`、`write()`、`by_rule()`、`settle()`（补数）、`halt()` / `refused()`（数据库写不进） |
 | wp/class-aitp-agent-api.php | 130 | 给 AI 工具的接口 `POST /wp-json/aitp/v1/mcp`（只懂协议，不做业务；没连任何工具时不注册；公开的地址清单 `/wp-json/` 里看不到它） | `boot()`、`register()`、`handle()`、`url()`、`unlisted()` |
 | wp/class-aitp-admin-agent.php | 598 | 首页「用我自己的 AI 来翻」卡片：各阶段的样子、连接三步、前后对照、更多（上限、已连接的工具），后台动作和 AJAX | `card()`、`handle()`、`ajax()`；私有 `panel()`、`steps()`、`tiles()`、`samples()`、`notes()`、`buttons()`、`more()` |
 
@@ -409,6 +409,11 @@
 - **阶段**（`aitp_agent` 的 `phase`）：`trial`（试翻，每包 10 段、语言轮换、不做按规则修）→ 满 50 段 `look`（等人看）→ 点「继续」`rest`（以后不再试翻，`trusted`）→ `limit`（到这次的上限）/ `paused` / `stopped`（连着 3 包不过关；或者 `halt = not_saved`：数据库写不进）/ `done` → `undoing` → `undone`。做完 24 小时内又有新活，接着算同一轮；超过就开新的一轮（撤销只管这一轮）。
 - **先后**：上次退回来的和没人交的 → 确定翻错的（规则修不了的）→ 没译文的。规则能修的由插件自己修（每次领活顺手修一步，每步最多 300 段）。
 - **不发的**：人工译文、已验收的、TranslatePress 自己不翻的、纯编号 / 尺码 / 日期格式 / 结构化数据 / 纯标签、一条块级译文拆出来的旧行（`block_type = 2`）。
+- **不发的：不再使用的旧中文标题**（0.8.1）：装 Yoast 时后台是中文，标题模板就是中文的，每个分类页、搜索页、作者页的每一页都拼出一个「…归档 - 第 N 页」「您正搜索 …」「…，作者…」「…没找到页面」，TranslatePress 一个个记下来（OKAY 六种语言 10,052 条，占没翻的近三成）。模板改成英文以后它们哪一页都不显示了，翻了白花额度。`Agent_Logic::is_old_title()` 按这四种固定写法认，只在 `take_new()` 和 `count_step()` 里用（「确定翻错」的照旧修）。
+  - 模板还在用的（`wpseo_titles` 里还有这个词）照样发，页面上看得到；源语言是中文的站不管。
+  - **没有用「原文里有中文就跳过」**：日语页面上现在用的标题里有「2ページ目」，文章段里有「7月 4, 2026」，公司名后面可能括着中文，一刀切会漏翻正在用的内容。OKAY 上这样的有 315 条，都照样发。
+  - 补翻队列和访客翻译不用改：它们只翻打开的页面上真有的文字。
+  - 没翻的段数每天才数一次；数法变了要马上重数，所以计数里记着数法版本（`TODO_V`），以后再改「哪些算」时加一。
 - **怎么判**：硬毛病退回、写明原因，第 3 次还不过就留给人（`agent_no`，在改动清单末尾）；软毛病退回问一次，再交一样的就收下、进「待复核」；整包当作对错位、一条不写的情况（`judge()`）：第一次交的段里三成以上（至少 3 段）不过关、而且不只是「没翻」这类毛病；或者 10 段以上的包过半不过关；或者三成以上（至少 5 段）不同的原文交来同一句译文。连着 3 包这样就停下，零碎小包里没有可用译文的段累计 10 段也算一包（`tally()`）。同一包重复交认得出来，不会写两遍。
 - **写库**：写锁 → 备份行 → `UPDATE … WHERE 内容没变` → 行变了算「别人已经处理」。每批最多 2,000 段、最多开 6 小时。
 - **撤销的先后**：规则批和 AI 批同时开着、交替写，所以同一段可能先在编号大的批次里改、后在编号小的批次里改。`Audit::newer_batches()` 原来按批次编号判断先后，53 万段真实译文上试撤销，40 段停在中间那一版；现在按备份行的编号判断（谁的备份晚谁后改），还在等别的批次的，`comes_again()` 让这一批最后再来一次。已发布的「全部修好」是规则全修完才轮到 AI，结果不变。

@@ -997,6 +997,56 @@ $cases = array(
 		return $out;
 	},
 
+	// Page titles of a Chinese title template that is no longer in use are not handed out, nor counted.
+	'old_titles' => function () use ( $fresh, $plain, $plant, $connect, $trust, $work, $wpdb, $dict ) {
+		$fresh();
+		$was = get_option( 'wpseo_titles' );
+		$old = array( 'Kids Eyewear归档 - Page 2 sur 9 - Okay', '您正搜索 - Page 83 sur 152 - Okay', 'Jane Doe，作者Okay - Page 3 sur 9', '(/ﾟДﾟ)/没找到页面 - Okay' );
+		$now = array( 'Kids Eyewear Archives - Page 2 sur 9 - Okay', 'Wenzhou Okay Glasses (温州欧凯眼镜) makes frames' );
+		$out = array();
+		try {
+			update_option( 'wpseo_titles', array( 'title-tax-category' => '%%term_title%% Archives %%page%% %%sep%% %%sitename%%', 'noindex' => false ) );
+			$plain( 'fr_FR', 1000, 260 );
+			foreach ( $old as $i => $o ) {
+				$plant( 'fr_FR', $o, $i % 2 ? null : '', 0 );
+			}
+			for ( $i = 0; $i < 450; $i++ ) { // More than two reads in a row of nothing else.
+				$plant( 'fr_FR', 'Shop归档 - Page ' . $i . ' sur 450 - Okay', null, 0 );
+			}
+			// A count of the version before is on hand.
+			update_option( 'aitp_agent_todo', array( 'ti' => 9, 'at' => 'fr_FR', 'down' => 0, 'n' => array( 'fr_FR' => 999 ), 'base' => array( 'fr_FR' => 0 ), 'done' => time() ), false );
+			$out['before'] = AITP_Agent::todo()['counting'];
+			while ( ! AITP_Agent::count_step( 5 ) ) {
+				continue;
+			}
+			$out['count'] = array_sum( AITP_Agent::todo()['new'] );
+			$key = $connect();
+			$trust();
+			$r = $work( $key );
+			$out['phase'] = AITP_Agent::state()['phase'];
+			$out['added'] = AITP_Agent::state()['added'];
+			$out['left']  = array_sum( AITP_Agent::todo()['new'] );
+			$t            = $dict( 'fr_FR' );
+			$out['untouched'] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $t WHERE status = 0 AND (translated IS NULL OR translated = '')" );
+			// What is on the pages now is handed out: titles of today, and Chinese inside a text.
+			$got = function ( array $texts, $templates ) use ( $fresh, $plant, $connect ) {
+				$fresh();
+				update_option( 'wpseo_titles', $templates );
+				foreach ( $texts as $o ) {
+					$plant( 'fr_FR', $o, null, 0 );
+				}
+				$p = AITP_Agent::call( 'next', array(), $connect() );
+				return isset( $p['items'] ) ? count( array_intersect( $texts, wp_list_pluck( $p['items'], 'text' ) ) ) : 0;
+			};
+			$out['of_today'] = $got( array_merge( $now, $old ), array( 'title-tax-category' => '%%term_title%% Archives' ) );
+			$out['in_use']   = $got( $old, array( 'title-tax-category' => '%%term_title%%归档 %%page%%', 'title-search-wpseo' => '您正搜索 %%searchphrase%%' ) );
+			$out['no_yoast'] = $got( $old, array() );
+		} finally {
+			false === $was ? delete_option( 'wpseo_titles' ) : update_option( 'wpseo_titles', $was );
+		}
+		return $out;
+	},
+
 	// A table in the old "utf8" cannot hold an emoji, and WordPress refuses to ask it for one, every time. That is no
 	// trouble with the database: nothing is left out, and the check finds what it finds without it.
 	'old_utf8'  => function () use ( $fresh, $dots, $plant, $src, $dict, $wpdb, $audit ) {

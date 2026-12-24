@@ -25,6 +25,7 @@ final class AITP_Agent {
 	const KEYS   = 'aitp_agent_keys';  // Connected tools (hashes of their keys).
 	const OLD    = 'aitp_agent_old';   // Hashes of keys that were valid once.
 	const TODO   = 'aitp_agent_todo';  // Count of texts without a translation.
+	const TODO_V = 2;                  // Counted anew when what counts has changed (2: without old Chinese page titles).
 	const BADKEY = 'aitp_agent_badkey'; // Transient: when a tool last came with a key that is not valid any more.
 	const LOCK   = 'aitp_agent_lock';
 	const COUNT  = 'aitp_agent_count'; // Lock of the counting.
@@ -921,6 +922,17 @@ final class AITP_Agent {
 		return strpos( $text, '<' ) !== false && AITP_Markup::signatures( self::clean( $text ) ) !== AITP_Markup::signatures( $text ) ? 'tags' : '';
 	}
 
+	/** @return string The title templates of Yoast SEO, in one string: see AITP_Agent_Logic::is_old_title(). */
+	private static function title_templates() {
+		return implode( "\n", array_filter( (array) get_option( 'wpseo_titles', array() ), 'is_string' ) );
+	}
+
+	/** @return array The count of texts without a translation; one made by other rules counts as none. */
+	private static function counted() {
+		$c = self::stored( self::TODO );
+		return isset( $c['v'] ) && (int) $c['v'] === self::TODO_V ? $c : array();
+	}
+
 	/* -------------------------------------------------------------------------------------
 	 * Handing out.
 	 * ----------------------------------------------------------------------------------- */
@@ -1219,7 +1231,7 @@ final class AITP_Agent {
 		}
 		$was        = self::$sure;
 		self::$sure = false; // They may be saved already: a number of the card must not keep that from being noted.
-		$t          = self::stored( self::TODO );
+		$t          = self::counted();
 		self::$sure = $was;
 		foreach ( $list as $c ) {
 			$l = $c['l'];
@@ -1424,6 +1436,8 @@ final class AITP_Agent {
 		$out = array();
 		$sum = 0;
 		$top = false; // Went back to the top in this call.
+		$si  = AITP_Audit::source_info( 'dictionary' );
+		$tpl = self::title_templates();
 		while ( true ) {
 			if ( microtime( true ) > $end ) {
 				$late = true;
@@ -1455,7 +1469,7 @@ final class AITP_Agent {
 					continue;
 				}
 				$text = html_entity_decode( (string) $r['original'] );
-				if ( trim( $text ) !== '' && self::unfit( (string) $r['original'], $text, $ti ) === '' ) {
+				if ( trim( $text ) !== '' && ! AITP_Agent_Logic::is_old_title( $text, $si, $tpl ) && self::unfit( (string) $r['original'], $text, $ti ) === '' ) {
 					$fit[ $id ] = $text;
 					$by[ $id ]  = $r;
 					if ( count( $out ) + count( $fit ) >= $room ) {
@@ -2347,7 +2361,7 @@ final class AITP_Agent {
 		foreach ( $rows as $r ) {
 			$out['fix'][ (string) $r['lang'] ] = (int) $r['n'];
 		}
-		$c = self::stored( self::TODO );
+		$c = self::counted();
 		if ( isset( $c['n'], $c['base'] ) ) {
 			$out['counting'] = empty( $c['done'] );
 			foreach ( $c['n'] as $l => $n ) {
@@ -2367,7 +2381,7 @@ final class AITP_Agent {
 	 */
 	public static function count_step( $seconds = 1.5 ) {
 		global $wpdb;
-		$c = self::stored( self::TODO );
+		$c = self::counted();
 		if ( ! empty( $c['done'] ) && time() - (int) $c['done'] < DAY_IN_SECONDS ) {
 			return true;
 		}
@@ -2377,10 +2391,12 @@ final class AITP_Agent {
 		$was        = self::$sure;
 		self::$sure = true;
 		try {
-			$c = self::stored( self::TODO );
+			$c = self::counted();
 			if ( ! $c || ! empty( $c['done'] ) || ! isset( $c['down'] ) ) {
-				$c = array( 'ti' => 0, 'at' => '', 'down' => 0, 'n' => array(), 'base' => array(), 'done' => 0 );
+				$c = array( 'v' => self::TODO_V, 'ti' => 0, 'at' => '', 'down' => 0, 'n' => array(), 'base' => array(), 'done' => 0 );
 			}
+			$si     = AITP_Audit::source_info( 'dictionary' );
+			$tpl    = self::title_templates();
 			$end    = microtime( true ) + $seconds;
 			$tables = array_values( array_filter( AITP_Audit::tables( true ), function ( $t ) { return $t['kind'] === 'dictionary'; } ) );
 			while ( $c['ti'] < count( $tables ) && microtime( true ) < $end ) {
@@ -2400,7 +2416,7 @@ final class AITP_Agent {
 				foreach ( $rows as $r ) {
 					$text = html_entity_decode( (string) $r['original'] );
 					$gone = isset( $spare[ (int) $r['id'] ] ) || ( isset( $known[ (int) $r['id'] ] ) && $known[ (int) $r['id'] ] === self::JOB_NO ); // Left for a person.
-					$c['n'][ $t['lang'] ] += ! $gone && trim( $text ) !== '' && self::unfit( (string) $r['original'], $text, $ti ) === '' ? 1 : 0;
+					$c['n'][ $t['lang'] ] += ! $gone && trim( $text ) !== '' && ! AITP_Agent_Logic::is_old_title( $text, $si, $tpl ) && self::unfit( (string) $r['original'], $text, $ti ) === '' ? 1 : 0;
 					$c['down']             = (int) $r['id'];
 				}
 				if ( count( $rows ) < 300 ) {

@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.8.0
+Stable tag: 0.8.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -152,6 +152,9 @@ Yes, for what is already on the site: "Let my own AI translate" on the home page
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.8.1 =
+* "Let my own AI translate": page titles left behind by a Chinese title template of Yoast SEO that is no longer in use ("Kids eyewear归档 - Page 2 of 9") are no longer handed out and no longer counted. No page shows them any more; on one real site they were 10,000 of 38,000 texts without a translation. Titles of a template still in use, and any other text with Chinese or Japanese in it, are translated as before. Nothing is deleted.
 
 = 0.8.0 =
 * New: "Let my own AI translate" on the home page. Your own Codex or Claude Code (or another tool that supports MCP) repairs wrong translations and translates what has none, with the allowance of your membership instead of an API key. It works next to any engine, also without one. Every translation passes the same checks, is backed up first and can be undone; it stops after the first 50 texts for you to look at. `wp aitp agent` on the command line.

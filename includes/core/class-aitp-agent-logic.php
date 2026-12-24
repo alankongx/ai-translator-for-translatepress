@@ -316,6 +316,41 @@ TXT;
 	}
 
 	/**
+	 * What the Chinese title templates of Yoast SEO put into every page title of a site whose
+	 * WordPress was Chinese when Yoast was set up: word => where it stands in a title. ("Kids
+	 * eyewear归档 - Page 2 of 9 - Site", "您正搜索 - Site", "Name，作者Site", "没找到页面 - Site".)
+	 */
+	const CHINESE_TITLES = array(
+		'归档'       => '~\S归档(?:\s|$)~u',
+		'您正搜索'     => '~(?:^|\s)您正搜索(?:\s|$)~u',
+		'，作者'      => '~\S，作者~u',
+		'没找到页面' => '~没找到页面(?:\s|$)~u',
+	);
+
+	/**
+	 * Whether a text is a page title made by a Chinese title template that is no longer in use.
+	 * TranslatePress kept one for every page number (10,000 on one real site): no page shows them
+	 * any more, and they were more than a quarter of the work. A template still in use counts as any
+	 * other text. Not told by the script alone: titles on Japanese pages have "2ページ目" in them.
+	 *
+	 * @param string $text   Text (entities decoded).
+	 * @param array  $si     Source language info.
+	 * @param string $in_use The title templates of now, in one string.
+	 * @return bool
+	 */
+	public static function is_old_title( $text, array $si, $in_use ) {
+		if ( $si['base'] === 'zh' ) {
+			return false;
+		}
+		foreach ( self::CHINESE_TITLES as $word => $where ) {
+			if ( strpos( (string) $text, $word ) !== false && strpos( (string) $in_use, $word ) === false && preg_match( $where, (string) $text ) && strpos( (string) $text, '。' ) === false ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
 	 * How many rows from the front of a list fit into one pack (at least one).
 	 *
 	 * @param int[] $sizes Bytes of the texts, in order.

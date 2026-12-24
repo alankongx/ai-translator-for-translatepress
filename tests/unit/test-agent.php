@@ -130,6 +130,44 @@ test( 'agent: texts no AI is needed for', function () {
 	eq( 'long', $n( str_repeat( 'word ', 5000 ) ) );
 } );
 
+test( 'agent: page titles of a Chinese title template that is no longer in use', function () {
+	$old = function ( $s, $in_use = "%%title%% %%page%% %%sep%% %%sitename%%\n%%term_title%% Archives", $source = 'en_US' ) {
+		return AITP_Agent_Logic::is_old_title( $s, AITP_Languages::info( $source ), $in_use );
+	};
+	foreach ( array(
+		'Kids Eyewear归档 - Página 36 de 53 - Okay Eyewear',
+		'Kids Eyewear归档 - Page 2 sur 9 - Okay Eyewear',
+		'Kids Eyewear归档 - 2ページ目 (53ページ中) - Okay Eyewear',
+		'TR90归档 - Okay Eyewear',
+		'Products归档',
+		'您正搜索 - الصفحة 83 من 152 - Okay Eyewear',
+		'您正搜索 frames - Okay Eyewear',
+		'Jane Doe，作者Okay Eyewear - Seite 79 von 106',
+		'(/ﾟДﾟ)/没找到页面 - Okay Eyewear',
+	) as $s ) {
+		ok( $old( $s ), $s );
+	}
+	foreach ( array(
+		'Kids Eyewear Archives - 2ページ目 (53ページ中) - Okay Eyewear' => 'the title of today on a Japanese page',
+		'You searched for - الصفحة 94 من 152 - Okay Eyewear'            => 'the title of today on an Arabic page',
+		'How to Clean Lenses? へのコメント'                                => 'comments, on a Japanese page',
+		'Our Blog: news about TPEE and TR90 frames 7月 4, 2026 Read more' => 'a date on a Japanese page',
+		'Wenzhou Okay Glasses Co., Ltd. (温州欧凯眼镜有限公司)'                => 'a name in Chinese',
+		'Kids Eyewear 归档'                                             => 'another template: the sharing title of a category',
+		'我们把旧款归档 。新品，作者另行说明。'                                          => 'a sentence',
+		'Read more'                                                   => 'plain English',
+		''                                                            => 'nothing',
+	) as $s => $why ) {
+		ok( ! $old( $s ), $why );
+	}
+	ok( ! $old( 'Kids Eyewear归档 - Page 2 sur 9 - Okay', '%%term_title%%归档 %%page%% %%sep%% %%sitename%%' ), 'the template is still in use: its titles are on the pages' );
+	ok( $old( '您正搜索 - Page 2 sur 9 - Okay', '%%term_title%%归档 %%page%% %%sep%% %%sitename%%' ), 'another one is not' );
+	ok( $old( 'Kids Eyewear归档 - Okay', '' ), 'Yoast SEO is gone' );
+	foreach ( array( 'zh_CN', 'zh_TW', 'zh_HK' ) as $l ) {
+		ok( ! $old( '儿童眼镜归档 - 第2页 - Okay', '', $l ), 'the site is written in Chinese' );
+	}
+} );
+
 test( 'agent: size of a pack', function () {
 	eq( 0, AITP_Agent_Logic::fits( array() ) );
 	eq( 1, AITP_Agent_Logic::fits( array( 99999, 5 ) ), 'a long text goes alone, never not at all' );

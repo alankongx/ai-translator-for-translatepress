@@ -3723,6 +3723,14 @@ const S = {
 			another_tool_is_told: m.limit.another_tool.stop && /with another AI tool/.test( m.limit.another_tool.say ),
 			side_by_side_without_a_limit: m.free.packs === 7 && m.free.different,
 		} );
+		const ot = e.old_titles;
+		record( 'own AI: page titles of a Chinese template that is no longer in use', ot, {
+			counted_anew_after_the_update: ot.before === true && ot.count === 260,
+			not_handed_out_and_left_as_they_were: ot.phase === 'done' && ot.added === 260 && ot.left === 0 && ot.untouched === 454,
+			titles_of_today_are: ot.of_today === 2,
+			a_template_still_in_use_counts: ot.in_use === 2,
+			without_yoast_all_are_old: ot.no_yoast === 0,
+		} );
 		const q = e.rule_only;
 		record( 'own AI: a small site in one go, and much to repair by rule', { small: e.small, rule: q }, {
 			done: /Everything is done/.test( e.small.end ) && e.small.phase === 'done' && e.small.added === 20 && e.small.left === 0 && e.small.by_rule_left === 0 && e.small.card.stage === 'done',
