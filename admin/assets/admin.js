@@ -526,10 +526,30 @@
 			timer = setTimeout( tick, now ? 0 : wait );
 		}
 	}
-	// Somebody is typing or has the menu open: do not draw the card away under their hands.
+	// Somebody is typing or selecting: leave the card alone.
 	function in_use( c ) {
 		var a = document.activeElement;
-		return c.querySelector( 'details[open]' ) || ( c.contains( a ) && ( a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' ) );
+		return c.contains( a ) && ( a.tagName === 'INPUT' || ( a.tagName === 'TEXTAREA' && document.hasFocus() ) );
+	}
+	// What was open, typed or focused stays so in the new card.
+	function keep( c, next ) {
+		var a = document.activeElement;
+		[ 'details', 'input[type=number]' ].forEach( function ( q ) {
+			var x = c.querySelector( q ), y = next.querySelector( q );
+			if ( x && y ) {
+				y.open = x.open;
+				if ( x.value !== x.defaultValue ) {
+					y.value = x.value;
+				}
+			}
+		} );
+		if ( c.contains( a ) ) {
+			next.querySelectorAll( a.tagName ).forEach( function ( y ) {
+				if ( y.textContent === a.textContent && y.className === a.className ) {
+					y.focus();
+				}
+			} );
+		}
 	}
 	function tick() {
 		var c = card();
@@ -545,13 +565,9 @@
 			box.innerHTML = j.data.html; // Built and escaped on the server.
 			var next = box.firstElementChild;
 			c = card();
-			var had = document.activeElement;
-			var key = c.contains( had ) && had.form && had.form.elements.do ? had.form.elements.do.value : '';
-			c.parentNode.replaceChild( next, c );
-			var again = key ? next.querySelector( 'input[name="do"][value="' + key + '"]' ) : null;
-			if ( again ) {
-				again.form.querySelector( 'button' ).focus();
-			}
+			c.parentNode.insertBefore( next, c );
+			keep( c, next );
+			c.remove();
 			// Only what changed for good is read out, not every count.
 			if ( say && next.getAttribute( 'data-stage' ) !== c.getAttribute( 'data-stage' ) ) {
 				say.textContent = next.getAttribute( 'data-say' );
@@ -579,7 +595,7 @@
 			}
 		}
 	}
-	// Whether a tool can reach the site: the same call a tool makes first, without the login of this browser.
+	// Can a tool reach the site? The call it makes first, without the login of this browser.
 	function test( url, key, out ) {
 		out.textContent = cfg.agentTest;
 		fetch( url, {

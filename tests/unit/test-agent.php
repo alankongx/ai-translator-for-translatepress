@@ -220,6 +220,11 @@ test( 'agent: what the card shows', function () {
 	eq( 'undone', $s( 'undone', 0, 5 ) );
 	eq( 'undone', $s( 'undone', 1, 5 ) );
 	eq( 'none', $s( 'rest', 0, 5 ) );
+	$go = array( 'keys' => 1, 'phase' => 'rest', 'last' => 90, 'went' => true, 'now' => 100, 'done' => 5 );
+	eq( 'resume', AITP_Agent_Logic::stage( $go ), 'the owner pressed "go on", the tool does not know yet' );
+	eq( 'working', AITP_Agent_Logic::stage( array( 'went' => false ) + $go ) );
+	eq( 'waiting', AITP_Agent_Logic::stage( array( 'last' => 0 ) + $go ), 'connected anew after that' );
+	eq( 'paused', AITP_Agent_Logic::stage( array( 'phase' => 'paused' ) + $go ) );
 } );
 
 test( 'agent: keys', function () {
@@ -249,4 +254,62 @@ test( 'agent: settings to copy', function () {
 	ok( strpos( $c['codex'], "[mcp_servers.translate-x]\nurl = \"https://x.example/wp-json/aitp/v1/mcp\"\nhttp_headers = { \"X-AITP-Key\" = \"aitp_K\" }" ) === 0 );
 	eq( 'claude mcp add --transport http --scope user translate-x "https://x.example/wp-json/aitp/v1/mcp" --header "X-AITP-Key: aitp_K"', $c['claude'] );
 	eq( 'aitp_K', json_decode( $c['other'], true )['mcpServers']['translate-x']['headers']['X-AITP-Key'] );
+} );
+
+test( 'agent: examples for the owner', function () {
+	$r    = function ( $o, $before ) { return array( 'original' => $o, 'translated' => $before ); };
+	$list = array( $r( 'A', 'A' ), $r( 'B', 'B' ), $r( 'C', null ), $r( 'D', '' ) );
+	$x    = AITP_Agent_Logic::examples( array( 'fr' => $list, 'de' => $list, 'ja' => $list ), 4 );
+	eq( array( 'fr', 'de', 'ja', 'fr' ), array_column( $x, 0 ), 'the languages in turn' );
+	eq( array( 'A', 'C', 'B', 'D' ), array_map( function ( $e ) { return $e[1]['original']; }, $x ), 'no text twice, repaired and new in turn' );
+	eq( 12, count( AITP_Agent_Logic::examples( array( 'fr' => $list, 'de' => $list, 'ja' => $list ), 50 ) ), 'the same text again when there is nothing else' );
+	eq( array(), AITP_Agent_Logic::examples( array( 'fr' => array() ), 5 ) );
+	eq( array(), AITP_Agent_Logic::examples( array(), 5 ) );
+} );
+
+test( 'agent: an AI that only writes nonsense is noticed, also when it gets the same texts again', function () {
+	$src = array( 'Home', 'About us', 'Contact', 'Our frames are tested by hand before shipping to you.', 'Order 300 pairs or more of one colour.', 'Soft nose pads keep the frame in its place.', 'We answer within 24 hours on workdays.', 'The hinge opens 180 degrees without breaking.', 'Each box holds 12 pairs with a cleaning cloth.', 'Lenses block 99 percent of ultraviolet light.', 'Kids frames in twelve colours and four sizes.', 'Ask for our newest price list today.' );
+	$pack = function ( $answer, $tried ) use ( $src ) {
+		$rows = array();
+		foreach ( $src as $i => $s ) {
+			$rows[ $i + 1 ] = array( $s, $answer, $tried );
+		}
+		return agent_judge( $rows );
+	};
+	foreach ( array( 0, 1, 2 ) as $tried ) {
+		$j = $pack( 'Oui.', $tried );
+		eq( array( true, true, false ), array( $j['shifted'], $j['bad'], $j['good'] ), "one answer for everything, tried $tried" );
+		eq( 0, count( array_filter( $j['rows'], function ( $r ) { return $r['state'] === 'ok'; } ) ), 'not even the short ones, where "Oui." breaks no rule' );
+	}
+	// The same originals again are one text: their answer may be the same.
+	$rows = array_fill( 1, 12, array( 'Read more', 'En savoir plus' ) );
+	eq( false, agent_judge( $rows )['bad'] );
+	// All left in English: nothing has moved, but it counts towards stopping.
+	$rows = array();
+	foreach ( array_slice( $src, 3 ) as $i => $s ) {
+		$rows[ $i + 1 ] = array( $s, $s );
+	}
+	$j = agent_judge( $rows );
+	eq( array( false, true, false ), array( $j['shifted'], $j['bad'], $j['good'] ) );
+	// A few difficult texts at the end say nothing about the AI, neither good nor bad.
+	$rows = array();
+	foreach ( array_slice( $src, 3, 5 ) as $i => $s ) {
+		$rows[ $i + 1 ] = array( $s, 'Oui ' . $i, 1 );
+	}
+	$j = agent_judge( $rows );
+	eq( array( false, false, false ), array( $j['shifted'], $j['bad'], $j['good'] ) );
+} );
+
+test( 'agent: an answer that was cut off', function () {
+	$rows = array( 1 => array( 'Read more', 'En savoir plus' ) );
+	for ( $i = 2; $i <= 6; $i++ ) {
+		$rows[ $i ] = array( "Order $i pairs or more.", null );
+	}
+	eq( true, agent_judge( $rows )['partly'], 'most of it is missing: that is not the fault of the texts' );
+	for ( $i = 2; $i <= 4; $i++ ) {
+		$rows[ $i ][1] = "Commandez $i paires ou plus.";
+	}
+	$j = agent_judge( $rows );
+	eq( false, $j['partly'] );
+	eq( true, $j['good'] );
 } );

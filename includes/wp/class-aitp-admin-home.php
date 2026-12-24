@@ -1167,13 +1167,20 @@ final class AITP_Admin_Home {
 				/* translators: %s: number of rows */
 				echo '<p>' . esc_html( sprintf( __( 'Another %s the check is not sure about; someone who knows the language should look at them.', 'ai-translator-for-translatepress' ), number_format_i18n( $unsure ) ) ) . ' <a href="' . esc_url( AITP_Admin::url( 'audit' ) ) . '">' . esc_html__( 'Look', 'ai-translator-for-translatepress' ) . '</a></p>';
 			}
+			$own = $sum && AITP_Agent::busy();
+			if ( $own ) {
+				echo '<p><strong>' . esc_html__( 'Your own AI is at work on them now; see the card below.', 'ai-translator-for-translatepress' ) . '</strong></p>';
+			}
 			echo '<p>';
-			if ( $sum ) {
+			if ( $sum && ! $own ) {
 				self::action_button( 'fixall', __( 'Fix them all', 'ai-translator-for-translatepress' ), 'button button-primary' );
 				echo ' ';
 			}
 			self::action_button( 'scan', __( 'Run the check again', 'ai-translator-for-translatepress' ), 'button' );
 			echo '</p>';
+			if ( $own ) {
+				$sum = 0; // The rest is about the button that is not there.
+			}
 			if ( $sum && isset( $free ) && $free >= $sum ) {
 				echo '<p class="aitp-muted">' . esc_html__( 'A backup is made first; translations a person changed or accepted are not touched; you can undo it.', 'ai-translator-for-translatepress' ) . '</p>';
 			} elseif ( $sum ) {

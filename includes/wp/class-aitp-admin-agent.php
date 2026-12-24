@@ -72,7 +72,7 @@ final class AITP_Admin_Agent {
 	 * Numbers of things to do, in words.
 	 *
 	 * @param array $todo AITP_Agent::todo().
-	 * @return string ('' while nothing is known.)
+	 * @return string ('' = nothing, or nothing found yet.)
 	 */
 	private static function todo_text( array $todo ) {
 		$fix = array_sum( $todo['fix'] );
@@ -87,11 +87,8 @@ final class AITP_Admin_Agent {
 			$p[] = sprintf( __( '%s texts without a translation', 'ai-translator-for-translatepress' ), number_format_i18n( $new ) );
 		}
 		$t = implode( AITP_Admin_Home::list_separator(), $p );
-		if ( $todo['counting'] ) {
-			/* translators: %s: numbers found so far */
-			return $t === '' ? __( 'Counting…', 'ai-translator-for-translatepress' ) : sprintf( __( '%s (still counting…)', 'ai-translator-for-translatepress' ), $t );
-		}
-		return $t;
+		/* translators: %s: numbers found so far */
+		return $t !== '' && $todo['counting'] ? sprintf( __( '%s (still counting…)', 'ai-translator-for-translatepress' ), $t ) : $t;
 	}
 
 	/** The card in its present state. */
@@ -99,6 +96,7 @@ final class AITP_Admin_Agent {
 		$s     = AITP_Agent::state();
 		$keys  = AITP_Agent::keys();
 		$stage = AITP_Agent::stage();
+		$shown = $stage;
 		$todo  = AITP_Agent::todo( $s );
 		$audit = AITP_Audit::state();
 		$last  = null;
@@ -115,11 +113,11 @@ final class AITP_Admin_Agent {
 		switch ( $stage ) {
 			case 'none':
 				echo '<p>' . esc_html__( 'Do you pay for ChatGPT or Claude and do not use up what your plan includes? Let it repair and complete the translations of this site. When your allowance runs out it stops; what is done stays.', 'ai-translator-for-translatepress' ) . '</p>';
-				self::todo_line( $todo, $audit );
-				$b['connect'] = true;
+				$b = array( 'connect' => true, 'scan' => self::todo_line( $todo, $audit ) );
 				break;
 			case 'waiting':
 				if ( $last && $last['used'] ) {
+					$shown = 'connected'; // A stage of its own for the page: read out, and seen by the script.
 					/* translators: %s: name of the AI tool */
 					$say = sprintf( __( '%s is connected. Now tell it to start:', 'ai-translator-for-translatepress' ), $who );
 					echo '<p class="aitp-big">' . esc_html( $say ) . '</p>';
@@ -129,12 +127,24 @@ final class AITP_Admin_Agent {
 					$say = sprintf( __( 'Waiting for %s to connect…', 'ai-translator-for-translatepress' ), $who );
 					echo '<p class="aitp-big">' . esc_html( $say ) . '</p><p class="aitp-muted">' . esc_html__( 'This changes by itself as soon as it is connected. The settings were shown once; if you no longer have them, connect again.', 'ai-translator-for-translatepress' ) . '</p>';
 				}
+				$scan = false;
 				if ( $done ) {
 					self::tiles( $s, $todo );
 				} else {
-					self::todo_line( $todo, $audit );
+					$scan = self::todo_line( $todo, $audit );
 				}
-				$b    = array( 'reconnect' => true, 'off' => true );
+				$b    = array( 'scan' => $scan, 'reconnect' => true, 'off' => true );
+				$live = $live ? $live : 4000;
+				break;
+			case 'resume':
+				/* translators: %s: name of the AI tool */
+				$say = sprintf( __( 'Now say "go on" to %s, too.', 'ai-translator-for-translatepress' ), $who );
+				echo '<p class="aitp-big">' . esc_html( $say ) . '</p><p>' . esc_html__( 'It stopped and does not notice by itself that it may go on. If that conversation is closed, open a new one and say:', 'ai-translator-for-translatepress' ) . '</p>';
+				self::copy_box( self::sentence(), __( 'What to tell your AI', 'ai-translator-for-translatepress' ), __( 'Copy the sentence', 'ai-translator-for-translatepress' ) );
+				if ( $done ) {
+					self::tiles( $s, $todo );
+				}
+				$b    = array( 'csv' => true, 'undo' => true );
 				$live = $live ? $live : 4000;
 				break;
 			case 'working':
@@ -204,10 +214,8 @@ final class AITP_Admin_Agent {
 				}
 				if ( $keys && $s['phase'] === 'done' ) {
 					echo '<p>' . esc_html__( 'When new articles need translating, just tell your AI to start again.', 'ai-translator-for-translatepress' ) . '</p>';
-				} elseif ( ! $keys ) {
-					self::todo_line( $todo, $audit );
 				}
-				$b = array( 'connect' => ! $keys, 'csv' => (bool) AITP_Agent::changed( $s ), 'undo' => (bool) AITP_Agent::changed( $s ) );
+				$b = array( 'connect' => ! $keys, 'scan' => ! $keys && self::todo_line( $todo, $audit ), 'csv' => (bool) AITP_Agent::changed( $s ), 'undo' => (bool) AITP_Agent::changed( $s ) );
 				break;
 			case 'undoing':
 				$n   = count( (array) $s['undo']['left'] );
@@ -226,8 +234,8 @@ final class AITP_Admin_Agent {
 					/* translators: %s: number of texts */
 					echo '<p>' . esc_html( sprintf( __( '%s were left as they are, because somebody changed or approved them since.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['undo']['kept'] ) ) ) . '</p>';
 				}
-				self::todo_line( $todo, $audit );
-				$b = $keys ? array( 'go' => __( 'Start again', 'ai-translator-for-translatepress' ) ) : array( 'connect' => true );
+				$b         = $keys ? array( 'go' => __( 'Start again', 'ai-translator-for-translatepress' ) ) : array( 'connect' => true );
+				$b['scan'] = self::todo_line( $todo, $audit );
 				break;
 		}
 		self::notes( $s, $keys, $stage );
@@ -242,7 +250,7 @@ final class AITP_Admin_Agent {
 			$live = 1000;
 		}
 		$body = (string) ob_get_clean();
-		echo '<div class="aitp-card aitp-agent" id="aitp-agent" data-stage="' . esc_attr( $stage ) . '" data-live="' . esc_attr( $live ? (string) $live : '' ) . '" data-say="' . esc_attr( $say ) . '"><h2>' . esc_html__( 'Let my own AI translate', 'ai-translator-for-translatepress' ) . ' <span class="aitp-tag aitp-tag-ok">' . esc_html__( 'uses your plan\'s allowance', 'ai-translator-for-translatepress' ) . '</span></h2>' . $body . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above.
+		echo '<div class="aitp-card aitp-agent" id="aitp-agent" data-stage="' . esc_attr( $shown ) . '" data-live="' . esc_attr( $live ? (string) $live : '' ) . '" data-say="' . esc_attr( $say ) . '"><h2>' . esc_html__( 'Let my own AI translate', 'ai-translator-for-translatepress' ) . ' <span class="aitp-tag aitp-tag-ok">' . esc_html__( 'uses your plan\'s allowance', 'ai-translator-for-translatepress' ) . '</span></h2>' . $body . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above.
 	}
 
 	/**
@@ -250,12 +258,15 @@ final class AITP_Admin_Agent {
 	 *
 	 * @param array $todo  Numbers.
 	 * @param array $audit State of the check.
+	 * @return bool Whether to offer the check.
 	 */
 	private static function todo_line( array $todo, array $audit ) {
 		$t = self::todo_text( $todo );
 		if ( $t !== '' ) {
 			/* translators: %s: numbers ("12 wrong translations, 300 texts without a translation") */
 			echo '<p><strong>' . esc_html( sprintf( __( 'It can do now: %s.', 'ai-translator-for-translatepress' ), rtrim( $t, '.' ) ) ) . '</strong></p>';
+		} elseif ( $todo['counting'] ) {
+			echo '<p>' . esc_html__( 'Counting what there is to do…', 'ai-translator-for-translatepress' ) . '</p>';
 		} else {
 			echo '<p>' . esc_html__( 'There is nothing to translate or repair at the moment.', 'ai-translator-for-translatepress' ) . '</p>';
 		}
@@ -263,10 +274,10 @@ final class AITP_Admin_Agent {
 			/* translators: %s: rows checked */
 			echo '<p>' . esc_html( sprintf( __( 'Checking the old translations for mistakes: %s looked at.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $audit['scanned'] ) ) ) . '</p>';
 		} elseif ( $audit['status'] !== 'done' ) {
-			echo '<p>' . esc_html__( 'The translations the site already has were not checked for mistakes yet. The check only looks and changes nothing; it costs nothing.', 'ai-translator-for-translatepress' ) . '</p><p>';
-			AITP_Admin_Home::action_button( 'scan', __( 'Check them first', 'ai-translator-for-translatepress' ), 'button' );
-			echo '</p>';
+			echo '<p>' . esc_html__( 'The translations the site already has were not checked for mistakes yet. The check only looks and changes nothing; it costs nothing.', 'ai-translator-for-translatepress' ) . '</p>';
+			return true;
 		}
+		return false;
 	}
 
 	/**
@@ -345,18 +356,22 @@ final class AITP_Admin_Agent {
 	}
 
 	/**
-	 * @param array   $b    Which buttons: go (label), connect, reconnect, pause, csv, undo, off.
+	 * @param array   $b    Which buttons: go (label), connect, scan, reconnect, pause, csv, undo, off.
 	 * @param array[] $keys Connected tools.
 	 * @param string  $who  Name of the tool at work.
 	 * @param int     $done Texts done.
 	 */
 	private static function buttons( array $b, array $keys, $who, $done ) {
-		echo '<p class="aitp-agent-buttons">';
+		echo '<div class="aitp-agent-buttons">'; // Not a paragraph: browsers close that before a form.
 		if ( ! empty( $b['connect'] ) ) {
 			echo '<button type="button" class="button button-primary aitp-agent-open" aria-expanded="false" aria-controls="aitp-agent-connect">' . esc_html__( 'Connect my AI', 'ai-translator-for-translatepress' ) . '</button> <noscript>' . esc_html__( 'This needs JavaScript in your browser.', 'ai-translator-for-translatepress' ) . '</noscript>';
 		}
 		if ( ! empty( $b['go'] ) ) {
 			AITP_Admin_Home::action_button( 'agent_go', $b['go'], 'button button-primary' );
+			echo ' ';
+		}
+		if ( ! empty( $b['scan'] ) ) {
+			AITP_Admin_Home::action_button( 'scan', __( 'Check old translations', 'ai-translator-for-translatepress' ), 'button' );
 			echo ' ';
 		}
 		if ( ! empty( $b['pause'] ) ) {
@@ -377,7 +392,7 @@ final class AITP_Admin_Agent {
 		if ( ! empty( $b['off'] ) && $keys ) {
 			AITP_Admin_Home::action_button( 'agent_off', __( 'Cancel', 'ai-translator-for-translatepress' ), 'button-link', array( 'id' => count( $keys ) === 1 ? $keys[0]['id'] : '' ) );
 		}
-		echo '</p>';
+		echo '</div>';
 		if ( ! empty( $b['go'] ) && $keys ) {
 			/* translators: 1: button, 2: name of the AI tool */
 			echo '<p class="aitp-muted">' . esc_html( sprintf( __( 'After pressing "%1$s", also tell %2$s to go on.', 'ai-translator-for-translatepress' ), $b['go'], $who ) ) . '</p>';

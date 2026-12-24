@@ -3379,7 +3379,9 @@ const S = {
 
 		// 5. Go on. Rules repair what they can, packs get larger, and what no AI may get stays.
 		await post( { do: 'agent_go' } );
+		const hr = await page();
 		const q1 = await tool( key, 'next' );
+		const hw = await page();
 		const s3 = st();
 		const q1again = await tool( key, 'submit', { pack: q1.pack, translations: [] } );
 		// 6. The mistakes tools make. A shifted pack: nothing of it is saved.
@@ -3388,6 +3390,7 @@ const S = {
 		const shifted = await tool( key, 'submit', { pack: q1.pack, translations: g.map( ( x, i ) => ( { id: x.id, text: g[ ( i + 1 ) % g.length ].text } ) ) } );
 		const s4 = st();
 		record( 'own AI: a pack whose texts moved to other ids', { shifted: { ...shifted, next: undefined }, n: q1.items.length, s: { fixed: s4.fixed, added: s4.added, bad: s4.bad, rule: s3.rule } }, {
+			told_to_tell_the_ai: stage( hr ) === 'resume' && /现在去跟|Now say "go on" to/.test( text( card( hr ) ) ) && stage( hw ) === 'working',
 			larger_packs: q1.items.length > 10 && q1.items.length <= 30,
 			rules_first: s3.rule >= 1,
 			empty_answer_refused: q1again.isError === true && q1again.saved === 0,
@@ -3449,6 +3452,21 @@ const S = {
 			unknown_language: wrongLang.isError === true && /fr_FR/.test( wrongLang.say ),
 		} );
 		await tool( key2, 'release', { pack: other2.pack } );
+		// Sessions that end with the same texts in hand again and again: the others get their turn.
+		let hold = await tool( key, 'next' );
+		const stuck = hold.items.map( ( i ) => i.id );
+		const stuckLang = hold.code;
+		let times = 1;
+		for ( ; times < 6; times++ ) {
+			ev( LATE, hold.pack );
+			hold = await tool( key, 'next' );
+			if ( hold.code !== stuckLang || ! hold.items.some( ( i ) => stuck.includes( i.id ) ) ) break;
+		}
+		const goesOn = await tool( key, 'submit', { pack: hold.pack, translations: good( hold ) } );
+		record( 'own AI: texts at which every session ends do not hold up the others', { times, saved: goesOn.saved, n: hold.items && hold.items.length }, {
+			twice_at_most: times <= 2,
+			then_others: goesOn.saved === hold.items.length,
+		} );
 
 		// 9. The site's own repair and the AI keep out of each other's way.
 		ev( '$s = AITP_Autofix::state(); $s["status"] = "running"; update_option("aitp_autofix_state", $s, false); echo "{}";' );
@@ -3462,11 +3480,8 @@ const S = {
 		const badAnswers = [];
 		for ( let i = 0; i < 6 && b && b.pack; i++ ) {
 			const r = await tool( key, 'submit', { pack: b.pack, translations: b.items.map( ( x ) => ( { id: x.id, text: 'Oui.' } ) ) } );
-			badAnswers.push( { saved: r.saved, back: r.sent_back, left: r.left_for_a_person, stop: r.stop } );
-			if ( r.stop ) { b = r; break; }
-			b = await tool( key, 'next', { work: 'new' } );
-			// Fresh texts each time: what was sent back does not count as a new bad pack.
-			if ( b.pack && b.items.every( ( x ) => x.note ) ) { await tool( key, 'release', { pack: b.pack } ); b = await tool( key, 'next', { work: 'new' } ); }
+			badAnswers.push( { n: b.items.length, saved: r.saved, back: r.sent_back, left: r.left_for_a_person, stop: r.stop } );
+			b = r.next || r; // The same texts again, as a real tool gets them.
 		}
 		const s7 = st();
 		const h5 = await page();
@@ -3474,6 +3489,7 @@ const S = {
 			repair_does_not_start: busy.why === 'agent_busy' && busy.af !== 'running' && ! ( busy.fx && busy.fx.phase === 'trial' ),
 			ai_waits_for_the_repair: wait.stop === true && /repairing/.test( wait.say ),
 			stopped: s7.phase === 'stopped' && stage( h5 ) === 'stopped' && b.stop === true && /stronger model/.test( b.say ),
+			after_three: badAnswers.length === 3,
 			nothing_saved: badAnswers.every( ( x ) => x.saved === 0 ) && s7.fixed + s7.added === savedBefore.fixed + savedBefore.added,
 			card_says_why: /没通过检查的译文太多|too many translations did not pass/i.test( text( card( h5 ) ) ),
 		} );
@@ -3481,6 +3497,7 @@ const S = {
 		// 11. A limit; pause while a pack is out.
 		await post( { do: 'agent_limit', limit: '12' } );
 		await post( { do: 'agent_go' } );
+		const anew = { gave_up: st().gave_up, tasks: ev( 'echo wp_json_encode(array("n" => AITP_Tasks::count("agent") + AITP_Tasks::count("agent_no")));' ).n };
 		await tool( key, 'next', {} );
 		let l1 = await tool( key, 'next' );
 		let lim = null;
@@ -3498,15 +3515,20 @@ const S = {
 		const paused = await tool( key, 'submit', { pack: l2.pack, translations: good( l2 ) } );
 		const none2 = await tool( key, 'next' );
 		record( 'own AI: a limit, and a pause', { got, lim, stage: stage( hl ), paused, none2 }, {
+			all_tries_anew_after_a_stop: anew.gave_up === 0 && anew.tasks === 0,
 			stops_at_the_limit: got === 12 && lim.stop === true && stage( hl ) === 'limit',
 			goes_on_without_it: !! l2.pack,
 			pack_in_hand_is_taken: paused.saved === l2.items.length && paused.stop === true && ! paused.next,
 			nothing_new: none2.stop === true && /paused/.test( none2.say ) && stage( hp ) === 'paused',
 		} );
 
-		// 12. To the end.
+		// 12. To the end. One text ends every session; one translation was called wrong by an AI check, but is right.
 		await post( { do: 'agent_go' } );
 		let x = await tool( key, 'next' );
+		const poison = { id: x.items[ x.items.length - 1 ].id, lang: x.code, sizes: [] };
+		const rightLang = x.code === 'es_MX' ? 'fr_FR' : 'es_MX'; // Not in one pack with the other.
+		const right = ev( `global $wpdb; $t = ${ T( rightLang ) }; $a = AITP_Schema::table("audit"); $r = $wpdb->get_row("SELECT id, original, translated FROM $t d WHERE status = 1 AND translated <> original AND CHAR_LENGTH(original) > 40 AND original NOT LIKE '%<%' AND NOT EXISTS (SELECT 1 FROM $a x WHERE x.lang = '${ rightLang }' AND x.row_id = d.id) ORDER BY id LIMIT 1", ARRAY_A); $wpdb->insert($a, array("kind" => "dictionary", "lang" => "${ rightLang }", "row_id" => $r["id"], "original_hash" => sha1($r["original"]), "translated_hash" => sha1($r["translated"]), "severity" => "error", "codes" => "ai_mismatch", "tier" => "a", "details" => "{}", "source" => "scan", "scan" => 0, "updated_at" => gmdate("Y-m-d H:i:s"), "state" => "open", "ai" => "")); echo wp_json_encode($r);` );
+		let askedAbout = 0;
 		let n = 0;
 		let maxBytes = 0;
 		let end = x;
@@ -3516,18 +3538,31 @@ const S = {
 			if ( x.wait ) { x = await tool( key, 'next' ); end = x; continue; }
 			maxBytes = Math.max( maxBytes, x.bytes || JSON.stringify( x ).length );
 			for ( const i of x.items ) seen[ x.code + ':' + i.id ] = i.text;
-			end = await tool( key, 'submit', { pack: x.pack, translations: good( x ) } );
+			if ( x.code === poison.lang && x.items.some( ( i ) => i.id === poison.id ) ) {
+				poison.sizes.push( x.items.length );
+				ev( LATE, x.pack );
+				end = x = await tool( key, 'next' );
+				continue;
+			}
+			const mine = good( x );
+			const r_ = x.code === rightLang && mine.find( ( i ) => i.id === String( right.id ) );
+			if ( r_ ) { r_.text = right.translated; askedAbout++; }
+			end = await tool( key, 'submit', { pack: x.pack, translations: mine } );
 			x = end.next || ( end.wait ? end : {} );
 		}
 		const s8 = st();
 		const c2 = seedc( 'check' );
 		const h6 = await page();
+		const left = ev( `global $wpdb; echo wp_json_encode(array("no" => array_map(function ($c) { return array($c["l"], (int) $c["r"], $c["c"]); }, AITP_Agent::given_up()), "right" => $wpdb->get_var("SELECT translated FROM " . ${ T( rightLang ) } . " WHERE id = " . (int) $in)));`, right.id );
 		wp( 'aitp', 'audit', 'scan', '--minutes=5' );
 		const c3 = ev( 'echo wp_json_encode(array("wrong" => AITP_Fixall::wrong_by_lang()));' );
 		const p_ = c2.plant;
-		record( 'own AI: to the end', { packs: n, maxBytes, end, state: { ...s8, tools: undefined }, open: c2.open, wrong: c2.wrong, plant: Object.fromEntries( Object.entries( p_ ).map( ( [ k, v ] ) => [ k, [ v.status, String( v.text ).slice( 0, 60 ) ] ] ) ) }, {
+		record( 'own AI: to the end', { packs: n, poison, left, askedAbout, maxBytes, end, state: { ...s8, tools: undefined }, open: c2.open, wrong: c2.wrong, plant: Object.fromEntries( Object.entries( p_ ).map( ( [ k, v ] ) => [ k, [ v.status, String( v.text ).slice( 0, 60 ) ] ] ) ) }, {
 			finished: end.stop === true && /Everything is done/.test( end.say ) && s8.phase === 'done' && stage( h6 ) === 'done',
 			nothing_left: Object.values( s8.todo.new ).every( ( v ) => v === 0 ) && Object.values( s8.todo.fix ).every( ( v ) => v === 0 ),
+			what_ends_every_session_is_left: poison.sizes.length === 4 && poison.sizes[ 2 ] <= 5 && poison.sizes[ 3 ] <= 5 && left.no.some( ( l ) => l[ 0 ] === poison.lang && l[ 1 ] === +poison.id && l[ 2 ] === 'no_answer' ),
+			old_one_called_right_is_left: askedAbout === 1 && left.right === right.translated && left.no.some( ( l ) => l[ 0 ] === rightLang && l[ 1 ] === +right.id && l[ 2 ] === 'kept_old' ),
+			nothing_else_is_left: left.no.length === poison.sizes[ 3 ] + 1 && s8.gave_up === left.no.length,
 			nothing_wrong_by_the_same_rules: c2.wrong.length === 0 && Object.keys( c3.wrong ).length === 0,
 			never_handed_out: [ 'code', 'json', 'form', 'part', 'long', 'person' ].every( ( k ) => p_[ k ].as_it_was && ! seen[ seed.plant[ k ].lang + ':' + seed.plant[ k ].id ] ),
 			wrong_one_repaired: p_.english.status === 1 && p_.english.text !== 'Our testing lab checks every single delivery of lenses.',

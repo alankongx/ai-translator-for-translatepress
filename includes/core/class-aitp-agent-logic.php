@@ -346,6 +346,9 @@ TXT;
 	/** Share of a pack that must be refused before the pack counts as bad (and as shifted). */
 	const BAD_SHARE = 0.3;
 
+	/** Texts a pack must have before texts that were sent back earlier say something about the AI. */
+	const BAD_MIN = 10;
+
 	/**
 	 * Judge the translations of a pack: the same checks as for the engine's answers, then once
 	 * more on the text as TranslatePress would store it, so that nothing is saved the check of
@@ -357,15 +360,18 @@ TXT;
 	 * @param array          $si    Source language info.
 	 * @param array          $ti    Target language info.
 	 * @param callable|null  $clean What TranslatePress makes of a translation when it stores it.
-	 * @return array{rows:array<string,array{state:string,text:string,codes:string[],why:string,flags:string[]}>,shifted:bool,bad:bool,first:int,refused:int}
+	 * @return array{rows:array<string,array{state:string,text:string,codes:string[],why:string,flags:string[]}>,shifted:bool,bad:bool,good:bool,partly:bool}
 	 *         state: ok | ask (soft findings, not asked about yet) | back (refused) | missing.
-	 *         bad: a pack that counts towards stopping. shifted: nothing of it may be saved.
+	 *         shifted: nothing of it may be saved. bad: it counts towards stopping. good: most of it
+	 *         was fine, the count starts anew. partly: less than half of the pack was handed in.
 	 */
 	public static function judge( AITP_Validator $v, array $items, array $given, array $si, array $ti, $clean = null ) {
-		$rows    = array();
-		$first   = 0;
-		$refused = 0;
-		$twins   = self::twins( $items, $given );
+		$rows  = array();
+		$had   = 0; // Texts with an answer; those of them not sent back before.
+		$first = 0;
+		$fail  = array( 0, 0 ); // Refused: of all, of the new ones.
+		$moved = array( 0, 0 ); // The same, without texts that are only not translated.
+		$twins = self::twins( $items, $given );
 		foreach ( $items as $id => $it ) {
 			$id = (string) $id;
 			if ( ! isset( $given[ $id ] ) ) {
@@ -392,12 +398,16 @@ TXT;
 			if ( ! $hard && isset( $twins[ $id ] ) ) {
 				$soft[] = self::REPEATED;
 			}
-			$new    = (int) $it['tried'] === 0;
-			$first += $new ? 1 : 0;
+			$new    = (int) $it['tried'] === 0 ? 1 : 0;
+			$first += $new;
+			$had++;
 			if ( $hard ) {
 				// Text left as it was, or only in the wrong language, sits on its own id: no sign of a shift.
-				$same     = AITP_Text::fold( $cand ) === AITP_Text::fold( $it['text'] );
-				$refused += $new && ! $same && array_diff( $hard, AITP_Translator::LANGUAGE_CODES ) ? 1 : 0;
+				$off       = AITP_Text::fold( $cand ) !== AITP_Text::fold( $it['text'] ) && array_diff( $hard, AITP_Translator::LANGUAGE_CODES ) ? 1 : 0;
+				$fail[0]  += 1;
+				$fail[1]  += $new;
+				$moved[0] += $off;
+				$moved[1] += $off * $new;
 				$rows[ $id ] = array( 'state' => 'back', 'text' => $text, 'codes' => array_values( array_unique( $hard ) ), 'why' => self::why( $hard, $d, $ti ), 'flags' => array() );
 			} elseif ( $soft && (string) $it['asked'] !== sha1( $cand ) && (int) $it['tried'] < self::TRIES - 1 ) {
 				$rows[ $id ] = array( 'state' => 'ask', 'text' => $text, 'codes' => array_values( array_unique( $soft ) ), 'why' => self::why( $soft, $d, $ti ) . ' If your translation is right as it is, hand it in again unchanged.', 'flags' => array() );
@@ -405,7 +415,11 @@ TXT;
 				$rows[ $id ] = array( 'state' => 'ok', 'text' => $text, 'codes' => array(), 'why' => '', 'flags' => array_values( array_diff( array_unique( $soft ), array( AITP_Validator::CONFIRM_IDENTICAL, AITP_Validator::ALREADY_TARGET, AITP_Validator::CAPITALS, self::REPEATED ) ) ) );
 			}
 		}
-		$shifted = $refused >= max( 3, (int) ceil( self::BAD_SHARE * $first ) );
+		// Texts that failed before may just be difficult: they count only in numbers, and with half of the pack.
+		$many    = function ( array $n ) use ( $first, $had ) {
+			return $n[1] >= max( 3, (int) ceil( self::BAD_SHARE * $first ) ) || ( $had >= self::BAD_MIN && 2 * $n[0] >= $had );
+		};
+		$shifted = $many( $moved ) || self::alike( $items, $given ) >= max( 5, (int) ceil( self::BAD_SHARE * $had ) );
 		if ( $shifted ) {
 			foreach ( $rows as $id => $r ) {
 				if ( $r['state'] === 'ok' || $r['state'] === 'ask' ) {
@@ -413,7 +427,23 @@ TXT;
 				}
 			}
 		}
-		return array( 'rows' => $rows, 'shifted' => $shifted, 'bad' => $shifted, 'first' => $first, 'refused' => $refused );
+		$bad = $shifted || $many( $fail );
+		return array( 'rows' => $rows, 'shifted' => $shifted, 'bad' => $bad, 'good' => ! $bad && $had && 2 * $fail[0] < $had, 'partly' => 2 * $had < count( $items ) );
+	}
+
+	/**
+	 * @param array $items Items.
+	 * @param array $given id => text.
+	 * @return int The most different texts of the pack that got one and the same answer.
+	 */
+	private static function alike( array $items, array $given ) {
+		$by = array();
+		foreach ( $given as $id => $t ) {
+			if ( isset( $items[ $id ] ) ) {
+				$by[ AITP_Text::fold( (string) $t ) ][ AITP_Text::fold( $items[ $id ]['text'] ) ] = true;
+			}
+		}
+		return $by ? max( array_map( 'count', $by ) ) : 0;
 	}
 
 	/**
@@ -516,8 +546,9 @@ TXT;
 	/**
 	 * What the card shows.
 	 *
-	 * @param array $f keys (int), phase, last (Unix time of the last contact, 0 = never), now, done (int: rows changed in this run).
-	 * @return string none | waiting | working | idle | look | paused | limit | stopped | done | undone
+	 * @param array $f keys (int), phase, last (Unix time of the last contact, 0 = never), went (the
+	 *                 owner said go on, and no tool came since), now, done (int: rows changed in this run).
+	 * @return string none | waiting | resume | working | idle | look | paused | limit | stopped | done | undone
 	 */
 	public static function stage( array $f ) {
 		$p = (string) $f['phase'];
@@ -532,6 +563,9 @@ TXT;
 		}
 		if ( ! $f['last'] ) {
 			return 'waiting';
+		}
+		if ( ! empty( $f['went'] ) ) {
+			return 'resume'; // The tool stopped when it was told to; the owner has to tell it, too.
 		}
 		return (int) $f['now'] - (int) $f['last'] <= self::SILENT ? 'working' : 'idle';
 	}
@@ -550,6 +584,41 @@ TXT;
 
 	/** Keys (connected tools) at most. */
 	const KEYS = 5;
+
+	/**
+	 * Which texts to show the owner as examples: the languages in turn, every original only once
+	 * if there are others, repaired and newly translated ones mixed.
+	 *
+	 * @param array[] $by Per language: rows with original and translated (what was there before).
+	 * @param int     $n  How many.
+	 * @return array[] Each: language, row.
+	 */
+	public static function examples( array $by, $n ) {
+		$out  = array();
+		$seen = array();
+		$kind = array( 0, 0 ); // New ones, repaired ones chosen so far.
+		while ( count( $out ) < $n && array_filter( $by ) ) {
+			foreach ( $by as $l => $rows ) {
+				if ( ! $rows || count( $out ) >= $n ) {
+					continue;
+				}
+				$best = null;
+				$cost = 9;
+				foreach ( $rows as $i => $r ) {
+					$k = trim( (string) $r['translated'] ) !== '' ? 1 : 0;
+					$c = ( isset( $seen[ $r['original'] ] ) ? 2 : 0 ) + ( $kind[ $k ] > $kind[ 1 - $k ] ? 1 : 0 );
+					if ( $c < $cost ) {
+						list( $best, $cost, $of ) = array( $i, $c, $k );
+					}
+				}
+				$out[]                                = array( (string) $l, $rows[ $best ] );
+				$seen[ $rows[ $best ]['original'] ] = true;
+				$kind[ $of ]++;
+				unset( $by[ $l ][ $best ] );
+			}
+		}
+		return $out;
+	}
 
 	/** @return string A new key: 256 random bits. */
 	public static function new_key() {

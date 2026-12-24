@@ -4125,8 +4125,8 @@ msgstr "翻错的 %s 段"
 msgid "%s texts without a translation"
 msgstr "没翻的 %s 段"
 
-msgid "Counting…"
-msgstr "正在数…"
+msgid "Counting what there is to do…"
+msgstr "正在数有多少活可以交给它…"
 
 msgid "%s (still counting…)"
 msgstr "%s（还在数…）"
@@ -4233,8 +4233,8 @@ msgstr "正在检查旧译文有没有翻错：已看 %s 条。"
 msgid "The translations the site already has were not checked for mistakes yet. The check only looks and changes nothing; it costs nothing."
 msgstr "网站上已有的译文还没检查过有没有翻错。检查只看、不改，也不花钱。"
 
-msgid "Check them first"
-msgstr "先检查"
+msgid "Check old translations"
+msgstr "检查旧译文"
 
 msgid "%1$s repaired, %2$s new"
 msgstr "修好 %1$s，新翻 %2$s"
@@ -4469,3 +4469,24 @@ msgstr "没有交回来"
 
 msgid "same translation as another text"
 msgstr "和另一段的译文一样"
+
+msgid "Your own AI is at work on them now; see the card below."
+msgstr "你自己的 AI 正在处理这些，看下面那张卡。"
+
+msgid "Now say \"go on\" to %s, too."
+msgstr "现在去跟 %s 也说一声「继续」。"
+
+msgid "It stopped and does not notice by itself that it may go on. If that conversation is closed, open a new one and say:"
+msgstr "它已经停下来了，自己不知道可以接着翻。那个对话要是关掉了，就新开一个，对它说："
+
+msgid "the AI gave no answer several times"
+msgstr "发给 AI 几次都没有回音"
+
+msgid "the AI finds the old translation right"
+msgstr "AI 认为原来的译文没错"
+
+msgid "the database did not take it"
+msgstr "数据库存不进去"
+
+msgid "last answer of the AI:"
+msgstr "AI 最后一次的答案："
