@@ -155,7 +155,8 @@ Updates come from the GitHub releases of this plugin. To turn update checks off:
 
 = 0.8.0 =
 * New: "Let my own AI translate" on the home page. Your own Codex or Claude Code (or another tool that supports MCP) repairs wrong translations and translates what has none, with the allowance of your membership instead of an API key. It works next to any engine, also without one. Every translation passes the same checks, is backed up first and can be undone; it stops after the first 50 texts for you to look at. `wp aitp agent` on the command line.
-* Rollback: when two batches changed the same text, the backups themselves say which change came last, not the numbers of the batches.
+* Rollback: when two batches changed the same text, the backups themselves say which change came last, not the numbers of the batches. A rollback by time that takes several goes also puts back rows that had to wait for another batch.
+* The check: a web address with Chinese, Japanese, Korean or Thai text right behind it ends where the address ends, and tags TranslatePress stored in its own spelling (spaces in `style`, `&` as `&amp;`) are not called changed. After the update a finished check is repeated by itself in the background (read-only, free).
 
 = 0.7.1 =
 * The check no longer takes good Japanese and Arabic post titles for "source language left in translation" when the translation is stored inside the same escaped wrapper as the original (779 of 4,145 "certainly wrong" rows on one real site, all of them false alarms). Damage inside such a title is still found.
