@@ -166,6 +166,29 @@ test( 'agent: judging a pack', function () {
 	eq( 'back', $one( '4. Official source for the drop ball test of lenses.', 'Source officielle pour le test de chute de bille des verres.' )['state'], 'number at the start' );
 } );
 
+test( 'agent: an address with text right behind it is the same address', function () {
+	$src  = 'Visit https://www.example.com for more information about our lenses.';
+	$end  = 'For more information about our lenses, visit https://www.example.com.';
+	$take = function ( $s, $t, $lang ) {
+		return agent_judge( array( 1 => array( $s, $t ) ), $lang )['rows']['1']['codes'];
+	};
+	foreach ( array(
+		array( 'zh_CN', $src, '请访问https://www.example.com了解有关我们镜片的更多信息。' ),
+		array( 'zh_CN', $end, '如需了解我们镜片的更多信息，请访问 https://www.example.com。' ),
+		array( 'ja', $src, 'レンズの詳細については、https://www.example.comをご覧ください。' ),
+		array( 'ja', $end, 'レンズの詳細については、こちらをご覧ください：https://www.example.com。' ),
+		array( 'ko_KR', $src, '렌즈에 대한 자세한 내용은 https://www.example.com을 방문하세요.' ),
+		array( 'fi', $src, 'Lisätietoja linsseistämme on osoitteessa https://www.example.com/.' ),
+	) as $c ) {
+		eq( array(), $take( $c[1], $c[2], $c[0] ), $c[2] );
+	}
+	has( 'link_added', $take( $src, '请访问https://www.example.com和https://evil.example了解有关我们镜片的更多信息。', 'zh_CN' ) );
+	has( 'link_added', $take( $src, '请访问https://www.example.com或https://evil.example了解有关我们镜片的更多信息。', 'zh_CN' ) );
+	has( 'link_added', $take( 'We answer within 24 hours on workdays.', '工作日24小时内回复，详见https://evil.example。', 'zh_CN' ) );
+	has( 'link_added', $take( $src, '请访问https://www.example.com.evil.example了解有关我们镜片的更多信息。', 'zh_CN' ) );
+	has( 'link_added', $take( $src, '请访问https://www.example.com@evil.example了解有关我们镜片的更多信息。', 'zh_CN' ) );
+} );
+
 test( 'agent: moved translations are not saved, nor their neighbours', function () {
 	$src = array( 'Soft nose pads keep the frame in place.', 'Order 300 pairs or more per colour.', 'The hinge opens 180 degrees without breaking.', 'We answer within 24 hours on workdays.', 'Each box holds 12 pairs with a cloth.', 'Lenses block 99 percent of ultraviolet light.' );
 	$tgt = array( 'Des plaquettes souples maintiennent la monture en place.', 'Commandez 300 paires ou plus par couleur.', 'La charnière s’ouvre à 180 degrés sans casser.', 'Nous répondons sous 24 heures les jours ouvrés.', 'Chaque boîte contient 12 paires avec un chiffon.', 'Les verres bloquent 99 pour cent de la lumière ultraviolette.' );

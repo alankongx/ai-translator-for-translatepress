@@ -385,8 +385,7 @@ TXT;
 			$hard  = $r['hard'];
 			$soft  = $r['soft'];
 			$d     = $r['details'];
-			$added = array_diff( self::links( $cand ), self::links( $it['text'] ) );
-			if ( $added ) {
+			if ( array_diff( AITP_Text::addresses( $cand ), AITP_Text::addresses( $it['text'] ) ) ) {
 				$hard[] = 'link_added';
 			}
 			if ( ! $hard ) {
@@ -487,14 +486,6 @@ TXT;
 			}
 		}
 		return $out;
-	}
-
-	/**
-	 * @param string $s Text.
-	 * @return string[] Addresses in it (links and e-mail addresses, in text and in attributes).
-	 */
-	private static function links( $s ) {
-		return array_map( 'strtolower', AITP_Text::matches( AITP_Text::decode_entities( (string) $s ), array( AITP_Text::URL_REGEX, AITP_Text::EMAIL_REGEX ) ) );
 	}
 
 	/**

@@ -188,9 +188,12 @@ final class AITP_Validator {
 			$hard[]                   = 'placeholder_mismatch';
 			$details['placeholders'] = array_slice( AITP_Text::missing_items( $s_p, $t_p ), 0, 5 );
 		}
-		$links = array( AITP_Text::URL_REGEX, AITP_Text::EMAIL_REGEX );
-		foreach ( array_unique( AITP_Text::matches( $s_text, $links ) ) as $link ) {
+		$links = array_values( array_unique( AITP_Text::matches( $s_text, array( AITP_Text::URL_REGEX, AITP_Text::EMAIL_REGEX ) ) ) );
+		foreach ( $links as $link ) {
 			if ( strpos( $t_text, $link ) === false ) {
+				if ( preg_match( '~[^\x00-\x7F]~', $link ) && ! array_diff( AITP_Text::addresses( $link ), AITP_Text::addresses( $t_text ) ) ) {
+					continue; // A source text in Chinese or Japanese goes on right after the address.
+				}
 				$hard[]           = 'link_changed';
 				$details['link'] = $link;
 				break;
@@ -255,8 +258,8 @@ final class AITP_Validator {
 		}
 
 		// Text used for language analysis: everything that legitimately stays unchanged is removed.
-		$s_an = $this->analysis_text( $s_text, $terms, $needles );
-		$t_an = $this->analysis_text( $t_text, $terms, $needles );
+		$s_an = $this->analysis_text( $s_text, $terms, $needles, $links );
+		$t_an = $this->analysis_text( $t_text, $terms, $needles, $links );
 
 		// 5. Numbers. 万/千/亿 are written out on the CJK side ("1万" = "10,000"); a time that
 		// only moved from 12- to 24-hour writing ("5pm" → "17 Uhr") is not a lost number.
@@ -452,22 +455,16 @@ final class AITP_Validator {
 	 * @param string   $text    Plain text.
 	 * @param string[] $terms   Protected terms present in the source.
 	 * @param string[] $needles Protected pattern matches and codes.
+	 * @param string[] $links   Addresses of the source. Taken out as they are: in "https://example.com/をご覧ください" nothing else tells where the address ends.
 	 * @return string
 	 */
-	private function analysis_text( $text, array $terms, array $needles ) {
+	private function analysis_text( $text, array $terms, array $needles, array $links = array() ) {
+		$text = AITP_Text::remove_longest( $text, $links );
 		$text = AITP_Text::remove( $text, array_merge( AITP_Text::placeholder_patterns(), array( AITP_Text::URL_REGEX, AITP_Text::EMAIL_REGEX ) ) );
 		foreach ( $terms as $t ) {
 			$text = AITP_Text::remove_term( $text, $t );
 		}
-		usort(
-			$needles,
-			function ( $a, $b ) {
-				return strlen( $b ) - strlen( $a );
-			}
-		);
-		foreach ( $needles as $n ) {
-			$text = str_replace( $n, ' ', $text );
-		}
+		$text = AITP_Text::remove_longest( $text, $needles );
 		return trim( (string) preg_replace( '~\s+~u', ' ', $text ) );
 	}
 

@@ -70,6 +70,26 @@ test( 'validator: markup changed rejected, attribute text may change', function 
 	eq( array(), $hard( '<img src="a.jpg" alt="Black frames"> Shop now', '<img src="a.jpg" alt="Montures noires"> Achetez maintenant', 'fr_FR' ) );
 } );
 
+test( 'validator: what TranslatePress does to a tag when it stores it is no other tag', function () use ( $hard ) {
+	$same = function ( $a, $b ) {
+		return AITP_Markup::signatures( $a ) === AITP_Markup::signatures( $b );
+	};
+	// It writes styles without the last ";", and "&" as "&amp;".
+	ok( $same( '<span style="font-weight: 400;">a</span>', '<span style="font-weight: 400">b</span>' ) );
+	ok( $same( '<span style="color: #333; font-size: 14px;">a</span>', '<span style="color: #333;font-size: 14px">b</span>' ) );
+	ok( $same( "<span style=\"color: red;\n\tfont-family: a, b;\">a</span>", '<span style="color:red;font-family: a, b">b</span>' ) );
+	ok( $same( '<a href="https://example.com/x?a=1&b=2">a</a>', '<a href="https://example.com/x?a=1&amp;b=2">b</a>' ) );
+	ok( $same( '<a href="/x" title="A &amp; B">a</a>', '<a href="/x" title="C">b</a>' ), 'text for readers may change' );
+	// Anything else is another tag.
+	ok( ! $same( '<span style="font-weight: 400;">a</span>', '<span style="font-weight: 700">b</span>' ) );
+	ok( ! $same( '<span style="color: red; font-size: 14px">a</span>', '<span style="color: red">b</span>' ) );
+	ok( ! $same( '<span style="color: red">a</span>', '<span style="color: red; background: url(https://evil.example/x)">b</span>' ) );
+	ok( ! $same( '<a href="/x?a=1&b=2">a</a>', '<a href="/x?a=1&b=3">b</a>' ) );
+	ok( ! $same( '<a href="/x">a</a>', '<a href="/x&quot; onclick=&quot;y">b</a>' ) );
+	ok( ! $same( '<span style="">a</span>', '<span>b</span>' ) );
+	not_has( 'markup_mismatch', $hard( '<span style="font-weight: 400;">Read our guide first</span>', '<span style="font-weight: 400">Lisez d\'abord notre guide</span>', 'fr_FR' ) );
+} );
+
 test( 'validator: placeholders and links kept', function () use ( $hard ) {
 	has( 'placeholder_mismatch', $hard( 'You have %d items in %s', 'Vous avez %d articles', 'fr_FR' ) );
 	has( 'link_changed', $hard( 'Email sales@okayeyewear.com for a quote', 'Écrivez à ventes@okayeyewear.com pour un devis', 'fr_FR' ) );
@@ -181,6 +201,51 @@ test( 'text: URL boundaries with quotes, markdown and parentheses', function () 
 	eq( array( 'https://en.wikipedia.org/wiki/Foo_(bar)' ), $m( 'See https://en.wikipedia.org/wiki/Foo_(bar).' ) );
 	eq( array( 'www.okayeyewear.com' ), $m( 'Visit www.okayeyewear.com.' ) );
 	eq( array(), vcheck( 'Visit “https://okayeyewear.com/contact/” today', 'Visitez « https://okayeyewear.com/contact/ » aujourd\'hui', 'fr_FR' )['hard'] );
+} );
+
+test( 'text: an address ends where Chinese, Japanese, Korean or Thai goes on without a space', function () {
+	$a = function ( $s ) {
+		return AITP_Text::addresses( $s );
+	};
+	foreach ( array( '请访问https://www.example.com了解更多信息。', '请访问 https://www.example.com。', '詳細はhttps://www.example.comをご覧ください。', 'こちら：https://www.example.com。', '자세한 내용은 https://www.example.com을 방문하세요.', 'เยี่ยมชมhttps://www.example.comเพื่อดูข้อมูล', 'See https://www.example.com.', 'Katso https://www.example.com/.', 'HTTPS://WWW.Example.com' ) as $s ) {
+		eq( array( 'https://www.example.com' ), $a( $s ), $s );
+	}
+	eq( array( 'https://example.com/a%20b/care?x=1&y=2' ), $a( '<a href="https://example.com/a%20b/care?x=1&amp;y=2">' ) );
+	eq( array( 'sales@example.com' ), $a( '请发送邮件至Sales@example.com索取' ) );
+	eq( array( 'https://example.com.evil.example' ), $a( 'https://example.com.evil.example。' ), 'another site stays another site' );
+	eq( array(), $a( '没有网址。' ) );
+} );
+
+test( 'validator: text right behind an address is read, not taken for a part of it', function () use ( $hard ) {
+	$src = 'Visit https://www.example.com for more information about our lenses.';
+	foreach ( array( 'zh_CN' => '请访问https://www.example.com了解有关我们镜片的更多信息。', 'ja' => 'https://www.example.comで当社のレンズの詳細をご覧ください。', 'th' => 'เยี่ยมชมhttps://www.example.comเพื่อดูข้อมูลเพิ่มเติมเกี่ยวกับเลนส์ของเรา', 'ko_KR' => '렌즈에 대한 자세한 내용은 https://www.example.com을 방문하세요.' ) as $l => $t ) {
+		eq( array(), $hard( $src, $t, $l ), $t );
+	}
+	eq( array(), $hard( 'Visit https://www.example.com/ for more information about our lenses.', 'https://www.example.com/をご覧いただくと当社のレンズの詳細がわかります。', 'ja' ), 'with a "/" at its end' );
+	has( 'too_short', $hard( $src, '请访问https://www.example.com。', 'zh_CN' ), 'only the address is there' );
+	$m = function ( $s ) {
+		return AITP_Text::matches( $s, array( AITP_Text::URL_REGEX ) );
+	};
+	eq( array( 'https://ja.wikipedia.org/wiki/眼鏡' ), $m( '参照：https://ja.wikipedia.org/wiki/眼鏡。' ), 'letters that belong to it' );
+	eq( array( 'https://example.com/münchen' ), $m( 'https://example.com/münchen' ) );
+	eq( array( 'https://example.com' ), $m( 'See https://example.com…' ) );
+} );
+
+test( 'validator: a site written in Chinese or Japanese keeps its addresses, too', function () use ( $hard ) {
+	$from = function ( $src, $tgt, $lang, $to = 'en_US' ) {
+		return ( new AITP_Validator( new AITP_Rules() ) )->check( $src, $tgt, AITP_Languages::info( $lang ), AITP_Languages::info( $to ) )['hard'];
+	};
+	foreach ( array(
+		array( 'zh_CN', '请访问https://www.example.com了解有关我们镜片的更多信息。', 'Visit https://www.example.com for more information about our lenses.' ),
+		array( 'zh_CN', '如需了解更多信息，请访问 https://www.example.com。', 'For more information, visit https://www.example.com.' ),
+		array( 'ja', '詳細はhttps://www.example.com/guideをご覧ください。', 'See https://www.example.com/guide for details.' ),
+		array( 'zh_CN', '目录：https://www.example.com/产品/眼镜', 'Catalogue: https://www.example.com/产品/眼镜' ),
+	) as $c ) {
+		not_has( 'link_changed', $from( $c[1], $c[2], $c[0] ), $c[1] );
+	}
+	has( 'link_changed', $from( '请访问https://www.example.com了解更多信息。', 'Visit https://www.example.org for more information.', 'zh_CN' ) );
+	has( 'link_changed', $from( '请访问https://www.example.com了解更多信息。', 'Visit our website for more information.', 'zh_CN' ) );
+	has( 'link_changed', $from( '目录：https://www.example.com/产品/眼镜', 'Catalogue: https://www.example.com/products/glasses', 'zh_CN' ) );
 } );
 
 test( 'text: shortcodes vs bracketed words', function () {

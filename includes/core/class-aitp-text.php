@@ -11,8 +11,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class AITP_Text {
 
+	// Signs that never belong to an address: "…" and the punctuation of Chinese and Japanese.
+	const CJK_MARKS = '\x{2026}\x{3001}\x{3002}\x{3008}-\x{3011}\x{3014}-\x{301B}\x{FF01}\x{FF08}\x{FF09}\x{FF0C}\x{FF1A}\x{FF1B}\x{FF1F}\x{FF3B}\x{FF3D}\x{FF5B}\x{FF5D}\x{FF61}-\x{FF64}';
+
+	// Scripts that put no space between an address and the word after it ("https://example.comをご覧ください").
+	const NO_SPACE = '\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}';
+
 	// Stops at quotes of any kind and at an unbalanced ")" (markdown links), never ends on punctuation.
-	const URL_REGEX   = '~\b(?:https?://|www\.)(?:[^\s<>"\'“”‘’«»「」()\[\]]|\([^\s<>"\'()]*\))*(?:[^\s<>"\'“”‘’«»「」()\[\].,;:!?}]|\([^\s<>"\'()]*\))~iu';
+	// Letters of those scripts are part of an address after "/", "=" and the like, not right after a
+	// Latin letter or digit; and no "\b" in front: right after them there is no word boundary.
+	const URL_REGEX   = '~(?<![A-Za-z0-9_])(?:https?://|www\.)(?:[^\s<>"\'“”‘’«»()\[\]' . self::CJK_MARKS . self::NO_SPACE . ']|(?<![A-Za-z0-9])(?![' . self::CJK_MARKS . '])[' . self::NO_SPACE . ']|\([^\s<>"\'()]*\))*(?:[^\s<>"\'“”‘’«»()\[\].,;:!?}' . self::CJK_MARKS . self::NO_SPACE . ']|(?<![A-Za-z0-9])(?![' . self::CJK_MARKS . '])[' . self::NO_SPACE . ']|\([^\s<>"\'()]*\))~iu';
 	const EMAIL_REGEX = '~[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}~u';
 
 	/**
@@ -399,6 +407,43 @@ final class AITP_Text {
 			}
 		}
 		return $out;
+	}
+
+	/**
+	 * Web and e-mail addresses in a text, in lower case, to be compared. Chinese, Japanese, Korean
+	 * and Thai go on right after an address, without a space ("https://example.comをご覧ください",
+	 * "https://example.com。"): it ends at the first letter or sign that is not plain ASCII. A "/" at
+	 * its end makes no difference.
+	 *
+	 * @param string $s Text (entities are decoded).
+	 * @return string[]
+	 */
+	public static function addresses( $s ) {
+		$out = array();
+		foreach ( self::matches( self::decode_entities( $s ), array( self::URL_REGEX, self::EMAIL_REGEX ) ) as $a ) {
+			$out[] = rtrim( strtolower( (string) preg_replace( '~[^\x21-\x7E].*$~s', '', $a ) ), '/.,;:!?' );
+		}
+		return $out;
+	}
+
+	/**
+	 * Put a space in the place of some strings, the longest first.
+	 *
+	 * @param string   $s    Input.
+	 * @param string[] $list Strings.
+	 * @return string
+	 */
+	public static function remove_longest( $s, array $list ) {
+		usort(
+			$list,
+			function ( $a, $b ) {
+				return strlen( $b ) - strlen( $a );
+			}
+		);
+		foreach ( $list as $n ) {
+			$s = str_replace( $n, ' ', $s );
+		}
+		return $s;
 	}
 
 	/**

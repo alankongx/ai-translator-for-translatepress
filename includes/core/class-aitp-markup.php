@@ -112,7 +112,7 @@ final class AITP_Markup {
 					if ( in_array( $k, self::$translatable_attributes, true ) ) {
 						$parts[] = $k . '=*';
 					} else {
-						$parts[] = $k . ( $v === null ? '' : '=' . $v );
+						$parts[] = $k . ( $v === null ? '' : '=' . self::plain_value( $k, $v ) );
 					}
 				}
 				$out[] = ( $t['closing'] ? '/' : '' ) . $t['name'] . ( $parts ? ' ' . implode( ' ', $parts ) : '' );
@@ -120,6 +120,26 @@ final class AITP_Markup {
 		}
 		sort( $out, SORT_STRING );
 		return $out;
+	}
+
+	/**
+	 * The value of an attribute, to be compared. TranslatePress cleans every translation when it
+	 * stores it, which writes "&" as "&amp;" and style="color: red; top: 0;" as "color: red;top: 0".
+	 *
+	 * @param string $name  Attribute.
+	 * @param string $value Value as written.
+	 * @return string
+	 */
+	private static function plain_value( $name, $value ) {
+		$value = strpos( $value, '&' ) === false ? $value : AITP_Text::decode_entities( $value );
+		if ( $name !== 'style' ) {
+			return $value;
+		}
+		$out = array();
+		foreach ( explode( ';', str_replace( array( "\n", "\r", "\t" ), '', $value ) ) as $d ) {
+			$out[] = (string) preg_replace( '~\s*:\s*~', ':', trim( $d ), 1 );
+		}
+		return implode( ';', array_filter( $out, 'strlen' ) );
 	}
 
 	/**
