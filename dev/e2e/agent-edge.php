@@ -1,6 +1,6 @@
 <?php
 /**
- * Test site only. wp eval-file /e2e/agent-edge.php [case]
+ * Test site only. wp eval-file /e2e/agent-edge.php [case] (cases with "_" in front only when asked for)
  *
  * What may go wrong while the owner's own AI translates (scenario group "agentedge"): requests that
  * end in the middle, a database that takes nothing, many packs at once, texts stored twice, somebody
@@ -131,6 +131,27 @@ $refuse = function ( $test ) {
 	$f = function ( $q ) use ( $test ) { return $test( $q ) ? 'INSERT INTO no_such_table VALUES (1)' : $q; };
 	add_filter( 'query', $f );
 	return function () use ( $f ) { remove_filter( 'query', $f ); };
+};
+// Time goes by.
+$later = function ( $minutes ) {
+	$s         = AITP_Agent::state();
+	$s['last'] = max( 0, (int) $s['last'] - 60 * $minutes );
+	update_option( 'aitp_agent', $s, false );
+	foreach ( AITP_Tasks::first( 'agent', 1000, true ) as $id => $c ) {
+		$c['u'] -= 60 * $minutes;
+		AITP_Tasks::update( $id, $c );
+	}
+};
+// Wrong translations: some only a rule can put right, some it only makes better (the AI does the rest).
+$dots  = function ( $from, $count ) use ( $plant, $src, $dst ) {
+	for ( $i = 0; $i < $count; $i++ ) {
+		$plant( 'ja', $src( $from + $i ), $dst( $from + $i, 'ja' ) . '.', 1 );
+	}
+};
+$half  = function ( $from, $count ) use ( $plant, $src ) {
+	for ( $i = 0; $i < $count; $i++ ) {
+		$plant( 'ja', $src( $from + $i ), '当社のチームは every pair of lenses with number ' . ( $from + $i ) . ' before the parcel leaves the warehouse を確認します。.', 1 );
+	}
 };
 $repair = AITP_Schema::table( 'repair' );
 $audit  = AITP_Schema::table( 'audit' );
@@ -400,6 +421,38 @@ $cases = array(
 		return $out;
 	},
 
+	// The rollback itself dies half way: the numbers of the card go by what was put back.
+	'rollback_cut' => function () use ( $fresh, $plain, $dots, $scan, $connect, $trust, $submit, $done, $work, $die_at, $dict ) {
+		$out = array();
+		$at  = function () { return array_intersect_key( AITP_Agent::state(), array( 'phase' => 1, 'fixed' => 1, 'added' => 1, 'rule' => 1 ) ); };
+		foreach ( array( 'go_on', 'again' ) as $then ) {
+			$fresh();
+			$plain( 'fr_FR', 1000, 60 );
+			$dots( 1, 40 );
+			$scan();
+			$key = $connect();
+			$trust();
+			$submit( AITP_Agent::call( 'next', array(), $key ), $key );
+			$s = AITP_Agent::state();
+			$o = array( 'before' => $at(), 'died' => array() );
+			foreach ( array( array( $s['batch'], 'fr_FR' ), array( $s['rules'][0], 'ja' ) ) as $b ) {
+				$o['died'][] = $die_at( 'UPDATE `' . $dict( $b[1] ), 11, function () use ( $b ) { AITP_Audit::rollback( $b[0] ); } );
+			}
+			if ( $then === 'go_on' ) {
+				AITP_Agent::go_on();
+				$o['then'] = $at();
+				$work( $key );
+			} else {
+				$o['restored'] = array( AITP_Audit::rollback( $s['batch'] )['restored'], AITP_Audit::rollback( $s['rules'][0] )['restored'] );
+				$o['then']     = $at();
+				AITP_Agent::go_on();
+				$work( $key );
+			}
+			$out[ $then ] = $o + array( 'end' => $at(), 'on_the_site' => $done( 'fr_FR' ), 'left' => AITP_Audit::quick_count() );
+		}
+		return $out;
+	},
+
 	// "Undo" in two goes: rows that waited for the batch done in the first one are put back in the second.
 	'since'     => function () use ( $fresh, $plant, $src, $dst, $repair, $dict, $waiting, $wpdb ) {
 		$fresh();
@@ -515,15 +568,431 @@ $cases = array(
 		$scan();
 		return array( 'counted' => $todo, 'handed_out' => array_keys( array_filter( $ids, function ( $id ) use ( $seen ) { return isset( $seen[ 'fr_FR:' . $id ] ); } ) ), 'most' => max( $seen ), 'saved' => AITP_Agent::state()['added'], 'wrong' => $wpdb->get_col( "SELECT codes FROM $audit WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary'" ) );
 	},
+
+	// One query of a call fails, each in turn: nothing is forgotten, lost, done twice or taken for finished.
+	'hiccup'    => function () use ( $fresh, $plain, $half, $dots, $scan, $connect, $trust, $submit, $work, $refuse, $sums, $undo, $waiting, $done, $wpdb, $audit ) {
+		$out = array();
+		foreach ( array( 'read' => '~^\s*SELECT~i', 'write' => '~^\s*(?:INSERT|UPDATE|DELETE|REPLACE)~i' ) as $kind => $re ) {
+			foreach ( array( 'next', 'submit', 'undo' ) as $call ) {
+				$fresh();
+				$new = $call === 'submit' ? ( $kind === 'read' ? 900 : 3300 ) : 90; // Each query takes another pack.
+				$plain( 'fr_FR', 1000, $new );
+				$half( 5000, 30 );
+				$dots( 6000, 40 );
+				$scan();
+				$was  = $sums();
+				$key  = $connect();
+				$trust();
+				$bad  = array();
+				$p    = null;
+				$told = 0;
+				$n    = 0;
+				do {
+					if ( $call === 'undo' ) {
+						if ( AITP_Agent::state()['phase'] !== 'undoing' ) {
+							$work( $key, $seen, 2 );
+							AITP_Agent::undo_start();
+						}
+					} elseif ( $call === 'submit' && ! isset( $p['pack'] ) ) {
+						$p = AITP_Agent::call( 'next', array(), $key );
+					}
+					$i    = 0;
+					$n++;
+					$okay = $refuse( function ( $q ) use ( $re, $n, &$i ) { return preg_match( $re, $q ) && ++$i === $n; } );
+					if ( $call === 'undo' ) {
+						$r = array( 'wait' => ! AITP_Agent::undo_step( 5 ) );
+					} else {
+						$r = $call === 'next' ? AITP_Agent::call( 'next', array(), $key ) : $submit( $p, $key );
+					}
+					$okay();
+					$told += empty( $r['wait'] ) ? 0 : 1;
+					if ( $call !== 'undo' ) {
+						$q = isset( $r['next'] ) ? $r['next'] : $r;
+						if ( ! empty( $r['stop'] ) && empty( $r['not_saved'] ) && ! preg_match( '~takes no new entries~', $r['say'] ) ) {
+							$bad[] = "$n: " . $r['say'];
+						}
+						if ( $call === 'next' && isset( $q['pack'] ) ) {
+							AITP_Agent::call( 'release', array( 'pack' => $q['pack'] ), $key );
+						} elseif ( $call === 'submit' ) {
+							$p = isset( $r['saved'] ) && empty( $r['wait'] ) && empty( $r['not_saved'] ) ? ( isset( $r['next'] ) ? $r['next'] : null ) : $p;
+						}
+						AITP_Agent::go_on(); // Should it have stopped.
+						$trust();
+					}
+				} while ( $i >= $n && $n < 150 );
+				if ( $call === 'undo' ) {
+					$undo();
+					$o = array( 'as_before' => $sums() === $was, 'not_undone' => $waiting() );
+				} else {
+					$seen = array();
+					$end  = $work( $key, $seen, 200 );
+					$s    = AITP_Agent::state();
+					$o    = array( 'phase' => $s['phase'], 'missing' => $new - $done( 'fr_FR' ), 'counted' => array( $s['added'] - $new, $s['fixed'] ), 'rule' => $s['rule'], 'gave_up' => $s['gave_up'], 'open' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM $audit WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary'" ), 'changed' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM $audit WHERE state = 'changed'" ) );
+					$undo();
+					$o   += array( 'as_before' => $sums() === $was, 'not_undone' => $waiting() );
+				}
+				$out[ $kind . '_' . $call ] = array( 'queries' => $n - 1, 'all' => $i < $n, 'told_to_wait' => $told, 'wrong_stop' => $bad ) + $o;
+			}
+		}
+		return $out;
+	},
+
+	// The same for the site's own check, its repair by rule and the rollback.
+	'hiccup_own' => function () use ( $fresh, $plain, $half, $dots, $scan, $refuse, $sums, $waiting, $wpdb, $audit ) {
+		$nth  = function ( $re, $n, &$i ) use ( $refuse ) {
+			$i = 0;
+			return $refuse( function ( $q ) use ( $re, $n, &$i ) { return preg_match( $re, $q ) && ++$i === $n; } );
+		};
+		$list = function () use ( $wpdb, $audit ) { return $wpdb->get_col( "SELECT CONCAT_WS('|', kind, lang, row_id, codes, state) FROM $audit ORDER BY 1" ); };
+		$out  = array();
+		foreach ( array( 'read' => '~^\s*(?:SELECT|SHOW|SET)~i', 'write' => '~^\s*(?:INSERT|UPDATE|DELETE|REPLACE)~i' ) as $kind => $re ) {
+			$fresh();
+			$half( 5000, 3 );
+			$dots( 6000, 5 );
+			$scan();
+			$right = $list();
+			$wrong = array();
+			$n     = 0;
+			do {
+				$n++;
+				$wpdb->query( "DELETE FROM $audit WHERE row_id = 6" ); // One to be found again, and one that is not wrong any more.
+				$wpdb->insert( $audit, array( 'kind' => 'dictionary', 'lang' => 'ja', 'row_id' => 9999, 'state' => 'open', 'tier' => 'a', 'codes' => 'truncated', 'source' => 'scan', 'scan' => 1 ) );
+				AITP_Audit::start_scan();
+				$okay = $nth( $re, $n, $i );
+				$r    = AITP_Audit::step( 20 );
+				$okay();
+				wp_cache_flush(); // The next request.
+				for ( $k = 0; $k < 50 && AITP_Audit::state()['status'] === 'running'; $k++ ) {
+					AITP_Audit::step( 20 );
+				}
+				$now = $list();
+				if ( $now !== $right ) {
+					$wrong[ $n ] = array( $r['result'], count( $now ), AITP_Audit::state()['status'] );
+				}
+			} while ( $i >= $n && $n < 300 );
+			$out[ 'check_' . $kind ] = array( 'found' => count( $right ), 'queries' => $n - 1, 'all' => $i < $n, 'wrong' => $wrong );
+			$fresh();
+			$dots( 6000, 300 );
+			$scan();
+			$was  = $sums();
+			$from = time();
+			$n    = 0;
+			do {
+				$n++;
+				$okay = $nth( $re, $n, $i );
+				AITP_Audit::quick_fix( 4 );
+				$okay();
+			} while ( $i >= $n && $n < 150 );
+			for ( $k = 0; $k < 20 && AITP_Audit::quick_count(); $k++ ) {
+				AITP_Audit::quick_fix( 300 );
+			}
+			$o = array( 'queries' => $n - 1, 'left' => AITP_Audit::quick_count(), 'states' => $wpdb->get_results( "SELECT state, COUNT(*) AS n FROM $audit WHERE kind = 'dictionary' GROUP BY state", OBJECT_K ), 'backups' => $waiting() );
+			$n = 0;
+			do {
+				$n++;
+				$okay = $nth( $re, $n, $i );
+				AITP_Audit::rollback_since( $from, false, 1 );
+				$okay();
+			} while ( $i >= $n && $n < 150 && $waiting() );
+			$o['rollback'] = $n;
+			AITP_Audit::rollback_since( $from, false, 30 );
+			$out[ $kind ] = $o + array( 'as_before' => $sums() === $was, 'not_undone' => $waiting() );
+		}
+		return $out;
+	},
+
+	// A table the database never answers for: after ten minutes the check goes on without it, and what was
+	// found there before stays in the list. The next check reads it again.
+	'left_out'  => function () use ( $fresh, $dots, $plant, $src, $scan, $refuse, $dict, $wpdb, $audit ) {
+		$open = function () use ( $wpdb, $audit ) { return array_map( 'intval', array_column( $wpdb->get_results( "SELECT lang, COUNT(*) AS n FROM $audit WHERE state = 'open' AND kind = 'dictionary' GROUP BY lang", ARRAY_A ), 'n', 'lang' ) ); };
+		$go   = function ( $bad ) use ( $refuse ) {
+			AITP_Audit::start_scan();
+			$okay = $refuse( $bad );
+			$seen = array();
+			for ( $k = 0; $k < 40 && AITP_Audit::state()['status'] === 'running'; $k++ ) {
+				$r      = AITP_Audit::step( 20 );
+				$seen[] = $r['result'] . ( isset( $r['why'] ) ? ':' . $r['why'] : '' );
+				$s      = get_option( 'aitp_audit_state' );
+				if ( ! empty( $s['since'] ) ) {
+					$s['since'] -= 150; // Two and a half minutes later.
+					update_option( 'aitp_audit_state', $s, false );
+				}
+			}
+			$okay();
+			return array( 'steps' => array_count_values( $seen ), 'status' => AITP_Audit::state()['status'], 'left' => AITP_Audit::state()['left'] );
+		};
+		$out  = array();
+		foreach ( array( 'rows' => 'WHERE tt.status = 1 AND tt.id > ', 'shared' => 'GROUP_CONCAT(tt.id' ) as $k => $part ) {
+			$fresh();
+			$dots( 6000, 5 );
+			for ( $i = 0; $i < 4; $i++ ) {
+				$plant( 'fr_FR', $src( 7000 + $i ), $src( 7000 + $i ), 1 );
+				$plant( 'fr_FR', 'Unlike number ' . $i . ' ' . md5( $i ), 'Une seule traduction pour tous ces textes', 1 );
+			}
+			$scan();
+			$o = array( 'before' => $open() );
+			$wpdb->query( 'UPDATE ' . $dict( 'ja' ) . ' SET status = 2 LIMIT 2' ); // Put right by hand meanwhile: two in either language.
+			$wpdb->query( 'UPDATE ' . $dict( 'fr_FR' ) . " SET status = 2 WHERE original LIKE 'Our team%' LIMIT 2" );
+			$fr           = $dict( 'fr_FR' );
+			$o['with']    = $go( function ( $q ) use ( $fr, $part ) { return strpos( $q, "`$fr`" ) !== false && strpos( $q, $part ) !== false; } );
+			$o['then']    = $open();
+			$o['again']   = $go( '__return_false' );
+			$o['at_last'] = $open();
+			$out[ $k ]    = $o;
+		}
+		return $out;
+	},
+
+	// "Undo" while the database does not take the old translations: it goes on trying, nothing is given up.
+	'undo_db'   => function () use ( $fresh, $plain, $connect, $trust, $work, $refuse, $dict, $sums, $undo, $waiting, $card ) {
+		$out = array();
+		$fr  = 'UPDATE `' . $dict( 'fr_FR' );
+		foreach ( array( 'all' => '', 'one' => 'WHERE id = 7 ' ) as $k => $which ) {
+			$fresh();
+			$plain( 'fr_FR', 1000, 40 );
+			$was = $sums();
+			$key = $connect();
+			$trust();
+			$work( $key );
+			$test = function ( $q ) use ( $fr, $which ) { return strpos( $q, $fr ) === 0 && ( $which === '' || strpos( $q, $which ) !== false ); };
+			$okay = $refuse( $test );
+			AITP_Agent::undo_start();
+			for ( $i = 0; $i < 3; $i++ ) {
+				AITP_Agent::undo_step( 5 );
+			}
+			$s = AITP_Agent::state();
+			$o = array( 'phase' => $s['phase'], 'restored' => $s['undo']['restored'], 'card' => $card()['text'] );
+			if ( $k === 'one' ) { // For ten minutes: the run ends without it, and the list of repairs still has it.
+				$batch              = (int) $s['undo']['left'][0];
+				$s['undo']['stuck'] = time() - 700;
+				update_option( 'aitp_agent', $s, false );
+				AITP_Agent::undo_step( 5 );
+				AITP_Agent::undo_step( 5 );
+				$s          = AITP_Agent::state();
+				$o['later'] = array( 'phase' => $s['phase'], 'restored' => $s['undo']['restored'], 'lost' => $s['undo']['lost'], 'card' => $card()['text'] );
+				$okay();
+				$o['by_hand'] = AITP_Audit::rollback( $batch )['restored'];
+			} else {
+				$okay();
+				$o['restored_then'] = $undo()['restored'];
+			}
+			$out[ $k ] = $o + array( 'as_before' => $sums() === $was, 'not_undone' => $waiting() );
+		}
+		return $out;
+	},
+
+	// "Go on" in a page that was open while the AI finished: the run is not forgotten.
+	'stale'     => function () use ( $fresh, $plain, $connect, $trust, $work, $sums, $undo ) {
+		$fresh();
+		$plain( 'fr_FR', 1000, 40 );
+		$was = $sums();
+		$key = $connect();
+		$trust();
+		$work( $key );
+		$a = AITP_Agent::state();
+		AITP_Agent::go_on();
+		$b = AITP_Agent::state();
+		$work( $key );
+		$c = AITP_Agent::state();
+		$undo();
+		return array( 'phases' => array( $a['phase'], $b['phase'], $c['phase'] ), 'counted' => array( $a['added'], $b['added'], $c['added'] ), 'as_before' => $sums() === $was );
+	},
+
+	// Backups can be saved, but not the translations: the same few texts are tried, not one pack after the other.
+	'full'      => function () use ( $fresh, $plain, $connect, $trust, $submit, $refuse, $dict, $done, $card, $work, $later, $waiting ) {
+		$fresh();
+		$plain( 'fr_FR', 1000, 90 );
+		$key = $connect();
+		$trust();
+		$okay  = $refuse( function ( $q ) use ( $dict ) { return strpos( $q, 'UPDATE `' . $dict( 'fr_FR' ) ) === 0; } );
+		$texts = array();
+		$sizes = array();
+		$p     = AITP_Agent::call( 'next', array(), $key );
+		for ( $i = 0; $i < 6; $i++ ) { // The owner says "go on" again and again; later a new conversation begins.
+			if ( isset( $p['pack'] ) ) {
+				$sizes[] = count( $p['items'] );
+				$texts   = array_merge( $texts, wp_list_pluck( $p['items'], 'id' ) );
+				$r       = $submit( $p, $key );
+			}
+			if ( $i === 2 ) {
+				$later( 31 );
+			}
+			$p = AITP_Agent::call( 'next', array(), $key );
+		}
+		$s   = AITP_Agent::state();
+		$out = array( 'packs' => $sizes, 'different' => count( array_unique( $texts ) ), 'saved' => $r['saved'], 'stop' => ! empty( $r['stop'] ), 'gave_up' => $s['gave_up'], 'backups' => $waiting() );
+		$okay();
+		$seen = array();
+		$work( $key, $seen );
+		$s = AITP_Agent::state();
+		return $out + array( 'then' => $done( 'fr_FR' ), 'end' => $s['phase'], 'counted' => $s['added'], 'left' => $s['gave_up'] );
+	},
+
+	// One text the database never takes: left for a person after a few tries, the others go on.
+	'one_write' => function () use ( $fresh, $plain, $connect, $trust, $refuse, $dict, $done, $work ) {
+		$fresh();
+		$plain( 'fr_FR', 1000, 90 );
+		$key = $connect();
+		$trust();
+		$okay = $refuse( function ( $q ) use ( $dict ) { return strpos( $q, 'UPDATE `' . $dict( 'fr_FR' ) ) === 0 && strpos( $q, 'numéro 1041 ' ) !== false; } );
+		$seen = array();
+		$work( $key, $seen );
+		$okay();
+		arsort( $seen );
+		$s = AITP_Agent::state();
+		return array( 'saved' => $done( 'fr_FR' ), 'end' => $s['phase'], 'sent_back' => $s['back'], 'most' => array_slice( array_values( $seen ), 0, 2 ), 'left' => array_map( function ( $c ) { return $c['c']; }, AITP_Agent::given_up() ) );
+	},
+
+	// The user only asks for one language: the end is the end when nothing is left elsewhere, and new texts are found later.
+	'one_lang'  => function () use ( $fresh, $plain, $dots, $scan, $connect, $trust, $submit, $dict, $wpdb ) {
+		$fresh();
+		$dots( 5000, 20 );
+		$plain( 'ja', 1000, 20 );
+		$scan();
+		$key = $connect();
+		$trust();
+		$ask = function () use ( $key, $submit ) {
+			$r = AITP_Agent::call( 'next', array( 'language' => 'ja' ), $key );
+			$n = 0;
+			for ( $i = 0; $i < 20 && ( isset( $r['pack'] ) || isset( $r['next'] ) || ! empty( $r['wait'] ) ); $i++ ) {
+				$p = isset( $r['next'] ) ? $r['next'] : $r;
+				if ( isset( $p['pack'] ) ) {
+					$r  = $submit( $p, $key );
+					$n += $r['saved'];
+				} else {
+					$r = AITP_Agent::call( 'next', array( 'language' => 'ja' ), $key );
+				}
+			}
+			$s = AITP_Agent::state();
+			return array( 'saved' => $n, 'say' => $r['say'], 'phase' => $s['phase'], 'rule' => $s['rule'] );
+		};
+		$out = array( 'nothing_elsewhere' => $ask() );
+		$plain( 'fr_FR', 2000, 5 );
+		$plain( 'ja', 2000, 10 );
+		$out['something_elsewhere'] = $ask();
+		$plain( 'ja', 3000, 10 );
+		$out['new_ones'] = $ask();
+		$out['french']   = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . $dict( 'fr_FR' ) . ' WHERE status = 0' );
+		return $out;
+	},
+
+	// Repairs by rule: one text whose backup cannot be saved does not hold up the others, and what a tool has in hand is left alone.
+	'rule_hand' => function () use ( $fresh, $plain, $dots, $half, $scan, $connect, $trust, $submit, $refuse, $repair, $work, $wpdb, $audit ) {
+		$fresh();
+		$dots( 5000, 20 );
+		$plain( 'fr_FR', 1000, 5 );
+		$scan();
+		$key = $connect();
+		$trust();
+		$okay = $refuse( function ( $q ) use ( $repair ) { return strpos( $q, "INSERT INTO `$repair`" ) === 0 && strpos( $q, 'number 5007 ' ) !== false; } );
+		$work( $key );
+		$okay();
+		$s   = AITP_Agent::state();
+		$out = array( 'one' => array( 'rule' => $s['rule'], 'phase' => $s['phase'], 'halt' => $s['halt'] ) );
+		$fresh();
+		$half( 5000, 60 );
+		$scan();
+		$a = $connect();
+		$b = $connect( 'codex' );
+		$trust();
+		$p = AITP_Agent::call( 'next', array(), $a );
+		$q = AITP_Agent::call( 'next', array(), $b );
+		$n = count( array_intersect( wp_list_pluck( $p['items'], 'id' ), wp_list_pluck( $q['items'], 'id' ) ) );
+		AITP_Agent::call( 'next', array(), $b );
+		$out['hand'] = array( 'packs' => array( count( $p['items'] ), count( $q['items'] ) ), 'same' => $n, 'saved' => array( $submit( $p, $a )['saved'], $submit( $q, $b )['saved'] ), 'open' => (int) $wpdb->get_var( "SELECT COUNT(*) FROM $audit WHERE state = 'open' AND tier = 'a' AND kind = 'dictionary'" ) );
+		return $out;
+	},
+
+	// The last texts of a run, and every conversation ends with them: after a few times they are left for a person.
+	'last_pack' => function () use ( $fresh, $plain, $connect, $trust, $later ) {
+		$out = array();
+		foreach ( array( 10, 31 ) as $gap ) {
+			$fresh();
+			$plain( 'fr_FR', 1000, 6 );
+			$key = $connect();
+			$trust();
+			$n = 0;
+			for ( $i = 0; $i < 14; $i++ ) {
+				$n += isset( AITP_Agent::call( 'next', array(), $key )['pack'] ) ? 1 : 0;
+				$later( $gap );
+			}
+			$s           = AITP_Agent::state();
+			$out[ $gap ] = array( 'packs' => $n, 'phase' => $s['phase'], 'gave_up' => $s['gave_up'], 'why' => array_values( array_unique( array_map( function ( $c ) { return $c['c']; }, AITP_Agent::given_up() ) ) ) );
+		}
+		// Asked for again at once (an answer that got lost): that counts for nothing.
+		$fresh();
+		$plain( 'fr_FR', 1000, 6 );
+		$key = $connect();
+		$trust();
+		for ( $i = 0; $i < 10; $i++ ) {
+			$r = AITP_Agent::call( 'next', array(), $key );
+		}
+		$out['at_once'] = isset( $r['pack'] );
+		return $out;
+	},
+
+	// Numbers of the card: texts, not changes; counted while the AI works; after one batch was rolled back.
+	'numbers'   => function () use ( $fresh, $plain, $half, $scan, $connect, $trust, $submit, $work, $undo, $dict, $wpdb ) {
+		$fresh();
+		$half( 9000, 20 ); // The rule changes each of them, then the AI.
+		$scan();
+		$key = $connect();
+		$trust();
+		$work( $key );
+		$s = AITP_Agent::state();
+		$wpdb->query( 'UPDATE ' . $dict( 'ja' ) . " SET translated = CONCAT(translated, '!'), status = 2 ORDER BY id LIMIT 5" );
+		$u   = $undo();
+		$out = array( 'twice' => array( 'fixed' => $s['fixed'], 'rule' => $s['rule'], 'restored' => $u['restored'], 'kept' => $u['kept'] ) );
+		$fresh();
+		$plain( 'fr_FR', 1000, 900 );
+		$key = $connect();
+		$trust();
+		AITP_Agent::count_step( 0.0001 ); // Only the first rows, then the AI is faster.
+		$c = get_option( 'aitp_agent_todo' );
+		$r = $submit( AITP_Agent::call( 'next', array(), $key ), $key );
+		for ( $i = 0; $i < 14; $i++ ) {
+			$r = $submit( $r['next'], $key );
+		}
+		$now = array_sum( AITP_Agent::todo()['new'] );
+		while ( ! AITP_Agent::count_step( 5 ) ) {
+			continue;
+		}
+		$out['count'] = array( 'first' => $c['n']['fr_FR'], 'meanwhile' => $now, 'says' => array_sum( AITP_Agent::todo()['new'] ), 'really' => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . $dict( 'fr_FR' ) . ' WHERE status = 0' ) );
+		return $out;
+	},
+
+	// One request each, while the scenario switches TranslatePress off or takes the language off the site:
+	// 40 texts the AI translated stay on the site, then they are put back.
+	'_leave'    => function () use ( $fresh, $plain, $connect, $trust, $work, $wpdb, $dict, $done ) {
+		$fresh();
+		$plain( 'fr_FR', 1000, 40 );
+		$was = md5( wp_json_encode( $wpdb->get_results( 'SELECT id, translated, status FROM ' . $dict( 'fr_FR' ) . ' ORDER BY id' ) ) );
+		$key = $connect();
+		$trust();
+		$work( $key );
+		return array( 'was' => $was, 'done' => $done( 'fr_FR' ) );
+	},
+	'_undo'     => function () use ( $wpdb, $dict, $done, $waiting, $card ) {
+		if ( AITP_Agent::state()['phase'] !== 'undoing' ) {
+			AITP_Agent::undo_start();
+		}
+		for ( $i = 0; $i < 3 && ! AITP_Agent::undo_step( 5 ); $i++ ) {
+			continue;
+		}
+		$s = AITP_Agent::state();
+		return array( 'reach' => AITP_Audit::out_of_reach(), 'languages' => count( AITP_Queue::tp_languages() ), 'phase' => $s['phase'], 'restored' => $s['undo']['restored'], 'lost' => isset( $s['undo']['lost'] ) ? $s['undo']['lost'] : 0, 'now' => md5( wp_json_encode( $wpdb->get_results( 'SELECT id, translated, status FROM ' . $dict( 'fr_FR' ) . ' ORDER BY id' ) ) ), 'done' => $done( 'fr_FR' ), 'not_undone' => $waiting(), 'card' => $card()['text'] );
+	},
 );
 
 $out = array();
 foreach ( $cases as $name => $fn ) {
-	if ( $only === '' || $only === $name ) {
+	if ( $only === '' ? $name[0] !== '_' : $only === $name ) {
 		$t            = microtime( true );
 		$out[ $name ] = $fn();
 		$out[ $name ]['ms'] = (int) round( 1000 * ( microtime( true ) - $t ) );
 	}
 }
-$fresh();
+if ( $only === '' || $only[0] !== '_' ) {
+	$fresh();
+}
 echo wp_json_encode( $out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES );

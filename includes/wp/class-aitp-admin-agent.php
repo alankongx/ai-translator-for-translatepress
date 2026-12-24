@@ -200,7 +200,7 @@ final class AITP_Admin_Agent {
 					$say = __( 'Stopped: your site cannot save anything at the moment.', 'ai-translator-for-translatepress' );
 					echo '<p class="aitp-big">' . esc_html( $say ) . '</p><p>' . esc_html__( 'Its database takes no new entries: it may be full or damaged. Please ask the company that hosts your site. Nothing that was done is lost. When it works again, just tell your AI to go on.', 'ai-translator-for-translatepress' ) . '</p>';
 					self::tiles( $s, $todo );
-					$b = array( 'csv' => true, 'undo' => true );
+					$b = array( 'connect' => ! $keys, 'csv' => true, 'undo' => true );
 					break;
 				}
 				$say = __( 'Stopped: too many translations did not pass the checks.', 'ai-translator-for-translatepress' );
@@ -233,6 +233,11 @@ final class AITP_Admin_Agent {
 					sprintf( __( '%1$s texts are back so far; parts left: %2$s. It is fastest while this page is open. If you close it, it goes on by itself, only more slowly.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['undo']['restored'] ), number_format_i18n( $n ) )
 				) . '</p>';
 				$live = 500;
+				$off  = AITP_Audit::out_of_reach() === 'no_tp';
+				if ( $off || ! empty( $s['undo']['stuck'] ) ) {
+					echo '<p>' . esc_html( $off ? __( 'TranslatePress is switched off at the moment. The rest is put back as soon as it is active again.', 'ai-translator-for-translatepress' ) : __( 'The database of your site does not take the next texts at the moment. It is tried again by itself; you need not do anything.', 'ai-translator-for-translatepress' ) ) . '</p>';
+					$live = 15000;
+				}
 				break;
 			case 'undone':
 				/* translators: %s: number of texts */
@@ -241,6 +246,14 @@ final class AITP_Admin_Agent {
 				if ( ! empty( $s['undo']['kept'] ) ) {
 					/* translators: %s: number of texts */
 					echo '<p>' . esc_html( sprintf( __( '%s were left as they are, because somebody changed or approved them since.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['undo']['kept'] ) ) ) . '</p>';
+				}
+				if ( ! empty( $s['undo']['gone'] ) ) {
+					/* translators: %s: number of texts */
+					echo '<p>' . esc_html( sprintf( __( '%s are not there any more: TranslatePress has removed them since.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['undo']['gone'] ) ) ) . '</p>';
+				}
+				if ( ! empty( $s['undo']['lost'] ) ) {
+					/* translators: %s: number of texts */
+					echo '<p class="aitp-field-error">' . esc_html( sprintf( __( '%s could not be put back: they are not in the translation table now, or the database did not take them. Their old translations are kept, and you can try again.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['undo']['lost'] ) ) ) . ' <a href="' . esc_url( AITP_Admin::url( 'audit' ) . '#aitp-repairs' ) . '">' . esc_html__( 'Open the list of repairs', 'ai-translator-for-translatepress' ) . '</a></p>';
 				}
 				$b         = $keys ? array( 'go' => __( 'Start again', 'ai-translator-for-translatepress' ) ) : array( 'connect' => true );
 				$b['scan'] = self::todo_line( $todo, $audit );
@@ -303,7 +316,8 @@ final class AITP_Admin_Agent {
 		/* translators: 1: wrong translations replaced, 2: missing ones added */
 		$tile( __( 'Done', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['fixed'] + (int) $s['added'] ), sprintf( __( '%1$s repaired, %2$s new', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['fixed'] ), number_format_i18n( (int) $s['added'] ) ) );
 		$tile( __( 'Today', 'ai-translator-for-translatepress' ), number_format_i18n( $today ), __( 'pieces of text', 'ai-translator-for-translatepress' ) );
-		$tile( __( 'Left', 'ai-translator-for-translatepress' ), number_format_i18n( array_sum( $todo['fix'] ) + array_sum( $todo['new'] ) ) . ( $todo['counting'] ? '…' : '' ), $todo['counting'] ? __( 'still counting…', 'ai-translator-for-translatepress' ) : __( 'pieces of text', 'ai-translator-for-translatepress' ) );
+		$left = array_sum( $todo['fix'] ) + array_sum( $todo['new'] );
+		$tile( __( 'Left', 'ai-translator-for-translatepress' ), ( $left || ! $todo['counting'] ? number_format_i18n( $left ) : '' ) . ( $todo['counting'] ? '…' : '' ), $todo['counting'] ? __( 'still counting…', 'ai-translator-for-translatepress' ) : __( 'pieces of text', 'ai-translator-for-translatepress' ) );
 		echo '</div>';
 		if ( (int) $s['back'] ) {
 			/* translators: %s: number of texts */
@@ -565,6 +579,9 @@ final class AITP_Admin_Agent {
 			ob_start();
 			self::steps( $tool, $c );
 			wp_send_json_success( array( 'html' => (string) ob_get_clean(), 'url' => $c['url'], 'key' => $c['key'] ) );
+		}
+		if ( ! AITP_Agent::readable() ) {
+			wp_send_json_error(); // The card stays as it is; the page asks again in a moment.
 		}
 		// Move on what waits for this page, then draw the card again.
 		if ( AITP_Audit::state()['status'] === 'running' ) {

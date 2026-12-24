@@ -410,10 +410,9 @@ final class AITP_Text {
 	}
 
 	/**
-	 * Web and e-mail addresses in a text, in lower case, to be compared. Chinese, Japanese, Korean
-	 * and Thai go on right after an address, without a space ("https://example.comをご覧ください",
-	 * "https://example.com。"): it ends at the first letter or sign that is not plain ASCII. A "/" at
-	 * its end makes no difference.
+	 * Web and e-mail addresses in a text, to be compared: in lower case, without a "/" or a
+	 * punctuation mark at their end. Right behind letters of a script without spaces another
+	 * address may begin ("https://ja.wikipedia.org/wiki/眼鏡とhttps://example.com").
 	 *
 	 * @param string $s Text (entities are decoded).
 	 * @return string[]
@@ -421,9 +420,59 @@ final class AITP_Text {
 	public static function addresses( $s ) {
 		$out = array();
 		foreach ( self::matches( self::decode_entities( $s ), array( self::URL_REGEX, self::EMAIL_REGEX ) ) as $a ) {
-			$out[] = rtrim( strtolower( (string) preg_replace( '~[^\x21-\x7E].*$~s', '', $a ) ), '/.,;:!?' );
+			foreach ( preg_split( '~(?<=[' . self::NO_SPACE . '])(?=https?://|www\.)~iu', $a ) ?: array( $a ) as $one ) {
+				$out[] = self::bare_address( $one );
+			}
 		}
 		return $out;
+	}
+
+	/**
+	 * Addresses of a text that another text does not have. Where an address ends is not certain in
+	 * a language that goes on right behind it ("https://example.com/をご覧ください", but also
+	 * "https://ja.wikipedia.org/wiki/眼鏡"): there it may end before any of these letters.
+	 *
+	 * @param string $a  Text.
+	 * @param array  $al Its language (AITP_Languages::info()).
+	 * @param string $b  The other text.
+	 * @param array  $bl Its language.
+	 * @return string[]
+	 */
+	public static function addresses_not_in( $a, array $al, $b, array $bl ) {
+		$has = array();
+		foreach ( self::addresses( $b ) as $x ) {
+			$has += self::readings( $x, $bl );
+		}
+		$out = array();
+		foreach ( self::addresses( $a ) as $x ) {
+			if ( ! array_intersect_key( self::readings( $x, $al ), $has ) ) {
+				$out[] = $x;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param string $x    Address, see addresses().
+	 * @param array  $lang Language of the text it stands in.
+	 * @return array<string,true> Everything it may be. The name of the website is never cut short.
+	 */
+	private static function readings( $x, array $lang ) {
+		$out = array( $x => true );
+		if ( AITP_Languages::runs_on( $lang['script'] ) && preg_match( '~^(?:https?://)?[^/?#]+[/?#]~', $x, $m ) && preg_match_all( '~[' . self::NO_SPACE . ']~u', $x, $hits, PREG_OFFSET_CAPTURE, strlen( $m[0] ) ) ) {
+			foreach ( $hits[0] as $h ) {
+				$out[ self::bare_address( substr( $x, 0, $h[1] ) ) ] = true;
+			}
+		}
+		return $out;
+	}
+
+	/**
+	 * @param string $x Address.
+	 * @return string
+	 */
+	private static function bare_address( $x ) {
+		return rtrim( strtolower( $x ), '/.,;:!?' );
 	}
 
 	/**

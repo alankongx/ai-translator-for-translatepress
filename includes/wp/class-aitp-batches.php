@@ -23,9 +23,10 @@ final class AITP_Batches {
 	 * @param int $since Only records made since this Unix time (0: all).
 	 * @param int $limit Only the newest ones (0: all).
 	 * @param int $id    Only this batch (0: all).
+	 * @param bool $sure Throw AITP_Db_Error when the database does not answer (else: no records).
 	 * @return array<int,array> batch id => info
 	 */
-	public static function all( $since = 0, $limit = 0, $id = 0 ) {
+	public static function all( $since = 0, $limit = 0, $id = 0, $sure = false ) {
 		global $wpdb;
 		$out = array();
 		$w   = array( '1=1' );
@@ -36,7 +37,11 @@ final class AITP_Batches {
 			$w[] = $wpdb->prepare( 'created_at >= %s', gmdate( 'Y-m-d H:i:s', (int) $since ) );
 		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-		foreach ( (array) $wpdb->get_results( 'SELECT id, info FROM ' . AITP_Schema::table( 'batches' ) . ' WHERE ' . implode( ' AND ', $w ) . ' ORDER BY id DESC' . ( $limit ? ' LIMIT ' . (int) $limit : '' ), ARRAY_A ) as $r ) {
+		$rows = (array) $wpdb->get_results( 'SELECT id, info FROM ' . AITP_Schema::table( 'batches' ) . ' WHERE ' . implode( ' AND ', $w ) . ' ORDER BY id DESC' . ( $limit ? ' LIMIT ' . (int) $limit : '' ), ARRAY_A );
+		if ( $sure ) {
+			AITP_Db_Error::check();
+		}
+		foreach ( $rows as $r ) {
 			$info = json_decode( (string) $r['info'], true );
 			if ( is_array( $info ) ) {
 				$out[ (int) $r['id'] ] = $info;
@@ -46,13 +51,17 @@ final class AITP_Batches {
 	}
 
 	/**
-	 * @param int $id Batch id.
+	 * @param int  $id   Batch id.
+	 * @param bool $sure Throw AITP_Db_Error when the database does not answer (else: null, as without a record).
 	 * @return array|null
 	 */
-	public static function get( $id ) {
+	public static function get( $id, $sure = false ) {
 		global $wpdb;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$raw  = $wpdb->get_var( $wpdb->prepare( 'SELECT info FROM ' . AITP_Schema::table( 'batches' ) . ' WHERE id = %d', (int) $id ) );
+		$raw = $wpdb->get_var( $wpdb->prepare( 'SELECT info FROM ' . AITP_Schema::table( 'batches' ) . ' WHERE id = %d', (int) $id ) );
+		if ( $sure ) {
+			AITP_Db_Error::check();
+		}
 		$info = is_string( $raw ) ? json_decode( $raw, true ) : null;
 		return is_array( $info ) ? $info : null;
 	}
@@ -132,14 +141,18 @@ final class AITP_Batches {
 	 * @param int  $since     Unix time.
 	 * @param bool $auto_only Only batches of the auto repair.
 	 * @param bool $waiting   Also those rolled back but for rows a later batch had changed again.
+	 * @param bool $sure      Throw AITP_Db_Error when the database does not answer (else: no batches).
 	 * @return int[]
 	 */
-	public static function since( $since, $auto_only = false, $waiting = false ) {
+	public static function since( $since, $auto_only = false, $waiting = false, $sure = false ) {
 		global $wpdb;
 		$out  = array();
 		$back = array();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT id, info FROM ' . AITP_Schema::table( 'batches' ) . ' WHERE created_at >= %s' . ( $auto_only ? ' AND auto = 1' : '' ) . ' ORDER BY id DESC', gmdate( 'Y-m-d H:i:s', (int) $since ) ), ARRAY_A );
+		if ( $sure ) {
+			AITP_Db_Error::check();
+		}
 		foreach ( $rows as $r ) {
 			$info = json_decode( (string) $r['info'], true );
 			if ( ! is_array( $info ) || empty( $info['rolled_back'] ) ) {
@@ -151,6 +164,9 @@ final class AITP_Batches {
 		foreach ( $waiting ? array_chunk( $back, 500 ) : array() as $chunk ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$out = array_merge( $out, array_map( 'intval', (array) $wpdb->get_col( 'SELECT DISTINCT batch FROM ' . AITP_Schema::table( 'repair' ) . " WHERE restored = '' AND batch IN (" . implode( ',', $chunk ) . ')' ) ) );
+			if ( $sure ) {
+				AITP_Db_Error::check();
+			}
 		}
 		rsort( $out );
 		return $out;

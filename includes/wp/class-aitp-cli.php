@@ -203,6 +203,17 @@ final class AITP_CLI {
 		WP_CLI::confirm( $question, $assoc );
 	}
 
+	/** @param array $holder What was in the way (who): see AITP_Audit::rollback(). */
+	private static function busy( array $holder ) {
+		if ( $holder['who'] === 'no_tp' ) {
+			WP_CLI::warning( 'Nothing was changed: TranslatePress is not active.' );
+		} elseif ( $holder['who'] === 'database' || $holder['who'] === '' ) {
+			WP_CLI::warning( 'Nothing was changed: the database did not answer. Run the same command again later.' );
+		} else {
+			WP_CLI::warning( 'Another repair, rollback or undo is running (' . $holder['who'] . '): run the same command again later.' );
+		}
+	}
+
 	/**
 	 * @param string $action What was typed.
 	 * @param string $known  Actions there are.
@@ -408,11 +419,16 @@ final class AITP_CLI {
 		switch ( $action ) {
 			case 'scan':
 				AITP_Audit::start_scan();
-				$end = time() + 60 * ( isset( $assoc['minutes'] ) ? max( 1, (int) $assoc['minutes'] ) : 10 );
+				$end  = time() + 60 * ( isset( $assoc['minutes'] ) ? max( 1, (int) $assoc['minutes'] ) : 10 );
+				$busy = 0;
 				do {
-					$r = AITP_Audit::step( max( 5, min( 60, $end - time() ) ) );
-				} while ( $r['result'] === 'running' && time() < $end );
-				WP_CLI::log( wp_json_encode( array( 'result' => $r['result'], 'scanned' => $r['state']['scanned'], 'counts' => AITP_Audit::counts() ) ) );
+					$r    = AITP_Audit::step( max( 5, min( 60, $end - time() ) ) );
+					$busy = $r['result'] === 'busy' ? $busy + 1 : 0;
+					if ( $busy ) {
+						sleep( 5 ); // Another request is at it, or the database did not answer: up to two minutes.
+					}
+				} while ( ( $r['result'] === 'running' || ( $busy && $busy < 24 ) ) && time() < $end );
+				WP_CLI::log( wp_json_encode( array( 'result' => $r['result'] ) + ( $busy ? array( 'why' => $r['why'] ) : array() ) + array( 'scanned' => $r['state']['scanned'], 'left_out' => $r['state']['left'], 'counts' => AITP_Audit::counts() ) ) );
 				break;
 			case 'list':
 				$res = AITP_Audit::find( $f, 1, isset( $assoc['limit'] ) ? max( 1, (int) $assoc['limit'] ) : 50 );
@@ -460,7 +476,7 @@ final class AITP_CLI {
 				}
 				WP_CLI::log( wp_json_encode( $sum ) );
 				if ( ! empty( $r['busy'] ) ) {
-					WP_CLI::warning( 'Another repair, rollback or undo is running (' . $r['busy']['who'] . '): run the same command again later.' );
+					self::busy( $r['busy'] );
 				} elseif ( $sum['more'] ) {
 					WP_CLI::warning( 'Some are left: run the same command again.' );
 				}
@@ -480,12 +496,17 @@ final class AITP_CLI {
 					do {
 						$r = AITP_Audit::rollback_since( $since, empty( $assoc['all'] ), max( 10, min( 120, $end - time() ) ) );
 						WP_CLI::log( wp_json_encode( $r ) );
-					} while ( $r['left'] && empty( $r['busy'] ) && time() < $end );
-					if ( $r['left'] ) {
-						WP_CLI::warning( count( $r['left'] ) . ' batches left: run the same command again.' );
-					}
+					} while ( $r['left'] && empty( $r['busy'] ) && ( $r['restored'] || ! $r['failed'] ) && time() < $end );
 				} else {
-					WP_CLI::log( wp_json_encode( AITP_Audit::rollback( (int) $args[1], array( 'only_bad' => ! empty( $assoc['only-bad'] ) ) ) ) );
+					$r = AITP_Audit::rollback( (int) $args[1], array( 'only_bad' => ! empty( $assoc['only-bad'] ) ) );
+					WP_CLI::log( wp_json_encode( $r ) );
+				}
+				if ( ! empty( $r['busy'] ) ) {
+					self::busy( $r['busy'] );
+				} elseif ( $r['failed'] ) {
+					WP_CLI::warning( 'The database did not take ' . $r['failed'] . ' of them: run the same command again.' );
+				} elseif ( ! empty( $r['left'] ) ) {
+					WP_CLI::warning( count( $r['left'] ) . ' batches left: run the same command again.' );
 				}
 				if ( AITP_Agent::is_paused() ) {
 					WP_CLI::warning( "The owner's own AI is paused, so that it does not change them again at once. To let it work again: wp aitp agent go-on" );
@@ -687,16 +708,22 @@ final class AITP_CLI {
 					return;
 				}
 				self::confirm( 'Put every text the AI changed in this run back as it was?', $assoc );
-				$ok = AITP_Agent::undo_start();
-				for ( $i = 0; $ok && $i < 600 && ! AITP_Agent::undo_step( 30 ); $i++ ) {
-					sleep( 1 );
+				$why = AITP_Audit::out_of_reach();
+				if ( $why !== '' ) {
+					WP_CLI::error( $why === 'no_tp' ? 'Nothing was changed: TranslatePress is not active.' : 'Nothing was changed: the database did not answer. Run the same command again later.' );
+				}
+				$ok  = AITP_Agent::undo_start();
+				$end = time() + HOUR_IN_SECONDS;
+				while ( $ok && ! AITP_Agent::undo_step( 30 ) && time() < $end ) {
+					sleep( empty( AITP_Agent::state()['undo']['stuck'] ) ? 1 : 10 );
 				}
 				$u    = AITP_Agent::state();
 				$ok   = $ok && $u['phase'] === 'undone';
-				$done = $ok ? sprintf( 'Undone: %d put back, %d left as they are (changed or approved since).', $u['undo']['restored'], $u['undo']['kept'] ) : '';
+				$done = $ok ? vsprintf( 'Undone: %d put back, %d left as they are (changed or approved since), %d no longer there, %d not put back (they stay in the backup: "wp aitp audit status", then "wp aitp audit rollback <batch>").', array_merge( array( 'restored' => 0, 'kept' => 0, 'gone' => 0, 'lost' => 0 ), array_intersect_key( $u['undo'], array( 'restored' => 1, 'kept' => 1, 'gone' => 1, 'lost' => 1 ) ) ) ) : '';
 				break;
 			case 'status':
-				while ( ! AITP_Agent::count_step( 10 ) ) {
+				$end = time() + 10 * MINUTE_IN_SECONDS;
+				while ( ! AITP_Agent::count_step( 10 ) && time() < $end ) {
 					usleep( 200000 );
 				}
 				$s   = AITP_Agent::state();

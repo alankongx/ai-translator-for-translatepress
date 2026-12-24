@@ -4511,3 +4511,39 @@ msgstr "网站的数据库写不进新内容了，可能是满了，也可能是
 
 msgid "Your own AI is paused, so that it does not change them again at once. To let it work again, press \"%1$s\" on the page \"%2$s\"."
 msgstr "你自己的 AI 已经先暂停，免得它马上又把这些改回去。要让它接着干，请到「%2$s」页面点「%1$s」。"
+
+msgid "TranslatePress is switched off at the moment. The rest is put back as soon as it is active again."
+msgstr "TranslatePress 现在是停用的。重新启用以后，剩下的会接着放回去。"
+
+msgid "The database of your site does not take the next texts at the moment. It is tried again by itself; you need not do anything."
+msgstr "网站的数据库现在存不进去，过一会儿会自己再试，你不用管。"
+
+msgid "%s are not there any more: TranslatePress has removed them since."
+msgstr "另有 %s 段已经不在了，是 TranslatePress 后来清掉的。"
+
+msgid "%s could not be put back: they are not in the translation table now, or the database did not take them. Their old translations are kept, and you can try again."
+msgstr "有 %s 段没能放回去：译文表里现在找不到它们，或者数据库没存进去。原来的译文还留着，可以再试一次。"
+
+msgid "Open the list of repairs"
+msgstr "打开修复记录"
+
+msgid "not in the translation table of this language now (deleted, or the site has another main language); the old text is kept in the backup"
+msgstr "这个语言的译文表里现在没有这一行（被删了，或者网站换过主语言）；原来的译文还留在备份里"
+
+msgid "Left out, because the database kept not answering (what was found there before is still listed)"
+msgstr "数据库一直没响应，这次没查（以前查出来的还列着）"
+
+msgid "only the search for one translation used for unlike originals"
+msgstr "只是没查「不相关的原文用了同一段译文」这一项"
+
+msgid "Nothing was changed: TranslatePress is not active. Activate it again first; the old texts stay in the backup until then."
+msgstr "这次没有做任何修改：TranslatePress 没有启用。请先重新启用它；原来的译文一直留在备份里。"
+
+msgid "Nothing was changed: the database of the website did not answer. Try again in a minute; nothing is lost."
+msgstr "这次没有做任何修改：网站的数据库没有响应。过一分钟再试，什么都没丢。"
+
+msgid "The database did not take %s more: roll this batch back once more."
+msgstr "还有 %s 段数据库没存进去：请把这一批再回滚一次。"
+
+msgid "the database did not answer; it is tried again"
+msgstr "数据库没有响应，会再试"

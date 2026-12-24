@@ -335,6 +335,17 @@ final class AITP_Languages {
 	}
 
 	/**
+	 * Whether a sentence in this script goes on right behind an address, without a space (Korean
+	 * puts its endings there). Their letters: AITP_Text::NO_SPACE.
+	 *
+	 * @param string $script Script code.
+	 * @return bool
+	 */
+	public static function runs_on( $script ) {
+		return in_array( $script, array( 'Hans', 'Hant', 'Jpan', 'Kore', 'Thai', 'Laoo', 'Khmr', 'Mymr' ), true );
+	}
+
+	/**
 	 * Base language codes treated as supported. LLMs handle far more, but TranslatePress
 	 * only needs a list to compare against.
 	 *

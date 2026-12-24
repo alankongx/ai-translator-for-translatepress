@@ -213,6 +213,8 @@ test( 'text: an address ends where Chinese, Japanese, Korean or Thai goes on wit
 	eq( array( 'https://example.com/a%20b/care?x=1&y=2' ), $a( '<a href="https://example.com/a%20b/care?x=1&amp;y=2">' ) );
 	eq( array( 'sales@example.com' ), $a( '请发送邮件至Sales@example.com索取' ) );
 	eq( array( 'https://example.com.evil.example' ), $a( 'https://example.com.evil.example。' ), 'another site stays another site' );
+	eq( array( 'https://ja.wikipedia.org/wiki/眼鏡と', 'https://example.com/時計や', 'www.example.net/x' ), $a( 'https://ja.wikipedia.org/wiki/眼鏡とHTTPS://example.com/時計やwww.example.net/x をご覧ください' ), 'one right behind the other' );
+	eq( array( 'https://web.archive.org/web/2020/https://example.com', 'https://example.com/go?to=https://example.net/眼鏡' ), $a( 'https://web.archive.org/web/2020/https://example.com/ https://example.com/go?to=https://example.net/眼鏡' ), 'one inside the other' );
 	eq( array(), $a( '没有网址。' ) );
 } );
 
@@ -246,6 +248,26 @@ test( 'validator: a site written in Chinese or Japanese keeps its addresses, too
 	has( 'link_changed', $from( '请访问https://www.example.com了解更多信息。', 'Visit https://www.example.org for more information.', 'zh_CN' ) );
 	has( 'link_changed', $from( '请访问https://www.example.com了解更多信息。', 'Visit our website for more information.', 'zh_CN' ) );
 	has( 'link_changed', $from( '目录：https://www.example.com/产品/眼镜', 'Catalogue: https://www.example.com/products/glasses', 'zh_CN' ) );
+	// Text right behind an address with letters of its own.
+	not_has( 'link_changed', $from( '产品目录见https://www.example.com/产品/眼镜页面。', 'The catalogue is at https://www.example.com/产品/眼镜.', 'zh_CN' ) );
+	has( 'link_changed', $from( '产品目录见https://www.example.com/产品/眼镜页面。', 'The catalogue is at https://www.example.net/产品/眼镜.', 'zh_CN' ), 'another website' );
+	not_has( 'link_changed', $from( '参见https://example.com/产品和https://example.net/价格了解详情。', 'See https://example.com/产品 and https://example.net/价格 for details.', 'zh_CN' ), 'two, one right behind the other' );
+	has( 'link_changed', $from( '参见https://example.com/产品和https://example.net/价格了解详情。', 'See https://example.com/产品 for details.', 'zh_CN' ), 'one of two is lost' );
+	// A language with spaces: the address is all of it.
+	foreach ( array(
+		array( 'See https://ja.wikipedia.org/wiki/眼鏡 for details.', '詳細はhttps://ja.wikipedia.org/wiki/鏡をご覧ください。', 'ja' ),
+		array( 'Meet the people at https://example.com/équipe today.', 'Rencontrez l’équipe sur https://example.com/été aujourd’hui.', 'fr_FR' ),
+		array( 'Order at https://müller-optik.example today.', 'Bestellen Sie noch heute unter https://möbel-casino.example.', 'de_DE' ),
+	) as $c ) {
+		has( 'link_changed', $from( $c[0], $c[1], 'en_US', $c[2] ), $c[1] );
+	}
+	not_has( 'link_changed', $from( 'See https://ja.wikipedia.org/wiki/眼鏡 for details.', '詳細はhttps://ja.wikipedia.org/wiki/眼鏡をご覧ください。', 'en_US', 'ja' ) );
+} );
+
+test( 'languages: where a sentence goes on right behind an address', function () {
+	foreach ( array( 'zh_CN' => true, 'zh_TW' => true, 'ja' => true, 'ko_KR' => true, 'th' => true, 'fr_FR' => false, 'ru_RU' => false, 'ar' => false, 'hi_IN' => false, 'en_US' => false ) as $l => $want ) {
+		eq( $want, AITP_Languages::runs_on( AITP_Languages::info( $l )['script'] ), $l );
+	}
 } );
 
 test( 'text: shortcodes vs bracketed words', function () {

@@ -1419,7 +1419,7 @@ final class AITP_Admin_Home {
 					break;
 				}
 				if ( ! empty( $r['busy'] ) ) {
-					self::set_flash( 'error', __( 'Another repair or undo is running; try again in a minute.', 'ai-translator-for-translatepress' ) );
+					self::set_flash( 'error', in_array( $r['busy']['who'], array( 'no_tp', 'database', '' ), true ) ? AITP_Admin_Audit::busy_message( $r['busy'] ) : __( 'Another repair or undo is running; try again in a minute.', 'ai-translator-for-translatepress' ) );
 				} elseif ( $r['left'] ) {
 					/* translators: %s: number of translations */
 					self::set_flash( 'warning', sprintf( __( 'Partly undone (%s translations put back so far). Press "Undo this repair" again for the rest.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $r['restored'] ) ) );

@@ -191,8 +191,8 @@ final class AITP_Validator {
 		$links = array_values( array_unique( AITP_Text::matches( $s_text, array( AITP_Text::URL_REGEX, AITP_Text::EMAIL_REGEX ) ) ) );
 		foreach ( $links as $link ) {
 			if ( strpos( $t_text, $link ) === false ) {
-				if ( preg_match( '~[^\x00-\x7F]~', $link ) && ! array_diff( AITP_Text::addresses( $link ), AITP_Text::addresses( $t_text ) ) ) {
-					continue; // A source text in Chinese or Japanese goes on right after the address.
+				if ( AITP_Languages::runs_on( $si['script'] ) && preg_match( '~[^\x00-\x7F]~', $link ) && ! AITP_Text::addresses_not_in( $link, $si, $t_text, $ti ) ) {
+					continue; // The source text goes on right behind the address: $link has words of the sentence at its end.
 				}
 				$hard[]           = 'link_changed';
 				$details['link'] = $link;

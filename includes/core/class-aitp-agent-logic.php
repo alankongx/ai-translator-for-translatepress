@@ -385,7 +385,7 @@ TXT;
 			$hard  = $r['hard'];
 			$soft  = $r['soft'];
 			$d     = $r['details'];
-			if ( array_diff( AITP_Text::addresses( $cand ), AITP_Text::addresses( $it['text'] ) ) ) {
+			if ( AITP_Text::addresses_not_in( $cand, $ti, $it['text'], $si ) ) {
 				$hard[] = 'link_added';
 			}
 			if ( ! $hard ) {

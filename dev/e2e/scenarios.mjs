@@ -3660,6 +3660,7 @@ const S = {
 	// 0.8.0, what may go wrong meanwhile: agent-edge.php makes it happen, one case after the other.
 	async agentedge() {
 		await reset();
+		const own = ( name, ...how ) => json( wp( ...how, 'eval-file', '/e2e/agent-edge.php', name ) )[ name ];
 		const e = json( wp( 'eval-file', '/e2e/agent-edge.php' ) );
 		const d = e.died;
 		record( 'own AI: a request that dies in the middle', { died: d, rule: e.died_rule, next: e.died_next }, {
@@ -3705,13 +3706,15 @@ const S = {
 			what_cannot_be_stored_stays: e.tags.handed_out.join() === 'style,amp,plain',
 		} );
 		const b = e.rollback;
-		record( 'own AI: somebody rolls back meanwhile, or closes the page during undo', { rollback: b, since: e.since, cron: e.undo_cron }, {
+		const cut = e.rollback_cut;
+		record( 'own AI: somebody rolls back meanwhile, or closes the page during undo', { rollback: b, cut, since: e.since, cron: e.undo_cron }, {
 			the_ai_waits: b.restored === 30 && b.phase === 'paused' && b.told && b.is_paused && b.on_the_site === 0 && b.counted === 0,
 			the_result_as_before: ! b.keys.includes( 'new' ),
 			pack_in_hand_is_taken: b.in_hand === 30,
 			the_rest_when_told: b.after_go_on === 90,
 			whichever_batch: b.another_batch.restored === 1 && b.another_batch.told && b.another_batch.phase === 'paused' && b.another_batch.stays,
 			in_two_goes: e.since.first[ 0 ] === 0 && e.since.second[ 0 ] === 2 && e.since.second[ 1 ].length === 0 && e.since.as_before && e.since.not_undone === 0,
+			numbers_right_after_a_rollback_that_died: [ cut.go_on, cut.again ].every( ( x ) => x.died.join() === 'true,true' && x.before.added === 30 && x.before.rule === 40 && x.end.phase === 'done' && x.end.added === 60 && x.end.rule === 40 && x.on_the_site === 60 && x.left === 0 ) && cut.go_on.then.added === 20 && cut.go_on.then.rule === 30 && cut.again.restored.join() === '20,30' && cut.again.then.added === 0 && cut.again.then.rule === 0,
 			undo_goes_on_by_itself: e.undo_cron.event && e.undo_cron.phase === 'undone' && e.undo_cron.restored === 60 && e.undo_cron.as_before,
 		} );
 		const c = e.connect;
@@ -3724,6 +3727,74 @@ const S = {
 			who_did_the_work: e.credit.tool === 'claude' && e.credit.card.stage === 'look' && /Claude Code/.test( e.credit.card.text ),
 			not_through_the_whole_list_with_every_pack: e.trial.texts.join() === '10,10,5' && e.trial.queries[ 1 ] < 30 && e.trial.queries[ 2 ] < 30 && e.trial.rule === 0,
 		} );
+		// Every single query of a call fails once, one after the other.
+		const h = e.hiccup;
+		const work = [ h.read_next, h.read_submit, h.write_next, h.write_submit ];
+		record( 'own AI: the database does not answer one query, whichever it is', h, {
+			every_query_had_its_turn: work.concat( h.read_undo, h.write_undo ).every( ( x ) => x.all && x.queries >= 5 ) && h.write_submit.queries > 30,
+			never_told_to_stop_for_good: work.concat( h.read_undo, h.write_undo ).every( ( x ) => Object.keys( x.wrong_stop ).length === 0 ),
+			nothing_lost_nothing_twice: work.every( ( x ) => x.phase === 'done' && x.missing === 0 && x.counted.join() === '0,30' && x.rule === 40 ),
+			nothing_left_for_a_person: work.every( ( x ) => x.gave_up === 0 && x.open === 0 && x.changed === 0 ),
+			undone_whole: work.concat( h.read_undo, h.write_undo ).every( ( x ) => x.as_before && x.not_undone === 0 ),
+		} );
+		const o = e.hiccup_own;
+		const t = e.left_out;
+		record( 'the check, the repair by rule and the rollback while the database does not always answer', { own: o, left_out: t }, {
+			every_query_had_its_turn: o.check_read.all && o.check_read.queries > 40 && o.check_write.all && o.check_write.queries > 20 && o.read.queries >= 5 && o.write.queries > 10,
+			the_check_finds_the_same: o.check_read.found > 0 && [ o.check_read, o.check_write ].every( ( x ) => Object.keys( x.wrong ).length === 0 ),
+			all_repaired_with_a_backup: [ o.read, o.write ].every( ( x ) => x.left === 0 && x.backups === 300 ),
+			rolled_back_whole: [ o.read, o.write ].every( ( x ) => x.as_before && x.not_undone === 0 ),
+			ends_without_what_is_never_answered: t.rows.with.status === 'done' && t.rows.with.left.join() === 'dictionary:fr_FR' && t.rows.with.steps[ 'busy:database' ] === 5 && t.shared.with.status === 'done' && t.shared.with.left.join() === 'dictionary:fr_FR:shared',
+			what_was_found_there_stays: t.rows.before.fr_FR === 8 && t.rows.then.fr_FR === 8 && t.rows.then.ja === 3 && t.shared.then.fr_FR === 6 && t.shared.then.ja === 3,
+			read_again_next_time: [ t.rows, t.shared ].every( ( x ) => x.again.status === 'done' && x.again.left.length === 0 && x.at_last.fr_FR === 6 && x.at_last.ja === 3 ),
+		} );
+		// TranslatePress switched off, and a language taken off the site, while everything is put back.
+		const l1 = own( '_leave' );
+		const offA = own( '_undo', '--skip-plugins=translatepress-multilingual' );
+		const offB = own( '_undo' );
+		const l2 = own( '_leave' );
+		const trp = wp( 'option', 'get', 'trp_settings', '--format=json' );
+		let gone;
+		try {
+			wp( 'eval', '$s = get_option("trp_settings"); foreach (array("translation-languages", "publish-languages") as $k) { $s[$k] = array_values(array_diff($s[$k], array("fr_FR"))); } update_option("trp_settings", $s);' );
+			gone = own( '_undo' );
+		} finally {
+			wp( 'option', 'update', 'trp_settings', trp, '--format=json' );
+		}
+		const u = e.undo_db;
+		record( 'own AI: undo while the database or TranslatePress is not there', { db: u, no_tp: [ offA, offB ], language: gone }, {
+			tries_again: u.all.phase === 'undoing' && u.all.restored === 0 && u.all.restored_then === 40,
+			card_says_so: /数据库/.test( u.all.card ) && /数据库/.test( u.one.card ),
+			one_text_does_not_hold_up_the_rest: u.one.restored === 39 && u.one.later.phase === 'undone' && u.one.later.restored === 39 && u.one.later.lost === 1,
+			it_can_still_be_put_back: /修复记录/.test( u.one.later.card ) && u.one.by_hand === 1,
+			whole_in_the_end: [ u.all, u.one ].every( ( x ) => x.as_before && x.not_undone === 0 ),
+			waits_for_translatepress: l1.done === 40 && offA.reach === 'no_tp' && offA.phase === 'undoing' && offA.restored === 0 && offA.lost === 0 && offA.done === 40 && offA.not_undone === 40 && /停用/.test( offA.card ),
+			and_goes_on: offB.phase === 'undone' && offB.restored === 40 && offB.now === l1.was && offB.not_undone === 0,
+			also_a_language_that_is_not_on_the_site: l2.done === 40 && gone.languages === 5 && gone.phase === 'undone' && gone.restored === 40 && gone.lost === 0 && gone.now === l2.was && gone.not_undone === 0,
+			setting_as_before: wp( 'option', 'get', 'trp_settings', '--format=json' ) === trp,
+		} );
+		const f = e.full;
+		const g = e.last_pack;
+		record( 'own AI: texts that cannot be saved, or are never answered', { full: f, one: e.one_write, last: g }, {
+			the_same_few_are_tried: f.packs.join() === '30,30,30,3,3,3' && f.different === 30 && f.saved === 0 && f.stop && f.gave_up === 0 && f.backups === 0,
+			all_of_them_later: f.then === 90 && f.end === 'done' && f.counted === 90 && f.left === 0,
+			one_that_never_is: e.one_write.saved === 89 && e.one_write.end === 'done' && e.one_write.sent_back === 0 && e.one_write.most.join() === '3,1' && e.one_write.left.join() === 'not_saved',
+			never_answered_is_left_for_a_person: g[ 10 ].packs === 4 && g[ 31 ].packs === 6 && [ g[ 10 ], g[ 31 ] ].every( ( x ) => x.phase === 'done' && x.gave_up === 6 && x.why.join() === 'no_answer' ),
+			asked_again_at_once_is_not: g.at_once,
+		} );
+		const y = e.one_lang;
+		const z = e.numbers;
+		record( 'own AI: one language only, "go on" pressed too late, and the numbers of the card', { stale: e.stale, language: y, rule: e.rule_hand, numbers: z }, {
+			not_forgotten: e.stale.phases.join() === 'done,rest,done' && e.stale.counted.join() === '40,40,40' && e.stale.as_before,
+			the_end: y.nothing_elsewhere.saved === 20 && y.nothing_elsewhere.phase === 'done' && /^Everything is done/.test( y.nothing_elsewhere.say ) && y.nothing_elsewhere.rule === 20,
+			not_the_end: y.something_elsewhere.saved === 10 && y.something_elsewhere.phase === 'rest' && /nothing left of what you asked for/.test( y.something_elsewhere.say ) && y.french === 5,
+			new_texts_are_found: y.new_ones.saved === 10 && y.new_ones.phase === 'rest',
+			one_repair_does_not_hold_up_the_others: e.rule_hand.one.rule === 19 && e.rule_hand.one.phase === 'done' && e.rule_hand.one.halt === '',
+			what_a_tool_has_in_hand_is_left_alone: e.rule_hand.hand.packs.join() === '30,30' && e.rule_hand.hand.same === 0 && e.rule_hand.hand.saved.join() === '30,30' && e.rule_hand.hand.open === 0,
+			texts_not_changes: z.twice.fixed === 20 && z.twice.rule === 0 && z.twice.restored === 15 && z.twice.kept === 5,
+			counted_while_the_ai_works: z.count.first === 300 && z.count.meanwhile === 0 && z.count.says === z.count.really && z.count.really === 450,
+		} );
+		own( 'credit' ); // Empties the tables again.
 	},
 	// 0.7.0, last part: results of the old check rules are counted again after the update, and a
 	// visitor's page text does not wait for the single texts of the page.

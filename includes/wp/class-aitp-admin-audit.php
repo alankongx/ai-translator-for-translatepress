@@ -136,6 +136,8 @@ final class AITP_Admin_Audit {
 			'changed'       => __( 'changed since the scan', 'ai-translator-for-translatepress' ),
 			'manual'        => __( 'translated manually', 'ai-translator-for-translatepress' ),
 			'missing'       => __( 'row no longer exists (TranslatePress "Optimize database" may have removed it)', 'ai-translator-for-translatepress' ),
+			'not_here'      => __( 'not in the translation table of this language now (deleted, or the site has another main language); the old text is kept in the backup', 'ai-translator-for-translatepress' ),
+			'not_saved'     => __( 'the database did not take it', 'ai-translator-for-translatepress' ),
 			'untranslated'  => __( 'already untranslated', 'ai-translator-for-translatepress' ),
 			'not_open'      => __( 'not open', 'ai-translator-for-translatepress' ),
 			'accepted'      => __( 'on the accepted list', 'ai-translator-for-translatepress' ),
@@ -192,6 +194,9 @@ final class AITP_Admin_Audit {
 		self::kv( __( 'Machine translations checked', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['scanned'] ) );
 		self::kv( __( 'Started', 'ai-translator-for-translatepress' ), $s['started'] ? wp_date( 'Y-m-d H:i', (int) $s['started'] ) : '—' );
 		self::kv( __( 'Finished', 'ai-translator-for-translatepress' ), $s['finished'] ? wp_date( 'Y-m-d H:i', (int) $s['finished'] ) : '—' );
+		if ( $s['left'] ) {
+			self::kv( __( 'Left out, because the database kept not answering (what was found there before is still listed)', 'ai-translator-for-translatepress' ), implode( ', ', array_map( array( __CLASS__, 'left_label' ), $s['left'] ) ) );
+		}
 		/* translators: %s: findings for reference only */
 		self::kv( __( 'Open findings', 'ai-translator-for-translatepress' ), number_format_i18n( $counts['open'] ) . ( $counts['ref'] ? ' ' . sprintf( __( '(plus %s for reference only)', 'ai-translator-for-translatepress' ), number_format_i18n( $counts['ref'] ) ) : '' ) );
 		if ( $counts['accepted'] ) {
@@ -247,6 +252,16 @@ final class AITP_Admin_Audit {
 	}
 
 	/**
+	 * @param string $key What a check left out: kind:lang, or kind:lang:shared (see AITP_Audit::stuck()).
+	 * @return string
+	 */
+	private static function left_label( $key ) {
+		list( $kind, $lang, $part ) = array_pad( explode( ':', (string) $key ), 3, '' );
+		$out                        = AITP_Admin::language_label( $lang ) . ( $kind === 'gettext' ? ' · ' . __( 'interface', 'ai-translator-for-translatepress' ) : '' );
+		return $part === '' ? $out : $out . ' (' . __( 'only the search for one translation used for unlike originals', 'ai-translator-for-translatepress' ) . ')';
+	}
+
+	/**
 	 * @param string $r Stop or wait reason of the auto repair.
 	 * @return string
 	 */
@@ -268,6 +283,7 @@ final class AITP_Admin_Audit {
 			'rolled_back'         => __( 'the current batch was rolled back', 'ai-translator-for-translatepress' ),
 			'no_pages'            => __( 'no page address found for the batch', 'ai-translator-for-translatepress' ),
 			'backup_failed'       => __( 'backup failed', 'ai-translator-for-translatepress' ),
+			'not_saved'           => __( 'the database did not take it', 'ai-translator-for-translatepress' ),
 			'provider_breaker'    => __( 'the AI provider is failing (engine paused)', 'ai-translator-for-translatepress' ),
 			'cap'                 => __( 'daily character cap of the auto repair reached; continues tomorrow', 'ai-translator-for-translatepress' ),
 			'month_cap'           => __( 'monthly spending limit reached (rows not translated yet were put back); goes on next month, or when the limit is raised', 'ai-translator-for-translatepress' ),
@@ -585,10 +601,16 @@ final class AITP_Admin_Audit {
 	}
 
 	/**
-	 * @param array $holder What holds the write lock (who, since).
+	 * @param array $holder What holds the write lock (who, since), or what else is in the way.
 	 * @return string
 	 */
 	public static function busy_message( array $holder ) {
+		if ( $holder['who'] === 'no_tp' ) {
+			return __( 'Nothing was changed: TranslatePress is not active. Activate it again first; the old texts stay in the backup until then.', 'ai-translator-for-translatepress' );
+		}
+		if ( $holder['who'] === 'database' || $holder['who'] === '' ) { // Nobody holds the lock, and still it could not be taken.
+			return __( 'Nothing was changed: the database of the website did not answer. Try again in a minute; nothing is lost.', 'ai-translator-for-translatepress' );
+		}
 		$map = array(
 			'repair'   => __( 'a repair', 'ai-translator-for-translatepress' ),
 			'rollback' => __( 'a rollback', 'ai-translator-for-translatepress' ),
@@ -885,6 +907,11 @@ final class AITP_Admin_Audit {
 				}
 				/* translators: %s: rows restored */
 				$msg = sprintf( __( '%s translations restored.', 'ai-translator-for-translatepress' ), number_format_i18n( $r['restored'] ) );
+				if ( $r['failed'] ) {
+					/* translators: %s: number of translations */
+					$msg .= ' ' . sprintf( __( 'The database did not take %s more: roll this batch back once more.', 'ai-translator-for-translatepress' ), number_format_i18n( $r['failed'] ) );
+					$type = 'warning';
+				}
 				if ( isset( $r['total'] ) && $r['total'] !== $r['restored'] ) {
 					/* translators: %s: rows of the batch restored by all rollbacks */
 					$msg .= ' ' . sprintf( __( 'This batch: %s restored in all.', 'ai-translator-for-translatepress' ), number_format_i18n( $r['total'] ) );
@@ -1057,7 +1084,11 @@ final class AITP_Admin_Audit {
 		/* translators: 1: rows checked, 2: open findings */
 		$text = sprintf( __( '%1$s checked, %2$s findings', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['scanned'] ), number_format_i18n( AITP_Audit::counts()['open'] ) );
 		if ( $r['result'] === 'busy' ) {
-			$text .= ' — ' . __( 'another run is in progress', 'ai-translator-for-translatepress' );
+			$why   = array(
+				'no_tp'    => __( 'TranslatePress is not active', 'ai-translator-for-translatepress' ),
+				'database' => __( 'the database did not answer; it is tried again', 'ai-translator-for-translatepress' ),
+			);
+			$text .= ' — ' . ( isset( $why[ $r['why'] ] ) ? $why[ $r['why'] ] : __( 'another run is in progress', 'ai-translator-for-translatepress' ) );
 		}
 		wp_send_json_success(
 			array(

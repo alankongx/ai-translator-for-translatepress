@@ -58,6 +58,7 @@ foreach ( array(
 	'providers/class-aitp-provider-gemini.php',
 	'providers/class-aitp-provider-openai.php',
 	'wp/class-aitp-schema.php',
+	'wp/class-aitp-db-error.php',
 	'wp/class-aitp-lock.php',
 	'wp/class-aitp-tasks.php',
 	'wp/class-aitp-batches.php',

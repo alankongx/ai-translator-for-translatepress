@@ -61,8 +61,12 @@ final class AITP_Lock {
 		if ( ! isset( self::$held[ $name ] ) ) {
 			return;
 		}
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery
-		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", $name, self::$held[ $name ] ) );
+		$sql = $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", $name, self::$held[ $name ] );
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		if ( $wpdb->query( $sql ) === false ) {
+			$wpdb->query( $sql ); // Once more: left behind, it would keep everybody waiting until it runs out.
+		}
+		// phpcs:enable
 		unset( self::$held[ $name ] );
 		self::forget_cache( $name );
 	}

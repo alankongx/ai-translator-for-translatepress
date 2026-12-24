@@ -545,8 +545,8 @@ final class AITP_Autofix {
 		$batch = $s['batch'];
 		$c     = AITP_Audit::batch_check( (int) $batch['id'], true, false, false );
 		$r     = AITP_Audit::rollback( (int) $batch['id'], array( 'only_bad' => true, 'site_purge_later' => true ) );
-		if ( ! empty( $r['busy'] ) ) {
-			return 60; // Another repair or undo is running: the next tick does it.
+		if ( ! empty( $r['busy'] ) || $r['failed'] ) {
+			return 60; // Another repair or undo is running, or the database did not take all of it: the next tick does it.
 		}
 		$entry = array_merge(
 			$c,
@@ -677,9 +677,11 @@ final class AITP_Autofix {
 				self::stop( $r['blocked'] ); // Checked before anything was reset.
 				return 'stopped';
 			}
-			if ( isset( $r['skipped']['backup_failed'] ) ) {
-				self::stop( 'backup_failed' );
-				return 'stopped';
+			foreach ( array( 'backup_failed', 'not_saved' ) as $why ) {
+				if ( isset( $r['skipped'][ $why ] ) ) {
+					self::stop( $why );
+					return 'stopped';
+				}
 			}
 			if ( isset( $r['skipped']['language_paused'] ) ) {
 				self::stop( 'language_paused' ); // Would pick the same rows again and again.
@@ -705,8 +707,10 @@ final class AITP_Autofix {
 		$urls = AITP_Audit::batch_urls( $id );
 		if ( ! $urls ) {
 			// Should not happen (rows were picked because their pages are known): undo at once.
-			AITP_Audit::rollback( $id );
-			AITP_Audit::tag_batch( $id, array( 'auto_result' => 'no_pages' ) );
+			$r = AITP_Audit::rollback( $id );
+			if ( empty( $r['busy'] ) && ! $r['failed'] ) { // Else it is taken on again when the run goes on.
+				AITP_Audit::tag_batch( $id, array( 'auto_result' => 'no_pages' ) );
+			}
 			self::save( $s );
 			self::stop( 'no_pages' );
 			return false;

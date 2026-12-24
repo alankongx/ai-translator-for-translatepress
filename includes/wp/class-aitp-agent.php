@@ -39,6 +39,8 @@ final class AITP_Agent {
 	const PURGE_EVERY   = 1800;  // While the AI works, the page cache is cleared at most this often.
 	const SEARCH        = 8;     // Seconds one call may look for texts.
 	const PACKS_OUT     = 20;    // Packs one tool may have in hand (it may translate several side by side).
+	const TRY_ITEMS     = 3;     // Texts of a pack as long as it is not known whether the database takes translations again. As many in a row that it does not take stop the run.
+	const STUCK         = 600;   // Seconds an undo tries to put the rest of a batch back that the database does not take.
 
 	/** Register the background step: what is left to do when no AI and no page of the owner comes any more. */
 	public static function boot() {
@@ -50,20 +52,82 @@ final class AITP_Agent {
 		return ! empty( AITP_Settings::get()['own_ai'] );
 	}
 
-	/** @return bool Whether tools may call: allowed, and at least one is connected. */
+	/** @return bool Whether tools may call: allowed, and at least one is connected (or the database does not tell: the call will say so). */
 	public static function on() {
-		return self::enabled() && self::keys();
+		return self::enabled() && ( self::keys() || self::$blind );
 	}
 
 	/* -------------------------------------------------------------------------------------
 	 * State.
 	 * ----------------------------------------------------------------------------------- */
 
+	/**
+	 * @var bool While the run is worked on, a read the database does not answer is an error
+	 *           (AITP_Db_Error). It looks like "nothing there" otherwise: the run would be forgotten,
+	 *           a text handed out twice, a list taken for finished. What only shows something may miss it.
+	 */
+	private static $sure = false;
+
+	/** @var bool The last read of an option was not answered. */
+	private static $blind = false;
+
+	/**
+	 * An option as the database has it: another request may have written since, and WordPress would
+	 * remember one that could not be read as one that does not exist.
+	 *
+	 * @param string $name Option.
+	 * @return array Empty when there is none.
+	 */
+	private static function stored( $name ) {
+		global $wpdb;
+		wp_cache_delete( $name, 'options' );
+		$raw         = $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		self::$blind = (string) $wpdb->last_error !== '';
+		if ( self::$sure ) {
+			AITP_Db_Error::check();
+		}
+		$v = $raw === null ? null : maybe_unserialize( $raw );
+		return is_array( $v ) ? $v : array();
+	}
+
+	/**
+	 * @param string $name  Option.
+	 * @param array  $value Value.
+	 * @return bool Whether the database took it.
+	 */
+	private static function store( $name, array $value ) {
+		global $wpdb;
+		wp_cache_delete( $name, 'options' ); // Compared with what is there now: what is equal is not written.
+		update_option( $name, $value, false );
+		return (string) $wpdb->last_error === '';
+	}
+
+	/**
+	 * Read something for sure, outside the lock.
+	 *
+	 * @param callable $fn What to read.
+	 * @return mixed Its result; null when the database did not answer.
+	 */
+	private static function surely( $fn ) {
+		$was        = self::$sure;
+		self::$sure = true;
+		try {
+			return call_user_func( $fn );
+		} catch ( AITP_Db_Error $e ) {
+			return null;
+		} finally {
+			self::$sure = $was;
+		}
+	}
+
 	/** @return array */
 	public static function state() {
-		wp_cache_delete( self::OPTION, 'options' ); // Another request may have written since.
-		$s = get_option( self::OPTION, array() );
-		return array_merge( self::fresh(), is_array( $s ) ? $s : array() );
+		return array_merge( self::fresh(), self::stored( self::OPTION ) );
+	}
+
+	/** @return bool Whether the state can be read now: a card without it would show that nothing was ever done. */
+	public static function readable() {
+		return null !== self::surely( array( __CLASS__, 'state' ) );
 	}
 
 	/** @return array */
@@ -71,6 +135,7 @@ final class AITP_Agent {
 		return array(
 			'phase'      => '',      // '' | trial | look | rest | paused | limit | stopped | done | undoing | undone.
 			'halt'       => '',      // Why it is "stopped" ('' = too many refused texts): not_saved.
+			'weak'       => 0,       // It was, and no translation could be saved since: only a few texts at a time.
 			'trusted'    => 0,       // The owner looked at the first texts and went on.
 			'run'        => 0,       // When the run began (Unix time).
 			'ended'      => 0,
@@ -79,6 +144,7 @@ final class AITP_Agent {
 			'fixed'      => 0,       // Wrong translations replaced.
 			'added'      => 0,       // Texts translated that had no translation.
 			'rule'       => 0,       // Repaired by rule, without the AI.
+			'of'         => array(), // Batch => how much of these three it holds (add()).
 			'back'       => 0,       // Times a translation was sent back.
 			'gave_up'    => 0,       // Texts left for a person.
 			'bad'        => 0,       // Packs in a row with too many refused texts.
@@ -104,13 +170,23 @@ final class AITP_Agent {
 			'recent'     => array(), // Packs handed in: id => [n: saved, next: pack given with the answer].
 			'dirty'      => 0,       // Translations saved since the page cache was cleared.
 			'purged'     => 0,
-			'undo'       => null,    // left (batches), restored, kept.
+			'undo'       => null,    // left (batches), restored, stuck, idle; at the end what became of the texts (outcome()).
 		);
 	}
 
-	/** @param array $s State. */
-	private static function save( array $s ) {
-		update_option( self::OPTION, $s, false );
+	/**
+	 * @param array $s    State.
+	 * @param bool  $must Nothing may go on without it: a batch nobody knows of could not be undone.
+	 * @return bool Whether the database took it.
+	 * @throws AITP_Db_Error With $must, when it did not.
+	 */
+	private static function save( array $s, $must = false ) {
+		global $wpdb;
+		$ok = self::store( self::OPTION, $s );
+		if ( ! $ok && $must ) {
+			throw new AITP_Db_Error( (string) $wpdb->last_error );
+		}
+		return $ok;
 	}
 
 	/**
@@ -118,7 +194,7 @@ final class AITP_Agent {
 	 *
 	 * @param callable $fn   What to do.
 	 * @param int      $wait Seconds to wait for another request.
-	 * @return mixed Its result; null when another request was still at work.
+	 * @return mixed Its result; null when another request was still at work, or the database did not answer.
 	 */
 	private static function locked( $fn, $wait = 15 ) {
 		static $hooked = false;
@@ -135,8 +211,14 @@ final class AITP_Agent {
 		}
 		try {
 			ignore_user_abort( true );
+			self::$sure = true;
+			AITP_Audit::tables( true ); // Remembered: from here on "no such table" is the truth.
 			return call_user_func( $fn );
+		} catch ( AITP_Db_Error $e ) {
+			( new AITP_WP_Log() )->log( 'error', 'agent_database', array( 'error' => $e->getMessage() ) );
+			return null;
 		} finally {
+			self::$sure = false;
 			AITP_Lock::release( self::LOCK );
 		}
 	}
@@ -150,27 +232,36 @@ final class AITP_Agent {
 	 */
 	private static function settle( array &$s ) {
 		global $wpdb;
-		$more = $s['batch'] ? (int) self::rows_in( (int) $s['batch'] ) - (int) $s['batch_n'] : 0;
+		if ( ! $s['batch'] || AITP_Audit::out_of_reach() !== '' ) {
+			return;
+		}
+		$more = (int) self::rows_in( (int) $s['batch'] ) - (int) $s['batch_n'];
+		AITP_Db_Error::check();
 		if ( $more < 1 ) {
 			return;
 		}
 		$repair = AITP_Schema::table( 'repair' );
-		$by     = array();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, lang, row_id, finding_id, translated, status FROM $repair WHERE batch = %d ORDER BY id DESC LIMIT %d", (int) $s['batch'], $more ), ARRAY_A ) as $b ) {
+		$last = (array) $wpdb->get_results( $wpdb->prepare( "SELECT id, lang, row_id, finding_id, translated, status FROM $repair WHERE batch = %d ORDER BY id DESC LIMIT %d", (int) $s['batch'], $more ), ARRAY_A );
+		AITP_Db_Error::check();
+		$by   = array();
+		$rows = array();
+		foreach ( $last as $b ) {
 			$by[ (string) $b['lang'] ][] = $b;
+		}
+		foreach ( $by as $lang => $list ) { // Read all before anything is noted.
+			$t             = $lang !== '' ? AITP_Audit::table_for( 'dictionary', $lang ) : null;
+			$rows[ $lang ] = $t ? AITP_Audit::rows( $t, wp_list_pluck( $list, 'row_id' ), true ) : array();
 		}
 		$n = 0;
 		foreach ( $by as $lang => $list ) {
-			$t    = $lang !== '' ? AITP_Audit::table_for( 'dictionary', $lang ) : null;
-			$rows = $t ? AITP_Audit::rows( $t, wp_list_pluck( $list, 'row_id' ) ) : array();
 			foreach ( $list as $b ) {
-				$r = isset( $rows[ (int) $b['row_id'] ] ) ? $rows[ (int) $b['row_id'] ] : null;
+				$r = isset( $rows[ $lang ][ (int) $b['row_id'] ] ) ? $rows[ $lang ][ (int) $b['row_id'] ] : null;
 				if ( ! (int) $b['row_id'] || ( $r && $r['translated'] === $b['translated'] && (int) $r['status'] === (int) $b['status'] ) ) {
 					$wpdb->delete( $repair, array( 'id' => (int) $b['id'] ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- The text was backed up, but not changed any more.
 					continue;
 				}
-				$s[ (int) $b['finding_id'] ? 'fixed' : 'added' ]++;
+				self::add( $s, (int) $b['finding_id'] ? 'fixed' : 'added', 1, (int) $s['batch'] );
 				$n++;
 			}
 		}
@@ -188,6 +279,55 @@ final class AITP_Agent {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$n = $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . AITP_Schema::table( 'repair' ) . ' WHERE batch = %d', (int) $batch ) );
 		return $n === null ? null : (int) $n;
+	}
+
+	/**
+	 * Count what a batch holds: for the card, and to take it off again should the batch be rolled back.
+	 *
+	 * @param array  $s     State.
+	 * @param string $what  fixed | added | rule.
+	 * @param int    $n     How many.
+	 * @param int    $batch Batch.
+	 */
+	private static function add( array &$s, $what, $n, $batch ) {
+		if ( $n ) {
+			$s[ $what ]                 += $n;
+			$s['of'][ $batch ][ $what ] = $n + ( isset( $s['of'][ $batch ][ $what ] ) ? $s['of'][ $batch ][ $what ] : 0 );
+		}
+	}
+
+	/**
+	 * Take off what batches of this run held before they were rolled back. Their backups tell, not the
+	 * rollback: it may have died half way.
+	 *
+	 * @param array $s State.
+	 * @return bool Whether anything was taken off.
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	private static function recount( array &$s ) {
+		global $wpdb;
+		$of = self::of_run( $s );
+		if ( $of === '' ) {
+			return false;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = (array) $wpdb->get_results( 'SELECT batch, SUM(finding_id = 0) AS added, SUM(finding_id > 0) AS found FROM ' . AITP_Schema::table( 'repair' ) . " WHERE $of AND restored = '' GROUP BY batch", ARRAY_A );
+		AITP_Db_Error::check();
+		$left = array();
+		foreach ( $rows as $r ) {
+			$left[ (int) $r['batch'] ] = $r;
+		}
+		$less = false;
+		foreach ( $s['of'] as $batch => $has ) {
+			foreach ( $has as $what => $n ) {
+				$now = isset( $left[ (int) $batch ] ) ? (int) $left[ (int) $batch ][ $what === 'added' ? 'added' : 'found' ] : 0;
+				if ( $now < $n ) {
+					self::add( $s, $what, $now - $n, (int) $batch );
+					$less = true;
+				}
+			}
+		}
+		return $less;
 	}
 
 	/**
@@ -272,12 +412,10 @@ final class AITP_Agent {
 
 	/** @return array[] Connected tools: id, hash, tool, client, made, used, by. Expired ones are left out. */
 	public static function keys() {
-		wp_cache_delete( self::KEYS, 'options' );
-		$all = get_option( self::KEYS, array() );
 		$now = time();
 		return array_values(
 			array_filter(
-				is_array( $all ) ? $all : array(),
+				self::stored( self::KEYS ),
 				function ( $k ) use ( $now ) {
 					return is_array( $k ) && isset( $k['id'], $k['hash'], $k['made'], $k['used'] ) && ! AITP_Agent_Logic::key_expired( $k, $now );
 				}
@@ -290,14 +428,14 @@ final class AITP_Agent {
 	 * one, the card can say what is wrong.
 	 *
 	 * @param array[] $keys Entries.
+	 * @return bool Whether the database took it.
 	 */
 	private static function save_keys( array $keys ) {
-		$all  = get_option( self::KEYS, array() );
-		$gone = array_diff( array_column( is_array( $all ) ? $all : array(), 'hash' ), array_column( $keys, 'hash' ) );
+		$gone = array_diff( array_column( self::stored( self::KEYS ), 'hash' ), array_column( $keys, 'hash' ) );
 		if ( $gone ) {
-			update_option( self::OLD, array_slice( array_values( array_unique( array_merge( (array) get_option( self::OLD, array() ), $gone ) ) ), -20 ), false );
+			self::store( self::OLD, array_slice( array_values( array_unique( array_merge( self::stored( self::OLD ), $gone ) ) ), -20 ) );
 		}
-		update_option( self::KEYS, $keys, false );
+		return self::store( self::KEYS, $keys );
 	}
 
 	/**
@@ -338,10 +476,12 @@ final class AITP_Agent {
 				}
 				$key    = AITP_Agent_Logic::new_key();
 				$keys[] = array( 'id' => bin2hex( random_bytes( 4 ) ), 'hash' => AITP_Agent_Logic::key_hash( $key ), 'tool' => $tool, 'client' => '', 'made' => time(), 'used' => 0, 'by' => (int) $user );
-				self::save_keys( $keys );
-				delete_transient( self::BADKEY );
 				$s = self::state();
 				self::settle( $s );
+				if ( ! self::save_keys( $keys ) ) {
+					return null;
+				}
+				delete_transient( self::BADKEY );
 				self::let_go( $s );
 				if ( in_array( $s['phase'], array( '', 'undone' ), true ) ) {
 					$s = self::new_run( $s );
@@ -380,9 +520,11 @@ final class AITP_Agent {
 	public static function disconnect( $id = '' ) {
 		return true === self::locked(
 			function () use ( $id ) {
-				self::save_keys( array_values( array_filter( self::keys(), function ( $k ) use ( $id ) { return $id !== '' && $k['id'] !== $id; } ) ) );
 				$s = self::state();
 				self::settle( $s );
+				if ( ! self::save_keys( array_values( array_filter( self::keys(), function ( $k ) use ( $id ) { return $id !== '' && $k['id'] !== $id; } ) ) ) ) {
+					return false;
+				}
 				self::let_go( $s );
 				self::save( $s );
 				( new AITP_WP_Log() )->log( 'notice', 'agent_disconnect', array( 'id' => $id ) );
@@ -401,7 +543,7 @@ final class AITP_Agent {
 			return $k;
 		}
 		// The card says that a tool came with an old key. Not for any stranger who makes one up.
-		if ( $key !== '' && ! get_transient( self::BADKEY ) && ( $k || in_array( AITP_Agent_Logic::key_hash( $key ), array_merge( (array) get_option( self::OLD, array() ), array_column( (array) get_option( self::KEYS, array() ), 'hash' ) ), true ) ) ) {
+		if ( $key !== '' && ! get_transient( self::BADKEY ) && ( $k || in_array( AITP_Agent_Logic::key_hash( $key ), array_merge( self::stored( self::OLD ), array_column( self::stored( self::KEYS ), 'hash' ) ), true ) ) ) {
 			set_transient( self::BADKEY, time(), HOUR_IN_SECONDS );
 		}
 		return null;
@@ -434,7 +576,7 @@ final class AITP_Agent {
 	 * @param string $client Its name.
 	 */
 	public static function hello( $key, $client ) {
-		$k = $key !== '' && strpos( $client, 'aitp-selftest' ) !== 0 ? self::auth( $key ) : null; // Not the test the home page makes.
+		$k = $key !== '' && strpos( $client, 'aitp-selftest' ) !== 0 ? self::surely( function () use ( $key ) { return self::auth( $key ); } ) : null; // Not the test the home page makes.
 		if ( $k ) {
 			self::locked( function () use ( $k, $client ) { self::seen( $k['id'], $client ); }, 2 );
 		}
@@ -451,7 +593,12 @@ final class AITP_Agent {
 	 * @return array Answer ("error" => true: the call failed).
 	 */
 	public static function call( $tool, array $args, $key ) {
-		$k = self::auth( $key );
+		$busy = self::wait( 'The website is busy with another request, or its database did not answer. Make the same call again in half a minute.' );
+		$k    = self::surely( function () use ( $key ) { return array( self::auth( $key ) ); } );
+		if ( ! $k ) {
+			return $busy; // A key that could not be looked up is not a wrong one.
+		}
+		$k = $k[0];
 		if ( ! $k ) {
 			return self::named( array( 'error' => true, 'stop' => true, 'say' => 'The key of this connection is not valid (any more). Tell the user: open the page "{page}" in the admin area of the website, connect this tool again there, and put the new settings in the place of the old ones.' ), (int) self::state()['by'] );
 		}
@@ -463,7 +610,7 @@ final class AITP_Agent {
 				$s = self::state();
 				self::settle( $s );
 				self::seen( $k['id'] );
-				if ( $s['phase'] === 'stopped' && $s['halt'] !== '' && self::refused( 0, 1000 ) === '' ) {
+				if ( $s['phase'] === 'stopped' && $s['halt'] !== '' && AITP_Audit::backup_error( 0, 1000 ) === '' ) {
 					$s['phase'] = $s['trusted'] ? 'rest' : 'trial'; // The database takes entries again: nothing for the owner to decide.
 					$s['halt']  = '';
 				}
@@ -492,10 +639,21 @@ final class AITP_Agent {
 			}
 		);
 		if ( ! is_array( $out ) ) {
-			return self::jammed() ? self::named( array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'not_saved' ) ), (int) $k['by'] ) : array( 'wait' => true, 'say' => 'The website is busy with another request. Make the same call again in half a minute.' );
+			return self::jammed() ? self::named( array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'not_saved' ) ), (int) $k['by'] ) : $busy;
 		}
 		self::purge_if_due();
 		return self::named( $out, (int) $k['by'] );
+	}
+
+	/**
+	 * Not now, but soon. The AI itself counts how often it was told so: nobody pays for one that asks
+	 * for ever.
+	 *
+	 * @param string $say What to do in a moment.
+	 * @return array Answer.
+	 */
+	private static function wait( $say ) {
+		return array( 'wait' => true, 'say' => $say . ' If the answer is this one ten times in a row, stop and tell the user.' );
 	}
 
 	/** @return bool Whether nobody holds the lock and it cannot be taken either: the database takes no entries. */
@@ -605,7 +763,9 @@ final class AITP_Agent {
 	private static function claims( $pack = '' ) {
 		$out = array();
 		$bad = array();
-		foreach ( AITP_Tasks::first( self::JOB, 10000, true ) as $id => $c ) {
+		$all = AITP_Tasks::first( self::JOB, 10000, true );
+		AITP_Db_Error::check();
+		foreach ( $all as $id => $c ) {
 			if ( ! is_array( $c ) || ! isset( $c['p'], $c['l'], $c['r'], $c['u'], $c['k'] ) ) {
 				$bad[] = $id;
 			} elseif ( $pack === '' || $c['p'] === $pack ) {
@@ -676,6 +836,7 @@ final class AITP_Agent {
 		}
 		if ( $no ) {
 			self::give_up( $s, $no );
+			self::save( $s );
 		}
 		foreach ( $langs as $l ) {
 			$list = isset( $by[ $l ] ) ? self::reread( $s, $l, $by[ $l ] ) : array();
@@ -697,9 +858,7 @@ final class AITP_Agent {
 		AITP_Tasks::remove( array_keys( $list ) );
 		AITP_Tasks::add( self::JOB_NO, $list, array( __CLASS__, 'task_key' ) );
 		$s['gave_up'] += count( $list );
-		foreach ( $list as $c ) {
-			self::off( $s, $c['l'], (int) $c['f'] ? 0 : 1 );
-		}
+		self::off( $s, $list );
 	}
 
 	/**
@@ -715,7 +874,7 @@ final class AITP_Agent {
 	}
 
 	/**
-	 * Unique key of a text in the task list (the same expression as in take_fix()).
+	 * Unique key of a text in the task list (the same expression as in not_in()).
 	 *
 	 * @param array $c Entry: l (language), r (row id).
 	 * @return string
@@ -796,14 +955,14 @@ final class AITP_Agent {
 		}
 		// What is in hand counts as if it were done: several packs taken at once must not go past the trial or the limit.
 		$has  = self::in_hand( $k['id'] );
-		$room = AITP_Agent_Logic::PACK_ITEMS;
+		$room = $s['weak'] ? self::TRY_ITEMS : AITP_Agent_Logic::PACK_ITEMS;
 		if ( $s['phase'] === 'trial' ) {
-			$room = min( AITP_Agent_Logic::TRIAL_ITEMS, self::trial_left( $s ) - $has['texts'] );
+			$room = min( $room, AITP_Agent_Logic::TRIAL_ITEMS, self::trial_left( $s ) - $has['texts'] );
 		}
 		if ( $s['limit'] ) {
 			$room = min( $room, (int) $s['limit'] - (int) $s['leg'] - $has['texts'] );
 		}
-		if ( $room < 1 || count( $has['mine'] ) >= self::PACKS_OUT ) {
+		if ( $room < 1 || count( $has['mine'] ) >= self::PACKS_OUT || ( $s['weak'] && $has['mine'] ) ) {
 			return self::once_more( $s, $has );
 		}
 
@@ -838,7 +997,7 @@ final class AITP_Agent {
 			list( $lang, $found ) = self::waiting( $s, $langs, $work, $room, true );
 		}
 		if ( ! $found ) {
-			return self::nothing( $s, $k, $only !== '' || $work !== '', $late, $end, $finish );
+			return self::nothing( $s, $k, $only !== '' || $work !== '' ? $langs : array(), $late, $end, $finish );
 		}
 		$pack = bin2hex( random_bytes( 4 ) );
 		$new  = array();
@@ -894,11 +1053,26 @@ final class AITP_Agent {
 		$list = reset( $has['mine'] );
 		$lang = reset( $list )['l'];
 		$list = self::reread( $s, $lang, $list );
-		if ( ! $list ) {
-			return array( 'wait' => true, 'say' => 'Call next again now.' ); // Somebody else translated them meanwhile.
+		$no   = array();
+		foreach ( $list as $id => $i ) {
+			$c = $i['c'];
+			if ( time() - ( (int) $c['u'] - self::CLAIM ) > 300 ) {
+				$c['z'] = ( isset( $c['z'] ) ? (int) $c['z'] : 0 ) + 1; // Given long ago and asked for again: a session ended with it (see waiting()).
+			}
+			if ( isset( $c['z'] ) && $c['z'] >= self::LOST ) {
+				$no[ $i['task'] ] = array( 'c' => 'no_answer', 'tried' => 1 ) + $c;
+				unset( $list[ $id ] );
+				continue;
+			}
+			$c['u']           = time() + self::CLAIM;
+			$list[ $id ]['c'] = $c;
+			AITP_Tasks::update( $i['task'], $c );
 		}
-		foreach ( $list as $i ) {
-			AITP_Tasks::update( $i['task'], array( 'u' => time() + self::CLAIM ) + $i['c'] );
+		if ( $no ) {
+			self::give_up( $s, $no );
+		}
+		if ( ! $list ) {
+			return array( 'wait' => true, 'say' => 'Call next again now.' ); // Somebody else translated them meanwhile, or they are left for a person.
 		}
 		return array( 'note' => 'You have this pack already. Hand it in before you ask for another one.' ) + self::render( $s, $pack, $lang, $list );
 	}
@@ -911,6 +1085,7 @@ final class AITP_Agent {
 	 * @param string $error What the database said.
 	 */
 	private static function halt( array &$s, $error ) {
+		$s['weak'] = 1;
 		if ( in_array( $s['phase'], array( 'trial', 'rest' ), true ) ) {
 			$s['phase'] = 'stopped';
 			$s['halt']  = 'not_saved';
@@ -932,20 +1107,27 @@ final class AITP_Agent {
 	/**
 	 * Nothing found to hand out.
 	 *
-	 * @param array $s      State.
-	 * @param array $k      Key entry.
-	 * @param bool  $part   Only a part was asked for.
-	 * @param bool  $late   The time was up before everything was looked at.
-	 * @param float $end    When it is up.
-	 * @param bool  $finish See hand().
+	 * @param array    $s      State.
+	 * @param array    $k      Key entry.
+	 * @param string[] $part   Only a part was asked for: the languages that were looked at.
+	 * @param bool     $late   The time was up before everything was looked at.
+	 * @param float    $end    When it is up.
+	 * @param bool     $finish See hand().
 	 * @return array
 	 */
-	private static function nothing( array &$s, array $k, $part, $late, $end, $finish ) {
+	private static function nothing( array &$s, array $k, array $part, $late, $end, $finish ) {
 		if ( $late ) {
 			return array( 'wait' => true, 'say' => 'The website is still looking for texts to translate. Call next again now.' );
 		}
 		if ( $part ) {
-			return array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'part' ) );
+			foreach ( array( 'cur', 'fin', 'low' ) as $x ) {
+				$s[ $x ] = array_diff_key( $s[ $x ], array_flip( $part ) ); // From the top the next time: there may be new texts by then.
+			}
+			if ( self::claims() || self::any( $s, $end ) ) {
+				return array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'part' ) );
+			}
+			$s['want'][ $k['id'] ] = array( '', '' ); // The rest is done as well: the end, as if everything had been asked for.
+			return self::hand( $s, $k, $end, $finish );
 		}
 		$has = self::in_hand( $k['id'] );
 		if ( $has['texts'] ) {
@@ -955,8 +1137,11 @@ final class AITP_Agent {
 			return self::hand( $s, $k, $end, true ); // Less to do than the trial holds: it need not wait for the owner.
 		}
 		$more = self::by_rule( $s, $end );
+		if ( $more === 'busy' ) {
+			return self::wait( 'The website is changing translations itself at the moment, or its database did not answer. Call next again in a minute.' );
+		}
 		if ( $more !== '' ) {
-			return array( 'wait' => true, 'say' => $more === 'busy' ? 'The website is changing translations itself at the moment. Call next again in a minute.' : 'There is nothing left for you, but the website is still repairing some translations by itself. Call next again now, until it says stop.' );
+			return array( 'wait' => true, 'say' => 'There is nothing left for you, but the website is still repairing some translations by itself. Call next again now, until it says stop.' );
 		}
 		if ( $s['phase'] === 'stopped' ) {
 			return array( 'stop' => true, 'say' => AITP_Agent_Logic::say( self::gate( $s ) ) );
@@ -966,6 +1151,24 @@ final class AITP_Agent {
 		self::close_batch( $s );
 		( new AITP_WP_Log() )->log( 'notice', 'agent_done', array( 'fixed' => $s['fixed'], 'added' => $s['added'], 'left' => $s['gave_up'] ) );
 		return array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'done' ), 'saved_in_all' => self::changed( $s ) );
+	}
+
+	/**
+	 * Whether there is anything at all for an AI to do. Takes nothing.
+	 *
+	 * @param array $s   State. A copy: the search of the run itself goes on where it was.
+	 * @param float $end When the time is up.
+	 * @return bool Also when the time was up before everything was looked at.
+	 */
+	private static function any( array $s, $end ) {
+		self::from_the_top( $s );
+		$late = false;
+		foreach ( AITP_Queue::tp_languages() as $l ) {
+			if ( self::take_fix( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, false, $end, $late ) || $late || self::take_new( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, $end, $late ) || $late ) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -979,8 +1182,8 @@ final class AITP_Agent {
 	private static function reread( array &$s, $lang, array $list ) {
 		$t     = AITP_Audit::table_for( 'dictionary', $lang );
 		$ids   = wp_list_pluck( $list, 'r' );
-		$rows  = $t ? AITP_Audit::rows( $t, $ids ) : array();
-		$acc   = $t ? AITP_Audit::accepted( 'dictionary', $lang, $ids ) : array();
+		$rows  = $t ? AITP_Audit::rows( $t, $ids, true ) : array();
+		$acc   = $t ? AITP_Audit::accepted( 'dictionary', $lang, $ids, true ) : array();
 		$spare = $t ? self::spare( $t, wp_list_pluck( array_filter( $list, function ( $c ) { return ! (int) $c['f']; } ), 'r' ), false ) : array();
 		$out   = array();
 		$gone  = array();
@@ -989,24 +1192,35 @@ final class AITP_Agent {
 			if ( isset( $rows[ $id ] ) && ! isset( $spare[ $id ] ) && self::same_row( $c, $rows[ $id ] ) && ! AITP_Audit_Logic::is_accepted( $rows[ $id ], isset( $acc[ $id ] ) ? $acc[ $id ] : array() ) ) {
 				$out[ $id ] = array( 'c' => $c, 'task' => (int) $task, 'row' => $rows[ $id ], 'text' => html_entity_decode( (string) $rows[ $id ]['original'] ) );
 			} else {
-				$gone[] = (int) $task;
-				self::off( $s, $lang, (int) $c['f'] ? 0 : 1 );
+				$gone[ (int) $task ] = $c;
 			}
 		}
-		AITP_Tasks::remove( $gone );
+		AITP_Tasks::remove( array_keys( $gone ) );
+		self::off( $s, $gone );
 		return $out;
 	}
 
 	/**
-	 * Texts that leave the list of those without a translation.
+	 * Texts that leave the list of those without a translation. One the count of its language
+	 * (count_step()) has not come to yet is not in the number, so it is not taken off it.
 	 *
-	 * @param array  $s    State.
-	 * @param string $lang Language.
-	 * @param int    $n    How many.
+	 * @param array   $s    State.
+	 * @param array[] $list Claims.
 	 */
-	private static function off( array &$s, $lang, $n ) {
-		if ( $n ) {
-			$s['off'][ $lang ] = ( isset( $s['off'][ $lang ] ) ? (int) $s['off'][ $lang ] : 0 ) + $n;
+	private static function off( array &$s, array $list ) {
+		$list = array_filter( $list, function ( $c ) { return ! (int) $c['f']; } );
+		if ( ! $list ) {
+			return;
+		}
+		$was        = self::$sure;
+		self::$sure = false; // They may be saved already: a number of the card must not keep that from being noted.
+		$t          = self::stored( self::TODO );
+		self::$sure = $was;
+		foreach ( $list as $c ) {
+			$l = $c['l'];
+			if ( empty( $t['down'] ) || $t['at'] !== $l || (int) $c['r'] >= (int) $t['down'] ) {
+				$s['off'][ $l ] = 1 + ( isset( $s['off'][ $l ] ) ? (int) $s['off'][ $l ] : 0 );
+			}
 		}
 	}
 
@@ -1073,9 +1287,10 @@ final class AITP_Agent {
 			$begin = false;
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$list = (array) $wpdb->get_results( $wpdb->prepare( "SELECT a.* FROM $audit a WHERE " . self::fix_sql() . ' AND a.lang = %s AND a.row_id < %d ORDER BY a.row_id DESC LIMIT 60', $lang, $at ), ARRAY_A );
+			AITP_Db_Error::check();
 			$ids  = wp_list_pluck( $list, 'row_id' );
-			$rows = AITP_Audit::rows( $t, $ids );
-			$acc  = AITP_Audit::accepted( 'dictionary', $lang, $ids );
+			$rows = AITP_Audit::rows( $t, $ids, true );
+			$acc  = AITP_Audit::accepted( 'dictionary', $lang, $ids, true );
 			$no   = array();
 			$own  = array();
 			foreach ( $list as $f ) {
@@ -1137,8 +1352,8 @@ final class AITP_Agent {
 				AITP_Tasks::add( self::JOB_NO, $no, array( __CLASS__, 'task_key' ) );
 				$w = self::write( $s, $lang, $ok );
 				if ( $w ) {
-					$s['rule'] += count( $w['done'] );
-					$no         = array();
+					self::add( $s, 'rule', count( $w['done'] ), $w['batch'] );
+					$no = array();
 					foreach ( $ok as $i ) {
 						if ( in_array( (int) $i['row']['id'], $w['failed'], true ) ) {
 							$no[] = array( 'w' => 'same' ) + $i['c'];
@@ -1165,7 +1380,16 @@ final class AITP_Agent {
 
 	/** @return string SQL: findings (alias a) for the AI, not handed out and not given up on. */
 	private static function fix_sql() {
-		return "a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND NOT " . AITP_Audit_Logic::quick_only_sql( 'a.codes' ) . ' AND NOT EXISTS (SELECT 1 FROM ' . AITP_Schema::table( 'tasks' ) . " k WHERE k.job IN ('" . self::JOB . "','" . self::JOB_NO . "') AND k.ukey = SHA1(CONCAT(a.lang, '|', a.row_id)))";
+		return "a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND NOT " . AITP_Audit_Logic::quick_only_sql( 'a.codes' ) . ' AND ' . self::not_in( 'a', array( self::JOB, self::JOB_NO ) );
+	}
+
+	/**
+	 * @param string   $a    The table of findings, as the query calls it.
+	 * @param string[] $jobs JOB, JOB_NO.
+	 * @return string SQL: findings whose text is on none of these lists (the same expression as in task_key()).
+	 */
+	private static function not_in( $a, array $jobs ) {
+		return 'NOT EXISTS (SELECT 1 FROM ' . AITP_Schema::table( 'tasks' ) . " k WHERE k.job IN ('" . implode( "','", $jobs ) . "') AND k.ukey = SHA1(CONCAT($a.lang, '|', $a.row_id)))";
 	}
 
 	/** SQL: rows without a translation. Type 2: parts of a translation block that was taken apart, shown nowhere. */
@@ -1202,6 +1426,7 @@ final class AITP_Agent {
 			}
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 			$rows = (array) $wpdb->get_results( "SELECT id, original, translated, status, original_id FROM `{$t['table']}` WHERE " . self::NEW_SQL . ( $c['at'] ? ' AND id < ' . (int) $c['at'] : '' ) . ' ORDER BY id DESC LIMIT 200', ARRAY_A );
+			AITP_Db_Error::check();
 			if ( ! $rows ) {
 				if ( ! $c['hit'] ) {
 					$s['fin'][ $lang ] = time();
@@ -1265,6 +1490,7 @@ final class AITP_Agent {
 	 * @param int[] $ids   Rows without a translation.
 	 * @param bool  $twins Also when no row has a translation, but the text has a newer row.
 	 * @return array<int,true>
+	 * @throws AITP_Db_Error When the database does not answer.
 	 */
 	private static function spare( array $t, array $ids, $twins = true ) {
 		global $wpdb;
@@ -1274,6 +1500,7 @@ final class AITP_Agent {
 		$other = "(o.status <> 0 AND o.translated <> '')" . ( $twins ? " OR (o.id > r.id AND o.status = 0 AND (o.translated IS NULL OR o.translated = '') AND (o.block_type IS NULL OR o.block_type <> 2))" : '' ); // The second part: NEW_SQL.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$list = (array) $wpdb->get_col( "SELECT DISTINCT r.id FROM `{$t['table']}` r JOIN `{$t['table']}` o ON o.original = r.original AND o.id <> r.id WHERE r.id IN (" . implode( ',', array_map( 'intval', $ids ) ) . ") AND BINARY o.original = BINARY r.original AND ($other)" );
+		AITP_Db_Error::check();
 		return array_fill_keys( array_map( 'intval', $list ), true );
 	}
 
@@ -1281,6 +1508,7 @@ final class AITP_Agent {
 	 * @param string $lang Language.
 	 * @param int[]  $ids  Rows.
 	 * @return array<int,string> Those handed out or given up on: row id => job.
+	 * @throws AITP_Db_Error When the database does not answer.
 	 */
 	private static function known( $lang, array $ids ) {
 		global $wpdb;
@@ -1290,7 +1518,9 @@ final class AITP_Agent {
 		}
 		$out = array();
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-		foreach ( (array) $wpdb->get_results( 'SELECT job, ukey FROM ' . AITP_Schema::table( 'tasks' ) . " WHERE job IN ('" . self::JOB . "','" . self::JOB_NO . "') AND ukey IN ('" . implode( "','", array_keys( $key ) ) . "')", ARRAY_A ) as $r ) {
+		$list = (array) $wpdb->get_results( 'SELECT job, ukey FROM ' . AITP_Schema::table( 'tasks' ) . " WHERE job IN ('" . self::JOB . "','" . self::JOB_NO . "') AND ukey IN ('" . implode( "','", array_keys( $key ) ) . "')", ARRAY_A );
+		AITP_Db_Error::check();
+		foreach ( $list as $r ) {
 			$out[ $key[ $r['ukey'] ] ] = $r['job'];
 		}
 		return $out;
@@ -1298,11 +1528,11 @@ final class AITP_Agent {
 
 	/**
 	 * What a rule repairs, without the AI (AITP_Audit::quick_fix()): a step with every pack, part
-	 * of the same run.
+	 * of the same run. Not the texts a tool has in hand: its translations could not be saved then.
 	 *
 	 * @param array $s   State.
 	 * @param float $end Until when (at least one step is done).
-	 * @return string '' = nothing left it can do; more; busy (something else is changing translations).
+	 * @return string '' = nothing left it can do; more; busy (something else is changing translations, or the database does not answer).
 	 */
 	private static function by_rule( array &$s, $end ) {
 		// Its batch is noted before the first row changes: a request that dies here can still be undone.
@@ -1311,18 +1541,21 @@ final class AITP_Agent {
 			$s['batches']    = array_values( array_unique( array_merge( $s['batches'], array( (int) $batch ) ) ) );
 			$s['rules']      = array_values( array_unique( array_merge( $s['rules'], array( (int) $batch ) ) ) );
 			$s['dirty']      = 1;
-			self::save( $s );
+			self::save( $s, true );
 		};
+		$free = self::not_in( AITP_Schema::table( 'audit' ), array( self::JOB ) );
 		do {
-			if ( ! AITP_Audit::quick_count() ) {
+			$n = AITP_Audit::quick_count( false, '', $free );
+			AITP_Db_Error::check();
+			if ( ! $n ) {
 				return '';
 			}
-			$q = AITP_Audit::quick_fix( 300, array( 'batch' => (int) $s['rule_batch'], 'site_purge_later' => true, 'begin' => $begin ) );
+			$q = AITP_Audit::quick_fix( 300, array( 'batch' => (int) $s['rule_batch'], 'where' => $free, 'site_purge_later' => true, 'begin' => $begin ) );
 			if ( ! empty( $q['busy'] ) ) {
 				return 'busy';
 			}
 			if ( $q['fixed'] ) {
-				$s['rule'] += (int) $q['clean']; // The others go to the AI and count when it is done with them.
+				self::add( $s, 'rule', (int) $q['clean'], (int) $q['batch'] ); // The others go to the AI and count when it is done with them.
 				$s['dirty'] = 1;
 			} elseif ( ! $q['rows'] && (int) $s['rule_batch'] === (int) $q['batch'] ) {
 				$s['batches']    = array_values( array_diff( $s['batches'], array( (int) $q['batch'] ) ) ); // Nothing was changed after all.
@@ -1330,7 +1563,7 @@ final class AITP_Agent {
 				$s['rule_batch'] = 0;
 			}
 			self::save( $s );
-			$error = ! empty( $q['skipped']['backup_failed'] ) && ! $q['fixed'] ? self::refused( (int) $q['batch'], 1000 ) : '';
+			$error = ! empty( $q['skipped']['backup_failed'] ) && ! $q['fixed'] ? AITP_Audit::backup_error( (int) $q['batch'], 1000 ) : '';
 			if ( $error !== '' ) {
 				self::halt( $s, $error );
 				return '';
@@ -1444,6 +1677,10 @@ final class AITP_Agent {
 	private static function submit( array &$s, array $k, array $args ) {
 		$pack = isset( $args['pack'] ) && is_scalar( $args['pack'] ) ? trim( (string) $args['pack'] ) : '';
 		$last = ! empty( $args['last'] );
+		$keep = ' Keep your translations of this pack: when the user says to go on, hand in the same pack again first.';
+		if ( AITP_Audit::out_of_reach() !== '' ) {
+			return array( 'saved' => 0, 'stop' => true, 'say' => AITP_Agent_Logic::say( 'no_tp' ) . $keep ); // Else its texts would look as if they were gone.
+		}
 		$list = $pack !== '' ? self::claims( $pack ) : array();
 		if ( ! $list ) {
 			if ( $pack !== '' && isset( $s['recent'][ $pack ] ) ) {
@@ -1487,9 +1724,9 @@ final class AITP_Agent {
 			}
 		}
 		$s['tool'] = $ok ? $k['tool'] : $s['tool'];
-		$w         = $ok ? self::write( $s, $lang, $ok ) : array( 'done' => array(), 'taken' => 0, 'failed' => array(), 'kept' => array() );
+		$w         = self::write( $s, $lang, $ok );
 		if ( $w === null ) {
-			return array( 'saved' => 0, 'wait' => true, 'say' => 'The website is changing translations itself at the moment. Submit the same pack again in a minute.' );
+			return array( 'saved' => 0 ) + self::wait( 'The website is changing translations itself at the moment. Submit the same pack again in a minute.' );
 		}
 		$free = array();
 		$no   = array();
@@ -1514,33 +1751,34 @@ final class AITP_Agent {
 				$drop( $i, $r, $r['state'] === 'no' ? $r['codes'] : array( 'not_saved' ) );
 				continue;
 			}
-			if ( $r['state'] === 'ok' ) {
-				$free[] = $i['task'];
+			$lost = in_array( (int) $id, $w['again'], true ); // A good translation that did not get into the table just now, while others did.
+			if ( $r['state'] === 'ok' && ! $lost ) {
+				$free[ $i['task'] ] = $i['c'];
 				if ( in_array( (int) $id, $w['done'], true ) ) {
-					$s[ $fix ? 'fixed' : 'added' ]++;
+					self::add( $s, $fix ? 'fixed' : 'added', 1, $w['batch'] );
 				}
-				self::off( $s, $lang, $fix ? 0 : 1 );
 				continue;
 			}
 			$c      = $i['c'];
 			$c['p'] = '';
 			$c['u'] = time() + self::CLAIM;
-			$c['w'] = $r['why'];
+			$c['w'] = $lost ? 'The website could not save the translation of this text. Hand it in once more.' : $r['why'];
 			$c['z'] = 0;
 			// Not its fault: the others of the pack were wrong, or the answer was cut off.
 			$c['n'] = (int) $c['n'] + ( $r['codes'] === array( 'shifted' ) || ( $r['state'] === 'missing' && $j['partly'] ) ? 0 : 1 );
 			$c['a'] = $r['state'] === 'ask' ? sha1( (string) $e['given'][ (string) $id ] ) : '';
 			if ( $c['n'] >= AITP_Agent_Logic::TRIES ) {
-				$drop( array( 'c' => $c ) + $i, $r, $r['codes'] );
+				$drop( array( 'c' => $c ) + $i, $r, $lost ? array( 'not_saved' ) : $r['codes'] );
 				continue;
 			}
 			AITP_Tasks::update( $i['task'], $c );
+			$s['back'] += $lost ? 0 : 1;
 			$sent++;
 		}
-		AITP_Tasks::remove( $free );
+		AITP_Tasks::remove( array_keys( $free ) );
+		self::off( $s, $free );
 		self::give_up( $s, $no );
-		$n          = count( $w['done'] );
-		$s['back'] += $sent;
+		$n = count( $w['done'] );
 		self::did( $s, $n );
 		self::tally( $s, $j );
 		self::stops( $s );
@@ -1562,7 +1800,7 @@ final class AITP_Agent {
 		}
 		if ( $w['kept'] ) {
 			$out['not_saved'] = count( $w['kept'] );
-			return $out + array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'not_saved' ) . ' Keep your translations of this pack: when the user says to go on, hand in the same pack again first.' );
+			return $out + array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'not_saved' ) . $keep );
 		}
 		$s['recent'][ $pack ] = array( 'n' => $n, 'next' => '' );
 		$s['recent']          = array_slice( $s['recent'], -self::PACKS_OUT, null, true );
@@ -1602,13 +1840,15 @@ final class AITP_Agent {
 	 * @param array   $s    State.
 	 * @param string  $lang Language.
 	 * @param array[] $list Items: c, row, new, flags.
-	 * @return array{done:int[],taken:int,failed:int[],kept:int[]}|null Rows saved; number of rows somebody else changed;
-	 *         rows whose text the database refuses; rows not tried, because it takes nothing now (then the run is
-	 *         stopped, too). Null: another change is running.
+	 * @return array{batch:int,done:int[],taken:int,failed:int[],again:int[],kept:int[]}|null Null: another change is running.
+	 *         done: rows saved, in this batch; taken: number of rows somebody else changed; failed: rows whose text the
+	 *         database cannot hold; again: rows it did not take just now, while it took others; kept: rows it did not
+	 *         take, and those not tried after them, because it takes nothing now (then the run is stopped, too).
+	 * @throws AITP_Db_Error When the database does not answer, before the first row is changed.
 	 */
 	private static function write( array &$s, $lang, array $list ) {
 		global $wpdb;
-		$out = array( 'done' => array(), 'taken' => 0, 'failed' => array(), 'kept' => array() );
+		$out = array( 'batch' => 0, 'done' => array(), 'taken' => 0, 'failed' => array(), 'again' => array(), 'kept' => array() );
 		$t   = AITP_Audit::table_for( 'dictionary', $lang );
 		if ( ! $list || ! $t ) {
 			return $out;
@@ -1624,7 +1864,9 @@ final class AITP_Agent {
 			$repair = AITP_Schema::table( 'repair' );
 			$review = new AITP_WP_Review();
 			$error  = '';
-			$info   = $s['batch'] ? AITP_Batches::get( (int) $s['batch'] ) : null;
+			$lost   = array(); // The last rows, in a row, that did not get into the table, and seconds spent on them.
+			$secs   = 0.0;
+			$info   = $s['batch'] ? AITP_Batches::get( (int) $s['batch'], true ) : null;
 			if ( ! $info || ! empty( $info['rolled_back'] ) || $s['batch_n'] >= AITP_Audit::QUICK_BATCH || time() - (int) $info['time'] > self::BATCH_SECONDS ) {
 				self::close_batch( $s );
 				$s['batch']     = max( (int) round( microtime( true ) * 1000 ), $s['batches'] ? (int) max( $s['batches'] ) + 1 : 0 );
@@ -1633,61 +1875,62 @@ final class AITP_Agent {
 				$info           = array( 'time' => time(), 'user' => 0, 'state' => 'running', 'auto' => 0, 'agent' => 1, 'tool' => (string) $s['tool'], 'lang' => '', 'reset' => 0, 'skipped' => array(), 'pages' => 0, 'urls' => array(), 'all_pages' => array(), 'only' => array(), 'journal' => AITP_Journal::max_id(), 'wide' => true );
 				// Both recorded before the first row changes: a request that dies here can still be undone.
 				AITP_Batches::save( (int) $s['batch'], $info );
-				self::save( $s );
+				self::save( $s, true );
 			}
+			$out['batch'] = (int) $s['batch'];
 			// phpcs:disable WordPress.DB.DirectDatabaseQuery
 			foreach ( $list as $i ) {
-				$r = $i['row'];
-				$f = (int) $i['c']['f'];
+				$r  = $i['row'];
+				$id = (int) $r['id'];
+				$f  = (int) $i['c']['f'];
 				if ( $out['kept'] ) {
-					$out['kept'][] = (int) $r['id'];
+					$out['kept'][] = $id;
 					continue;
 				}
-				$wpdb->insert(
-					$repair,
-					array(
-						'batch'      => (int) $s['batch'],
-						'kind'       => 'dictionary',
-						'lang'       => $lang,
-						'row_id'     => (int) $r['id'],
-						'finding_id' => $f,
-						'original'   => (string) $r['original'],
-						'translated' => $r['translated'], // NULL stays NULL.
-						'status'     => (int) $r['status'],
-						'exact'      => 1,
-						'created_at' => current_time( 'mysql', true ),
-					) + ( $r['original_id'] !== null && $r['original_id'] !== '' ? array( 'original_id' => (int) $r['original_id'] ) : array() )
-				);
-				$backup = (int) $wpdb->insert_id;
+				$backup = AITP_Audit::backup( (int) $s['batch'], 'dictionary', $lang, $r, $f );
 				if ( ! $backup ) { // Nothing is changed without its backup.
-					$error = self::refused( (int) $s['batch'], strlen( (string) $r['original'] . $r['translated'] ) );
+					$error = AITP_Audit::backup_error( (int) $s['batch'], strlen( (string) $r['original'] . $r['translated'] ) );
 					// Only this one: characters the table cannot hold. Else the database takes nothing now.
-					$out[ $error === '' ? 'failed' : 'kept' ][] = (int) $r['id'];
+					$out[ $error === '' ? 'failed' : 'kept' ][] = $id;
 					continue;
 				}
-				$was = $r['translated'] === null ? 'translated IS NULL' : $wpdb->prepare( 'BINARY translated = BINARY %s', (string) $r['translated'] );
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-				$n = $wpdb->query( $wpdb->prepare( "UPDATE `{$t['table']}` SET translated = %s, status = 1 WHERE id = %d AND status = %d", $i['new'], (int) $r['id'], (int) $r['status'] ) . " AND $was" );
+				$from = microtime( true );
+				$n    = AITP_Audit::write_row( $t, $r, $i['new'], $error );
 				if ( $n !== 1 ) {
 					$wpdb->delete( $repair, array( 'id' => $backup ) );
-					if ( $n === false ) {
-						$out['failed'][] = (int) $r['id']; // Characters the table cannot hold, or a broken table.
-					} else {
+					if ( $n !== false ) {
 						$out['taken']++; // Another engine or a person was faster.
+						continue;
+					}
+					$held = $wpdb->strip_invalid_text_for_column( $t['table'], 'translated', $i['new'] );
+					if ( is_string( $held ) && $held !== $i['new'] ) {
+						$out['failed'][] = $id; // Characters the table cannot hold.
+						continue;
+					}
+					$lost[] = $id;
+					$secs  += microtime( true ) - $from;
+					if ( count( $lost ) >= self::TRY_ITEMS || $secs > 20 ) {
+						$out['kept'] = $lost; // Nothing goes into this table now.
+						$lost        = array();
 					}
 					continue;
 				}
+				$out['again'] = array_merge( $out['again'], $lost );
+				$lost         = array();
+				$secs         = 0.0;
 				if ( $f ) {
 					$wpdb->update( AITP_Schema::table( 'audit' ), array( 'state' => 'fixed', 'batch' => (int) $s['batch'] ), array( 'id' => $f ) );
 				}
 				if ( $i['flags'] ) {
 					$review->add( array( 'source_locale' => AITP_Audit::default_language(), 'target_locale' => $lang, 'original' => $i['text'], 'translation' => $i['new'], 'flags' => $i['flags'], 'saved' => 1 ) );
 				}
-				$out['done'][] = (int) $r['id'];
+				$out['done'][] = $id;
 				$s['batch_n']++;
 			}
 			// phpcs:enable
+			$out['again'] = array_merge( $out['again'], $lost );
 			AITP_Batches::save( (int) $s['batch'], array_merge( $info, array( 'state' => 'done', 'reset' => (int) $s['batch_n'] ) ) );
+			$s['weak'] = $out['done'] ? 0 : $s['weak'];
 			if ( $out['kept'] ) {
 				self::halt( $s, $error );
 			}
@@ -1696,26 +1939,6 @@ final class AITP_Agent {
 		}
 		$s['dirty'] = $out['done'] ? 1 : $s['dirty'];
 		return $out;
-	}
-
-	/**
-	 * Try to save a backup of this size with plain letters in it: is it only the text itself the
-	 * database does not take, or anything?
-	 *
-	 * @param int $batch Batch.
-	 * @param int $size  Bytes.
-	 * @return string What the database says ('' = it takes it).
-	 */
-	private static function refused( $batch, $size ) {
-		global $wpdb;
-		$repair = AITP_Schema::table( 'repair' );
-		// phpcs:disable WordPress.DB.DirectDatabaseQuery
-		if ( ! $wpdb->insert( $repair, array( 'batch' => (int) $batch, 'kind' => 'dictionary', 'lang' => '', 'row_id' => 0, 'finding_id' => 0, 'original' => str_repeat( 'x', max( 1, (int) $size ) ), 'translated' => null, 'status' => 0, 'exact' => 1, 'created_at' => current_time( 'mysql', true ) ) ) ) {
-			return (string) $wpdb->last_error !== '' ? (string) $wpdb->last_error : '?';
-		}
-		$wpdb->delete( $repair, array( 'id' => (int) $wpdb->insert_id ) );
-		// phpcs:enable
-		return '';
 	}
 
 	/**
@@ -1796,9 +2019,14 @@ final class AITP_Agent {
 	 * sitemap records. An "undo" goes on when the owner closed the page.
 	 */
 	public static function purge_tick() {
-		$s = self::state();
+		$s = self::surely( array( __CLASS__, 'state' ) );
+		if ( ! $s ) {
+			self::later( 60 ); // The database did not answer.
+			return;
+		}
 		if ( $s['phase'] === 'undoing' ) {
-			self::later( 60 ); // The next step is set before this one begins: the server may end it in the middle.
+			// The next step is set before this one begins: the server may end it in the middle.
+			self::later( AITP_Audit::out_of_reach() === 'no_tp' ? 900 : 60 ); // Without TranslatePress nothing can be put back; it may be switched on again.
 			self::undo_step( 20 );
 			return;
 		}
@@ -1815,6 +2043,9 @@ final class AITP_Agent {
 				}
 			);
 		}
+		if ( $s['feed'] && self::state()['feed'] ) {
+			self::later( 60 );
+		}
 	}
 
 	/* -------------------------------------------------------------------------------------
@@ -1822,7 +2053,7 @@ final class AITP_Agent {
 	 * ----------------------------------------------------------------------------------- */
 
 	/**
-	 * Go on: after the trial, a pause, the limit or a stop; after an undo or the end it is a new run.
+	 * Go on: after the trial, a pause, the limit or a stop; after an undo it is a new run.
 	 *
 	 * @return bool
 	 */
@@ -1846,25 +2077,29 @@ final class AITP_Agent {
 						$s['bad']     = 0;
 						self::from_the_top( $s );
 						break;
+					case 'done': // From a page that was open for long: the run is not forgotten, it can still be undone.
+						self::from_the_top( $s );
+						break;
 					case 'paused':
 					case 'limit':
 						break;
 					case 'undone':
-					case 'done':
 					case '':
 						$s         = self::new_run( $s );
 						$s['went'] = time();
-						self::save( $s );
-						return true;
+						return self::save( $s );
 					default:
 						return true; // At work already.
+				}
+				if ( self::recount( $s ) ) { // A rollback died before it could tell.
+					self::from_the_top( $s );
+					delete_option( self::TODO );
 				}
 				$s['phase'] = $s['trusted'] ? 'rest' : 'trial';
 				$s['leg']   = 0;
 				$s['went']  = time();
-				self::save( $s );
 				( new AITP_WP_Log() )->log( 'notice', 'agent_go_on', array() );
-				return true;
+				return self::save( $s );
 			}
 		);
 	}
@@ -1878,8 +2113,8 @@ final class AITP_Agent {
 				if ( in_array( $s['phase'], array( 'trial', 'rest' ), true ) ) {
 					$s['phase'] = 'paused';
 					self::close_batch( $s );
-					self::save( $s );
 					( new AITP_WP_Log() )->log( 'notice', 'agent_pause', array() );
+					return self::save( $s );
 				}
 				return true;
 			}
@@ -1902,8 +2137,7 @@ final class AITP_Agent {
 					$s['leg']   = 0;
 					$s['went']  = time();
 				}
-				self::save( $s );
-				return true;
+				return self::save( $s );
 			}
 		);
 	}
@@ -1927,55 +2161,64 @@ final class AITP_Agent {
 				$left = array_map( 'intval', $s['batches'] );
 				rsort( $left );
 				$s['phase'] = 'undoing';
-				$s['undo']  = array( 'left' => $left, 'restored' => 0, 'kept' => 0 );
-				self::save( $s );
+				$s['undo']  = array( 'left' => $left, 'restored' => 0, 'stuck' => 0, 'idle' => 0 );
 				wp_clear_scheduled_hook( self::CRON );
 				self::later( 2 * MINUTE_IN_SECONDS ); // Should the owner close the page.
 				( new AITP_WP_Log() )->log( 'notice', 'agent_undo', array( 'batches' => $left ) );
-				return true;
+				return self::save( $s );
 			}
 		);
 	}
 
 	/**
-	 * Put the next batches back.
+	 * Put the next batches back. Nothing is given up because TranslatePress is switched off, another
+	 * repair is running or the database does not answer: the step ends, and the next one tries again.
+	 * Only when a batch gets no further for ten minutes (some of its texts cannot be put back) the
+	 * others go on without the rest of it; that rest stays in the backup, for the list of repairs.
 	 *
 	 * @param int $seconds Time budget (a batch that was begun is finished).
-	 * @return bool Whether everything is back.
+	 * @return bool Whether everything is done.
 	 */
 	public static function undo_step( $seconds = 15 ) {
 		$end = time() + $seconds;
-		$s   = self::state();
+		$s   = self::surely( array( __CLASS__, 'state' ) );
+		if ( ! $s ) {
+			return false;
+		}
 		if ( $s['phase'] !== 'undoing' ) {
 			return true;
 		}
 		$left = (array) $s['undo']['left'];
 		while ( $left ) {
-			$id = (int) reset( $left );
-			$r  = AITP_Audit::rollback( $id, array( 'site_purge_later' => true ) );
-			if ( ! empty( $r['busy'] ) ) {
+			$id  = (int) reset( $left );
+			$r   = AITP_Audit::rollback( $id, array( 'site_purge_later' => true ) );
+			$bad = $r['failed'] > 0 || ( ! empty( $r['busy'] ) && $r['busy']['who'] === 'database' );
+			if ( ! empty( $r['busy'] ) && ! $bad ) {
 				return false;
 			}
 			$left = self::locked(
-				function () use ( $id, $r ) {
+				function () use ( $id, $r, $bad ) {
 					$s = self::state();
 					if ( $s['phase'] !== 'undoing' ) {
 						return array(); // Another request finished it.
 					}
-					if ( in_array( $id, $s['undo']['left'], true ) ) {
-						$rest = array_values( array_diff( $s['undo']['left'], array( $id ) ) );
-						if ( AITP_Audit::comes_again( $r, $rest ) ) {
-							$rest[] = $id;
-						}
-						$s['undo']['left'] = $rest;
+					$u              = $s['undo'];
+					$rest           = array_values( array_diff( $u['left'], array( $id ) ) );
+					$u['restored'] += (int) $r['restored'];
+					$u['idle']      = $r['restored'] || $bad ? 0 : $u['idle'] + 1; // Batches in a row that only waited for one another.
+					$u['stuck']     = $bad && ! $r['restored'] ? ( $u['stuck'] ? $u['stuck'] : time() ) : 0; // Since when nothing gets any further.
+					if ( $bad && ( ! $u['stuck'] || time() - $u['stuck'] < self::STUCK ) ) {
+						$rest = $u['left']; // The same one again with the next step.
+					} elseif ( ! $bad && $u['idle'] <= count( $rest ) && AITP_Audit::comes_again( $r, $rest ) && in_array( $id, $u['left'], true ) ) {
+						$rest[] = $id;
 					}
-					$s['undo']['restored'] += (int) $r['restored'];
-					$s['undo']['kept']     += array_sum( (array) $r['skipped'] );
+					$u['left'] = $rest;
+					$s['undo'] = $u;
 					self::save( $s );
-					return $s['undo']['left'];
+					return $rest;
 				}
 			);
-			if ( ! is_array( $left ) || ( $left && time() >= $end ) ) {
+			if ( ! is_array( $left ) || $bad || ( $left && time() >= $end ) ) {
 				return false;
 			}
 		}
@@ -1988,8 +2231,7 @@ final class AITP_Agent {
 				if ( $s['undo']['left'] ) {
 					return false;
 				}
-				$undo             = $s['undo'];
-				$undo['restored'] = self::put_back( $s ); // Texts, not changes.
+				$undo = self::outcome( $s ) + $s['undo']; // Texts, not changes.
 				foreach ( $s['off'] as $l => $n ) {
 					$s['off'][ $l ] = 0;
 				}
@@ -1999,8 +2241,7 @@ final class AITP_Agent {
 				$n['phase']   = 'undone';
 				$n['undo']    = $undo;
 				$n['dirty']   = 1;
-				self::save( $n );
-				return true;
+				return self::save( $n );
 			}
 		);
 		if ( $done ) {
@@ -2014,10 +2255,14 @@ final class AITP_Agent {
 	 * at work is paused first: it would change the same texts again at once. Not when the auto repair
 	 * puts back something of its own: the AI waits for it anyway, and may do those texts later.
 	 *
-	 * @return bool False: another request is at work, nothing should be rolled back now.
+	 * @return bool False: another request is at work (or the database did not answer), nothing should be rolled back now.
 	 */
 	public static function hold() {
-		if ( ! self::on() || ! in_array( self::state()['phase'], array( 'trial', 'rest' ), true ) || AITP_Autofix::state()['status'] === 'running' ) {
+		$s = self::surely( array( __CLASS__, 'state' ) );
+		if ( ! $s ) {
+			return false;
+		}
+		if ( ! in_array( $s['phase'], array( 'trial', 'rest' ), true ) || ! self::on() || AITP_Autofix::state()['status'] === 'running' ) {
 			return true;
 		}
 		return self::pause();
@@ -2037,7 +2282,8 @@ final class AITP_Agent {
 	 * @param int $new      Those of them that had no translation before.
 	 */
 	public static function rolled_back( $batch, $restored, $new ) {
-		if ( ! $restored || in_array( self::state()['phase'], array( '', 'undoing', 'undone' ), true ) ) {
+		$s = $restored ? self::surely( array( __CLASS__, 'state' ) ) : null;
+		if ( ! $restored || ( $s && in_array( $s['phase'], array( '', 'undoing', 'undone' ), true ) ) ) {
 			return;
 		}
 		self::locked(
@@ -2048,17 +2294,7 @@ final class AITP_Agent {
 					delete_option( self::TODO ); // Counted anew.
 				}
 				if ( in_array( (int) $batch, array_map( 'intval', $s['batches'] ), true ) ) {
-					$less = function ( $what, $n ) use ( &$s ) {
-						$n          = min( (int) $s[ $what ], (int) $n );
-						$s[ $what ] = (int) $s[ $what ] - $n;
-						return $n;
-					};
-					$less( 'added', $new );
-					$old = $restored - $new;
-					if ( ! in_array( (int) $batch, array_map( 'intval', $s['rules'] ), true ) ) {
-						$old -= $less( 'fixed', $old );
-					}
-					$less( 'rule', $old );
+					self::recount( $s );
 					if ( $s['phase'] === 'done' || ( $s['phase'] === 'look' && ! $s['fixed'] && ! $s['added'] ) ) {
 						$s['phase'] = 'paused'; // There is something to do again; there is nothing to look at.
 					}
@@ -2083,11 +2319,15 @@ final class AITP_Agent {
 		$s   = $s ? $s : self::state();
 		$out = array( 'fix' => array(), 'new' => array(), 'counting' => true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-		foreach ( (array) $wpdb->get_results( 'SELECT a.lang, COUNT(*) AS n FROM ' . AITP_Schema::table( 'audit' ) . " a WHERE a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND NOT EXISTS (SELECT 1 FROM " . AITP_Schema::table( 'tasks' ) . " k WHERE k.job = '" . self::JOB_NO . "' AND k.ukey = SHA1(CONCAT(a.lang, '|', a.row_id))) GROUP BY a.lang", ARRAY_A ) as $r ) {
+		$rows = (array) $wpdb->get_results( 'SELECT a.lang, COUNT(*) AS n FROM ' . AITP_Schema::table( 'audit' ) . " a WHERE a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND " . self::not_in( 'a', array( self::JOB_NO ) ) . ' GROUP BY a.lang', ARRAY_A );
+		if ( self::$sure ) {
+			AITP_Db_Error::check();
+		}
+		foreach ( $rows as $r ) {
 			$out['fix'][ (string) $r['lang'] ] = (int) $r['n'];
 		}
-		$c = get_option( self::TODO );
-		if ( is_array( $c ) && isset( $c['n'], $c['base'] ) ) {
+		$c = self::stored( self::TODO );
+		if ( isset( $c['n'], $c['base'] ) ) {
 			$out['counting'] = empty( $c['done'] );
 			foreach ( $c['n'] as $l => $n ) {
 				$out['new'][ $l ] = max( 0, (int) $n - ( ( isset( $s['off'][ $l ] ) ? (int) $s['off'][ $l ] : 0 ) - ( isset( $c['base'][ $l ] ) ? (int) $c['base'][ $l ] : 0 ) ) );
@@ -2098,50 +2338,61 @@ final class AITP_Agent {
 
 	/**
 	 * Count the texts without a translation that need one, a few seconds at a time; anew once a day.
+	 * From the newest down (at: the language, down: the last row looked at). What is taken off the
+	 * list of a language later (state: off, against base) is in the number; see off().
 	 *
 	 * @param float $seconds Time budget.
 	 * @return bool Whether the count is complete.
 	 */
 	public static function count_step( $seconds = 1.5 ) {
 		global $wpdb;
-		$c = get_option( self::TODO );
-		if ( is_array( $c ) && ! empty( $c['done'] ) && time() - (int) $c['done'] < DAY_IN_SECONDS ) {
+		$c = self::stored( self::TODO );
+		if ( ! empty( $c['done'] ) && time() - (int) $c['done'] < DAY_IN_SECONDS ) {
 			return true;
 		}
 		if ( ! AITP_Lock::acquire( self::COUNT, 60, 'count' ) ) {
 			return false;
 		}
+		$was        = self::$sure;
+		self::$sure = true;
 		try {
-			wp_cache_delete( self::TODO, 'options' );
-			$c = get_option( self::TODO );
-			if ( ! is_array( $c ) || ! empty( $c['done'] ) ) {
-				$c = array( 'ti' => 0, 'last' => 0, 'n' => array(), 'base' => self::state()['off'], 'done' => 0 );
+			$c = self::stored( self::TODO );
+			if ( ! $c || ! empty( $c['done'] ) || ! isset( $c['down'] ) ) {
+				$c = array( 'ti' => 0, 'at' => '', 'down' => 0, 'n' => array(), 'base' => array(), 'done' => 0 );
 			}
 			$end    = microtime( true ) + $seconds;
-			$tables = array_values( array_filter( AITP_Audit::tables(), function ( $t ) { return $t['kind'] === 'dictionary'; } ) );
+			$tables = array_values( array_filter( AITP_Audit::tables( true ), function ( $t ) { return $t['kind'] === 'dictionary'; } ) );
 			while ( $c['ti'] < count( $tables ) && microtime( true ) < $end ) {
 				$t  = $tables[ $c['ti'] ];
 				$ti = AITP_Languages::info( $t['lang'] );
+				if ( ! $c['down'] ) {
+					$c['at']                 = $t['lang'];
+					$off                     = self::state()['off'];
+					$c['base'][ $t['lang'] ] = isset( $off[ $t['lang'] ] ) ? (int) $off[ $t['lang'] ] : 0;
+					$c['n'][ $t['lang'] ]    = 0;
+				}
 				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-				$rows = (array) $wpdb->get_results( "SELECT id, original FROM `{$t['table']}` WHERE " . self::NEW_SQL . ' AND id > ' . (int) $c['last'] . ' ORDER BY id LIMIT 300', ARRAY_A );
+				$rows = (array) $wpdb->get_results( "SELECT id, original FROM `{$t['table']}` WHERE " . self::NEW_SQL . ( $c['down'] ? ' AND id < ' . (int) $c['down'] : '' ) . ' ORDER BY id DESC LIMIT 300', ARRAY_A );
+				AITP_Db_Error::check();
 				$known = $rows ? self::known( $t['lang'], wp_list_pluck( $rows, 'id' ) ) : array();
 				$spare = self::spare( $t, wp_list_pluck( $rows, 'id' ) );
-				$c['n'] += array( $t['lang'] => 0 );
 				foreach ( $rows as $r ) {
 					$text = html_entity_decode( (string) $r['original'] );
 					$gone = isset( $spare[ (int) $r['id'] ] ) || ( isset( $known[ (int) $r['id'] ] ) && $known[ (int) $r['id'] ] === self::JOB_NO ); // Left for a person.
 					$c['n'][ $t['lang'] ] += ! $gone && trim( $text ) !== '' && self::unfit( (string) $r['original'], $text, $ti ) === '' ? 1 : 0;
-					$c['last']             = (int) $r['id'];
+					$c['down']             = (int) $r['id'];
 				}
 				if ( count( $rows ) < 300 ) {
 					$c['ti']++;
-					$c['last'] = 0;
+					$c['down'] = 0;
 				}
 			}
 			$c['done'] = $c['ti'] >= count( $tables ) ? time() : 0;
-			update_option( self::TODO, $c, false );
-			return (bool) $c['done'];
+			return self::store( self::TODO, $c ) && $c['done'];
+		} catch ( AITP_Db_Error $e ) {
+			return false; // Nothing is noted: a text that could not be read is not one less.
 		} finally {
+			self::$sure = $was;
 			AITP_Lock::release( self::COUNT );
 		}
 	}
@@ -2157,12 +2408,29 @@ final class AITP_Agent {
 		return $ids ? 'batch IN (' . implode( ',', $ids ) . ')' : '';
 	}
 
-	/** @return int Texts of this run that are as they were before. */
-	private static function put_back( array $s ) {
+	/**
+	 * What became of the texts of this run when it was undone. A text may have been changed twice: it
+	 * counts once, as what was least good.
+	 *
+	 * @param array $s State.
+	 * @return array{restored:int,kept:int,gone:int,lost:int} As before; left because somebody changed or
+	 *         approved them; no longer in the table; still to be put back.
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	private static function outcome( array $s ) {
 		global $wpdb;
-		$of = self::of_run( $s );
+		$of  = self::of_run( $s );
+		$out = array( 'restored' => 0, 'kept' => 0, 'gone' => 0, 'lost' => 0 );
+		if ( $of === '' ) {
+			return $out;
+		}
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		return $of === '' ? 0 : (int) $wpdb->get_var( 'SELECT COUNT(DISTINCT lang, row_id) FROM ' . AITP_Schema::table( 'repair' ) . " WHERE $of AND restored = 'yes'" );
+		$list = (array) $wpdb->get_results( "SELECT x.what, COUNT(*) AS n FROM (SELECT MAX(CASE WHEN restored = '' THEN 4 WHEN restored = 'yes' THEN 1 WHEN restored = 'skip:missing' THEN 2 ELSE 3 END) AS what FROM " . AITP_Schema::table( 'repair' ) . " WHERE $of AND row_id > 0 GROUP BY lang, row_id) x GROUP BY x.what", ARRAY_A );
+		AITP_Db_Error::check();
+		foreach ( $list as $r ) {
+			$out[ array( 1 => 'restored', 2 => 'gone', 3 => 'kept', 4 => 'lost' )[ (int) $r['what'] ] ] = (int) $r['n'];
+		}
+		return $out;
 	}
 
 	/**
