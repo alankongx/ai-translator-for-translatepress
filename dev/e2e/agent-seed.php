@@ -41,7 +41,7 @@ $plant = array(
 	'sku'     => array( 'ja', 'OK-A7732', 'オーケー-A7732', 1, 0 ), // A code that was changed: known without an AI.
 );
 if ( $mode === 'seed' ) {
-	$out = array( 'plant' => array(), 'emptied' => 0 );
+	$out = array( 'plant' => array(), 'emptied' => 0, 'english' => array() );
 	foreach ( $langs as $l ) {
 		$t = $dict( $l );
 		$out['emptied'] += (int) $wpdb->query( "UPDATE $t SET translated = NULL, status = 0 WHERE status = 1 AND id % 3 = 0" );
@@ -49,6 +49,7 @@ if ( $mode === 'seed' ) {
 		// Three left in English by the engine before.
 		foreach ( $wpdb->get_col( "SELECT id FROM $t WHERE status = 1 AND original NOT LIKE '%<%' AND CHAR_LENGTH(original) BETWEEN 60 AND 250 AND original LIKE '% % % % % % % %' ORDER BY id LIMIT 3" ) as $id ) {
 			$wpdb->query( "UPDATE $t SET translated = original WHERE id = " . (int) $id );
+			$out['english'][ $l ][] = (string) $id;
 		}
 	}
 	foreach ( $plant as $name => $r ) {

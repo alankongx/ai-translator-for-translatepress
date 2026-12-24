@@ -33,9 +33,11 @@ final class AITP_Admin {
 	 * TranslatePress gives AJAX requests the language of the page they came from (for the admin:
 	 * the site's default language), also over a switch_to_locale(). This plugin's AJAX answers in the
 	 * owner's own admin language, as the page that asked.
+	 *
+	 * @param int $user_id Whose language (0: of the person who is logged in).
 	 */
-	public static function owner_language() {
-		$user = get_user_locale();
+	public static function owner_language( $user_id = 0 ) {
+		$user = get_user_locale( $user_id );
 		if ( determine_locale() === $user ) {
 			return;
 		}

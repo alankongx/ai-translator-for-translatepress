@@ -58,7 +58,7 @@ Get the next pack of texts to translate. Each item has an id and a text; "note" 
 
 Rules for the translations:
 - Faithful and complete: do not shorten, summarise, explain or add anything. No claims, guarantees, certifications or superlatives the source does not have; keep "may", "can help", "less than" exactly as strong as they are.
-- Natural, correct, idiomatic text for readers in that market, as a professional translator of that language writes it. "formal": true means the formal register.
+- Natural, correct, idiomatic text for readers in that market, as a professional translator of that language writes it. "formal": true means the formal register; otherwise address the reader as websites of this kind do in that market, when in doubt politely (vous, Sie, usted), and the same way in every pack.
 - Keep every HTML tag and attribute as it is; translate only the text between tags. Add no tags and no links.
 - Copy unchanged: URLs, e-mail addresses, placeholders such as %s, {name}, [shortcode], all numbers (with digits), model numbers, material and size codes, standards such as EN ISO 12312-1. A number at the start of a text stays at the start.
 - "keep" lists names that must appear exactly as written. Follow "glossary": use the "use" forms, never the "avoid" forms.
@@ -528,26 +528,27 @@ TXT;
 
 	/**
 	 * @param string $reason Why nothing is handed out.
-	 * @return string For the AI, to pass on in the user's language.
+	 * @return string For the AI, to pass on in the user's language. {page} and {go} stand for the
+	 *         page and the button, as this user's website names them.
 	 */
 	public static function say( $reason ) {
 		switch ( $reason ) {
 			case 'look':
-				return 'The trial is done. Tell the user: the first texts are translated; look at them on the AI Translator page of the website, press "Go on" there if they are fine, then say "go on" here.';
+				return 'The trial is done. Tell the user: the first texts are translated; look at them on the page "{page}" in the admin area of the website, press "{go}" there if they are fine, then tell you here to continue.';
 			case 'paused':
-				return 'The user paused the work on the website. Tell the user: press "Go on" on the AI Translator page of the website, then say "go on" here.';
+				return 'The user paused the work on the website. Tell the user: press "{go}" on the page "{page}" in the admin area of the website, then tell you here to continue.';
 			case 'undone':
 				return 'The user undid the translations on the website. Nothing more is to be done until they start again there.';
 			case 'limit':
-				return 'The number of texts the user allowed for this time is reached. Tell the user: to go on, press "Go on" on the AI Translator page of the website, then say "go on" here.';
+				return 'The number of texts the user allowed for this time is reached. Tell the user: to go on, press "{go}" on the page "{page}" in the admin area of the website, then tell you here to continue.';
 			case 'too_many':
-				return 'Too many translations did not pass the checks in several packs in a row, so the website stopped to be safe. Tell the user: a stronger model or more thinking helps; then press "Go on" on the AI Translator page of the website and say "go on" here.';
+				return 'Too many translations did not pass the checks in several packs in a row, so the website stopped to be safe. Tell the user: a stronger model or more thinking helps; then press "{go}" on the page "{page}" in the admin area of the website and tell you here to continue.';
 			case 'repairing':
-				return 'The website is repairing translations by itself at the moment. Tell the user: come back when that is finished, or pause it on the AI Translator page.';
+				return 'The website is repairing translations by itself at the moment. Tell the user: come back when that is finished, or pause it on the page "{page}" in the admin area of the website.';
 			case 'no_languages':
 				return 'The website has no language to translate into yet. Tell the user: add one in TranslatePress first.';
 			case 'off':
-				return 'Tell the user: translating with your own AI is switched off in the settings of AI Translator on the website.';
+				return 'Tell the user: translating with your own AI is switched off in the settings on the page "{page}" of the website.';
 			case 'last':
 				return 'Handed in as asked. Tell the user how many texts were saved.';
 			case 'part':
@@ -558,8 +559,22 @@ TXT;
 				return 'TranslatePress is not active on the website, so there is nothing to translate. Tell the user.';
 			case 'done':
 			default:
-				return 'Everything is done: there is nothing left to translate now. Tell the user, and mention that the changes can be seen and undone on the AI Translator page of the website.';
+				return 'Everything is done: there is nothing left to translate now. Tell the user, and mention that the changes can be seen and undone on the page "{page}" in the admin area of the website.';
 		}
+	}
+
+	/**
+	 * The next stop that is known beforehand, so that nobody is surprised by it.
+	 *
+	 * @param int $trial Texts left of the trial (0: it is over).
+	 * @param int $limit Texts left of what the user allowed for this time (0: no limit).
+	 * @return string For the AI ('' = it goes on to the end).
+	 */
+	public static function ahead( $trial, $limit ) {
+		if ( $trial && ( ! $limit || $trial <= $limit ) ) {
+			return sprintf( 'This is a trial: after %d texts at most the website stops, so that the user can look at them and let it go on. Tell the user beforehand.', $trial );
+		}
+		return $limit ? sprintf( 'The user allowed %d more texts for this time; then the website stops.', $limit ) : '';
 	}
 
 	/**

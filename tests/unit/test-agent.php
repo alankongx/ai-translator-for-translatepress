@@ -83,6 +83,18 @@ test( 'agent: what the tools say fits, and says the important things', function 
 	foreach ( array( 'look', 'paused', 'undone', 'limit', 'too_many', 'repairing', 'no_languages', 'off', 'last', 'part', 'others', 'no_tp' ) as $r ) {
 		ok( AITP_Agent_Logic::say( $r ) !== AITP_Agent_Logic::say( 'done' ), $r . ' has its own words' );
 	}
+	foreach ( array( 'look', 'paused', 'limit', 'too_many', 'done' ) as $r ) {
+		$t = AITP_Agent_Logic::say( $r );
+		ok( strpos( $t, '"{page}"' ) !== false && strpos( $t, 'AI Translator' ) === false, $r . ' names the page as the owner sees it' );
+		eq( $r !== 'done', strpos( $t, '"{go}"' ) !== false );
+		eq( '', preg_replace( '~\{(page|go)\}|[^{}]+~', '', $t ), 'no other placeholder' );
+	}
+	$t = AITP_Agent_Logic::ahead( 30, 0 );
+	ok( strpos( $t, 'trial' ) !== false && strpos( $t, ' 30 ' ) !== false, 'a trial is announced' );
+	eq( $t, AITP_Agent_Logic::ahead( 30, 200 ) );
+	ok( strpos( AITP_Agent_Logic::ahead( 30, 12 ), 'allowed 12 ' ) !== false, 'what comes first' );
+	ok( strpos( AITP_Agent_Logic::ahead( 0, 200 ), 'allowed 200 ' ) !== false );
+	eq( '', AITP_Agent_Logic::ahead( 0, 0 ), 'nothing is coming up' );
 } );
 
 test( 'agent: entries as models write them', function () {

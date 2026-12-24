@@ -3366,11 +3366,13 @@ const S = {
 		const c1 = seedc( 'check' );
 		record( 'own AI: the first 50 texts, then it waits for the owner', { may: s1, packs: packs.map( ( x ) => x.code + ':' + x.items.length ), end: sub1, more, state: { ...s2, todo: undefined }, first: p1.items && p1.items.slice( 0, 2 ) }, {
 			may_start: s1.may_start === true && s1.languages.length === 6 && ! s1.stop,
+			trial_is_announced: /trial: after 50 texts/.test( s1.note ),
 			small_packs: packs.every( ( x ) => x.items.length <= 10 ),
 			languages_in_turn: new Set( packs.map( ( x ) => x.code ) ).size >= 5,
-			wrong_ones_first: p1.items.some( ( i ) => /Translate all of the text/.test( i.note || '' ) ),
+			wrong_ones_first: seed.english[ p1.code ].length === 3 && seed.english[ p1.code ].every( ( id ) => p1.items.some( ( i ) => i.id === id && ! i.note ) ),
 			exactly_fifty: s2.leg === 50 && s2.fixed + s2.added === 50,
-			stopped: sub1.stop === true && ! sub1.next && more.stop === true && /Go on/.test( more.say ) && s2.phase === 'look',
+			stopped: sub1.stop === true && ! sub1.next && more.stop === true && s2.phase === 'look',
+			names_as_on_the_page: /"(Go on|继续)"/.test( more.say ) && ! /[{}]/.test( more.say ) && /[\u4e00-\u9fff]/.test( more.say ) === /[\u4e00-\u9fff]/.test( text( card( h4 ) ) ),
 			nothing_after_it: late.stop === true && late.saved === 0,
 			ten_examples: ( card( h4 ).match( /<tr><td data-label/g ) || [] ).length === 10 && stage( h4 ) === 'look',
 			no_rule_repairs_yet: s2.rule === 0 && c1.plant.rule.as_it_was,

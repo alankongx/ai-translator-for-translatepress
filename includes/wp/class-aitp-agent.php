@@ -91,6 +91,7 @@ final class AITP_Agent {
 			'off'        => array(), // Language => texts taken off the list of those without a translation, ever.
 			'last'       => 0,       // When a tool last asked for or handed in texts, and which.
 			'tool'       => '',
+			'by'         => 0,       // Who connected a tool last.
 			'went'       => 0,       // The owner said go on, and no tool has come since.
 			'want'       => array(), // Key id => [language, work] the user of that tool asked for.
 			'feed'       => array(), // Finished batches the sitemap records do not know yet.
@@ -144,7 +145,7 @@ final class AITP_Agent {
 		AITP_Tasks::clear( self::JOB );
 		AITP_Tasks::clear( self::JOB_NO );
 		delete_option( self::TODO ); // What was given up on counts again.
-		$keep = array_intersect_key( $s, array_flip( array( 'trusted', 'limit', 'off', 'last', 'tool', 'want', 'feed', 'dirty', 'purged' ) ) );
+		$keep = array_intersect_key( $s, array_flip( array( 'trusted', 'limit', 'off', 'last', 'tool', 'by', 'want', 'feed', 'dirty', 'purged' ) ) );
 		$n    = array_merge( self::fresh(), $keep );
 		$n['phase'] = $n['trusted'] ? 'rest' : 'trial';
 		$n['run']   = time();
@@ -216,6 +217,7 @@ final class AITP_Agent {
 					$s = self::new_run( $s );
 				}
 				$s['last'] = 0; // The card waits for the new tool.
+				$s['by']   = (int) $user;
 				self::save( $s );
 				return array( 'key' => $key );
 			}
@@ -322,7 +324,7 @@ final class AITP_Agent {
 	public static function call( $tool, array $args, $key ) {
 		$k = self::auth( $key );
 		if ( ! $k ) {
-			return array( 'error' => true, 'stop' => true, 'say' => 'The key of this connection is not valid (any more). Tell the user: open the AI Translator page of the website, press "Connect" again and copy the new settings into this tool.' );
+			return self::named( array( 'error' => true, 'stop' => true, 'say' => 'The key of this connection is not valid (any more). Tell the user: open the page "{page}" in the admin area of the website, connect this tool again there, and put the new settings in the place of the old ones.' ), (int) self::state()['by'] );
 		}
 		if ( $tool === 'status' ) {
 			self::count_step( 6 ); // Not in the lock: other calls need not wait for it.
@@ -359,6 +361,21 @@ final class AITP_Agent {
 			return array( 'wait' => true, 'say' => 'The website is busy with another request. Make the same call again in half a minute.' );
 		}
 		self::purge_if_due();
+		return self::named( $out, (int) $k['by'] );
+	}
+
+	/**
+	 * What the AI passes on to the owner names the page and the button as the owner sees them.
+	 *
+	 * @param array $out Answer.
+	 * @param int   $by  User who connected the tool.
+	 * @return array
+	 */
+	private static function named( array $out, $by ) {
+		if ( isset( $out['say'] ) && strpos( $out['say'], '{page}' ) !== false ) {
+			AITP_Admin::owner_language( $by );
+			$out['say'] = strtr( $out['say'], array( '{page}' => __( 'AI Translator', 'ai-translator-for-translatepress' ), '{go}' => __( 'Go on', 'ai-translator-for-translatepress' ) ) );
+		}
 		return $out;
 	}
 
@@ -378,9 +395,31 @@ final class AITP_Agent {
 			$out['still_counting'] = true;
 		}
 		if ( $why !== '' ) {
-			$out += array( 'stop' => true, 'say' => AITP_Agent_Logic::say( $why ) );
+			return $out + array( 'stop' => true, 'say' => AITP_Agent_Logic::say( $why ) );
 		}
-		return $out;
+		if ( self::is_over( $s ) ) {
+			$s = array( 'fixed' => 0, 'added' => 0, 'leg' => 0 ) + $s;
+		}
+		$ahead = AITP_Agent_Logic::ahead( $s['trusted'] ? 0 : max( 1, self::trial_left( $s ) ), $s['limit'] ? max( 1, (int) $s['limit'] - (int) $s['leg'] ) : 0 );
+		return $ahead === '' ? $out : $out + array( 'note' => $ahead );
+	}
+
+	/**
+	 * More may come in after the end. Long after it that is a new run, so that "undo" means that one.
+	 *
+	 * @param array $s State.
+	 * @return bool Whether the next text begins a new run.
+	 */
+	private static function is_over( array $s ) {
+		return $s['phase'] === '' || ( $s['phase'] === 'done' && time() - (int) $s['ended'] > DAY_IN_SECONDS );
+	}
+
+	/**
+	 * @param array $s State.
+	 * @return int Texts left of the trial.
+	 */
+	private static function trial_left( array $s ) {
+		return AITP_Agent_Logic::TRIAL - (int) $s['fixed'] - (int) $s['added'];
 	}
 
 	/**
@@ -568,8 +607,7 @@ final class AITP_Agent {
 	private static function hand( array &$s, array $k ) {
 		list( $only, $work ) = isset( $s['want'][ $k['id'] ] ) ? $s['want'][ $k['id'] ] : array( '', '' );
 		if ( $s['phase'] === 'done' || $s['phase'] === '' ) {
-			// More came in since. Long after the last run it is a new one, so that "undo" means this one.
-			if ( $s['phase'] === '' || time() - (int) $s['ended'] > DAY_IN_SECONDS ) {
+			if ( self::is_over( $s ) ) {
 				$s = self::new_run( $s );
 			} else {
 				$s['phase'] = $s['trusted'] ? 'rest' : 'trial';
@@ -584,7 +622,7 @@ final class AITP_Agent {
 		$end  = microtime( true ) + self::SEARCH;
 		$room = AITP_Agent_Logic::PACK_ITEMS;
 		if ( $s['phase'] === 'trial' ) {
-			$room = max( 1, min( AITP_Agent_Logic::TRIAL_ITEMS, AITP_Agent_Logic::TRIAL - (int) $s['fixed'] - (int) $s['added'] ) );
+			$room = max( 1, min( AITP_Agent_Logic::TRIAL_ITEMS, self::trial_left( $s ) ) );
 		} else {
 			self::by_rule( $s );
 		}
@@ -809,7 +847,9 @@ final class AITP_Agent {
 				if ( ( $out || $begun ) && $sum + $size > $bytes ) {
 					break 2;
 				}
-				$out[] = array( 'c' => self::claim( $lang, $r, $fid, AITP_Agent_Logic::why( array_values( array_intersect( $now['codes'], AITP_Audit_Logic::TIER_A_CODES ) ), (array) $now['details'], $ti ) ), 'row' => $r, 'text' => $text );
+				// That a text was left in English says nothing new to somebody who translates it. What was broken in it does.
+				$codes = array_values( array_diff( array_intersect( $now['codes'], AITP_Audit_Logic::TIER_A_CODES ), AITP_Translator::LANGUAGE_CODES ) );
+				$out[] = array( 'c' => self::claim( $lang, $r, $fid, $codes ? AITP_Agent_Logic::why( $codes, (array) $now['details'], $ti ) : '' ), 'row' => $r, 'text' => $text );
 				$sum  += $size;
 				if ( count( $out ) >= $room ) {
 					break 2;
@@ -1164,7 +1204,7 @@ final class AITP_Agent {
 		$s['day']          = array( 'd' => $today, 'n' => $n + ( $s['day']['d'] === $today ? (int) $s['day']['n'] : 0 ) );
 		self::tally( $s, $j );
 		if ( in_array( $s['phase'], array( 'trial', 'rest' ), true ) ) {
-			if ( $s['phase'] === 'trial' && $s['fixed'] + $s['added'] >= AITP_Agent_Logic::TRIAL ) {
+			if ( $s['phase'] === 'trial' && self::trial_left( $s ) <= 0 ) {
 				$s['phase'] = 'look';
 			} elseif ( $s['limit'] && $s['leg'] >= $s['limit'] ) {
 				$s['phase'] = 'limit';
