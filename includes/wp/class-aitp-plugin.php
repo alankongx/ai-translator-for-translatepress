@@ -109,6 +109,8 @@ final class AITP_Plugin {
 		AITP_Sitemap_Feed::boot();
 		AITP_Selfcheck::boot();
 		AITP_Fixall::boot();
+		AITP_Agent::boot();
+		AITP_Agent_Api::boot();
 		// TranslatePress keeps only the settings of engines that are active when its form is saved:
 		// keep what another engine stored (HHG's key and model) while it is switched off.
 		add_filter( 'trp_machine_translation_sanitize_settings', array( __CLASS__, 'keep_other_engine_settings' ), PHP_INT_MAX, 2 );
@@ -351,5 +353,6 @@ final class AITP_Plugin {
 		wp_clear_scheduled_hook( AITP_Cache_Purge::WHOLE );
 		wp_clear_scheduled_hook( AITP_Spend::CUT );
 		wp_clear_scheduled_hook( AITP_Queue::SYNC_CRON );
+		wp_clear_scheduled_hook( AITP_Agent::CRON );
 	}
 }

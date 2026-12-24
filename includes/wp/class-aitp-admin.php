@@ -197,6 +197,10 @@ final class AITP_Admin {
 					'checkRed'    => __( 'Something must be fixed first (marked above). Nothing was changed.', 'ai-translator-for-translatepress' ),
 					'checkDone'   => __( 'Check finished.', 'ai-translator-for-translatepress' ),
 					'switching'   => __( 'Check passed. Switching over…', 'ai-translator-for-translatepress' ),
+					'agentTest'   => __( 'Testing whether AI tools can reach this site…', 'ai-translator-for-translatepress' ),
+					'agentOk'     => __( 'Test passed: this site can be reached with these settings.', 'ai-translator-for-translatepress' ),
+					/* translators: %s: an error number */
+					'agentBad'    => __( 'The site did not answer the test as it should (%s). A security plugin or the firewall of your host may be blocking it: allow addresses that contain /aitp/v1/mcp there.', 'ai-translator-for-translatepress' ),
 				)
 			) . ';',
 			'before'
@@ -493,6 +497,7 @@ final class AITP_Admin {
 			'size_guard'   => __( 'Size labels must stay unchanged (S, M, L, XL)', 'ai-translator-for-translatepress' ),
 			'claim_checks' => __( 'Flag added claims (guaranteed, certified, in stock, polarized, reinforced, best …)', 'ai-translator-for-translatepress' ),
 			'rtl_fallback' => __( 'Always show right-to-left languages (Arabic, Hebrew, Persian, Urdu …) right to left, even without the WordPress language pack', 'ai-translator-for-translatepress' ),
+			'own_ai'       => __( 'Let the owner\'s own AI tool (Codex, Claude Code …) connect and translate. Switched off, the card on the home page and the address for the tools are gone.', 'ai-translator-for-translatepress' ),
 		) as $k => $l ) {
 			echo '<label style="display:block;margin-bottom:4px;"><input type="checkbox" name="' . esc_attr( $name ) . '[' . esc_attr( $k ) . ']" value="1"' . checked( ! empty( $s[ $k ] ), true, false ) . '> ' . esc_html( $l ) . '</label>';
 		}
@@ -878,6 +883,9 @@ final class AITP_Admin {
 			'protected_pattern_missing' => __( 'code or standard changed', 'ai-translator-for-translatepress' ),
 			'code_changed'              => __( 'a product code was changed or is gone', 'ai-translator-for-translatepress' ),
 			'lead_lost'                 => __( 'the number at the start was cut off', 'ai-translator-for-translatepress' ),
+			'link_added'                => __( 'a link was added', 'ai-translator-for-translatepress' ),
+			'missing'                   => __( 'was not handed in', 'ai-translator-for-translatepress' ),
+			'repeated_output'           => __( 'same translation as another text', 'ai-translator-for-translatepress' ),
 			'extra_period'              => __( 'one full stop too many at the end', 'ai-translator-for-translatepress' ),
 			'size_changed'              => __( 'size label changed', 'ai-translator-for-translatepress' ),
 			'foreign_script'            => __( 'characters of another language', 'ai-translator-for-translatepress' ),

@@ -181,7 +181,7 @@
 			return;
 		}
 		var b = f.querySelector( 'button[type=submit]' );
-		if ( ! b || ( f.elements.do && f.elements.do.value === 'fix_list' ) ) {
+		if ( ! b || ( f.elements.do && [ 'fix_list', 'agent_csv' ].indexOf( f.elements.do.value ) !== -1 ) ) {
 			return; // A download: the page stays as it is.
 		}
 		if ( b.disabled ) {
@@ -236,7 +236,7 @@
 	// "Copy these addresses" (for a CDN cache).
 	document.addEventListener( 'click', function ( e ) {
 		var b = e.target.closest ? e.target.closest( '.aitp-copy' ) : null;
-		var t = b ? b.closest( '.aitp-card' ).querySelector( 'textarea' ) : null;
+		var t = b ? ( b.closest( '.aitp-copy-box' ) || b.closest( '.aitp-card' ) ).querySelector( 'textarea' ) : null;
 		if ( ! t ) {
 			return;
 		}
@@ -490,4 +490,148 @@
 			next();
 		} );
 	} );
+} )();
+
+// Home page, "Let my own AI translate": redraw the card while something goes on; connect a tool.
+( function () {
+	'use strict';
+	var cfg = window.aitpHome;
+	var panel = document.getElementById( 'aitp-agent-connect' );
+	if ( ! cfg || ! panel ) {
+		return;
+	}
+	var say = document.getElementById( 'aitp-agent-say' );
+	var first = panel.innerHTML; // Step 1, for "Connect again".
+	var timer = null;
+
+	function card() {
+		return document.getElementById( 'aitp-agent' );
+	}
+	function post( what, more ) {
+		var d = new FormData();
+		d.append( 'action', 'aitp_home' );
+		d.append( '_ajax_nonce', cfg.nonce );
+		d.append( 'do', what );
+		Object.keys( more || {} ).forEach( function ( k ) {
+			d.append( k, more[ k ] );
+		} );
+		return fetch( cfg.ajax, { method: 'POST', body: d, credentials: 'same-origin' } ).then( function ( r ) {
+			return r.json();
+		} );
+	}
+	function plan( now ) {
+		clearTimeout( timer );
+		var wait = parseInt( card().getAttribute( 'data-live' ), 10 );
+		if ( now || wait ) {
+			timer = setTimeout( tick, now ? 0 : wait );
+		}
+	}
+	// Somebody is typing or has the menu open: do not draw the card away under their hands.
+	function in_use( c ) {
+		var a = document.activeElement;
+		return c.querySelector( 'details[open]' ) || ( c.contains( a ) && ( a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' ) );
+	}
+	function tick() {
+		var c = card();
+		if ( document.hidden || ( in_use( c ) && c.getAttribute( 'data-stage' ) !== 'undoing' ) ) {
+			timer = setTimeout( tick, 3000 );
+			return;
+		}
+		post( 'agent_step' ).then( function ( j ) {
+			if ( ! j || ! j.success ) {
+				throw new Error( 'bad response' );
+			}
+			var box = document.createElement( 'div' );
+			box.innerHTML = j.data.html; // Built and escaped on the server.
+			var next = box.firstElementChild;
+			c = card();
+			var had = document.activeElement;
+			var key = c.contains( had ) && had.form && had.form.elements.do ? had.form.elements.do.value : '';
+			c.parentNode.replaceChild( next, c );
+			var again = key ? next.querySelector( 'input[name="do"][value="' + key + '"]' ) : null;
+			if ( again ) {
+				again.form.querySelector( 'button' ).focus();
+			}
+			// Only what changed for good is read out, not every count.
+			if ( say && next.getAttribute( 'data-stage' ) !== c.getAttribute( 'data-stage' ) ) {
+				say.textContent = next.getAttribute( 'data-say' );
+			}
+			next.querySelectorAll( '.aitp-agent-open' ).forEach( function ( b ) {
+				b.setAttribute( 'aria-expanded', panel.hidden ? 'false' : 'true' );
+			} );
+			plan();
+		} ).catch( function () {
+			timer = setTimeout( tick, 15000 );
+		} );
+	}
+	function open( on ) {
+		panel.hidden = ! on;
+		document.querySelectorAll( '.aitp-agent-open' ).forEach( function ( b ) {
+			b.setAttribute( 'aria-expanded', on ? 'true' : 'false' );
+		} );
+		if ( on ) {
+			panel.focus();
+		} else {
+			panel.innerHTML = first; // The key goes from the page.
+			var b = document.querySelector( '.aitp-agent-open' );
+			if ( b ) {
+				b.focus();
+			}
+		}
+	}
+	// Whether a tool can reach the site: the same call a tool makes first, without the login of this browser.
+	function test( url, key, out ) {
+		out.textContent = cfg.agentTest;
+		fetch( url, {
+			method: 'POST',
+			credentials: 'omit',
+			headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream', 'X-AITP-Key': key },
+			body: JSON.stringify( { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'aitp-selftest', version: '1' } } } )
+		} ).then( function ( r ) {
+			return r.text().then( function ( t ) {
+				var ok = r.status === 200 && t.indexOf( 'protocolVersion' ) !== -1 && r.headers.get( 'X-AITP-Key-State' ) === 'known';
+				out.textContent = ok ? cfg.agentOk : cfg.agentBad.replace( '%s', r.status );
+				out.className = 'aitp-agent-test ' + ( ok ? 'aitp-ok' : 'aitp-field-error' );
+			} );
+		} ).catch( function () {
+			out.textContent = cfg.agentBad.replace( '%s', '0' );
+			out.className = 'aitp-agent-test aitp-field-error';
+		} );
+	}
+	document.addEventListener( 'click', function ( e ) {
+		if ( ! e.target.closest ) {
+			return;
+		}
+		if ( e.target.closest( '.aitp-agent-open' ) ) {
+			open( true );
+		} else if ( e.target.closest( '.aitp-agent-close' ) ) {
+			open( false );
+		}
+	} );
+	panel.addEventListener( 'submit', function ( e ) {
+		e.preventDefault();
+		var form = e.target;
+		var b = form.querySelector( 'button[type=submit]' );
+		var err = form.querySelector( '.aitp-agent-error' );
+		if ( b.disabled ) {
+			return;
+		}
+		b.disabled = true;
+		err.textContent = '';
+		post( 'agent_connect', { tool: form.elements.tool.value } ).then( function ( j ) {
+			if ( ! j || ! j.success ) {
+				err.textContent = j && j.data && j.data.message ? j.data.message : cfg.failed;
+				b.disabled = false;
+				return;
+			}
+			panel.innerHTML = j.data.html; // Built and escaped on the server.
+			panel.focus();
+			test( j.data.url, j.data.key, panel.querySelector( '.aitp-agent-test' ) );
+			plan( true );
+		} ).catch( function () {
+			err.textContent = cfg.failed;
+			b.disabled = false;
+		} );
+	} );
+	plan();
 } )();

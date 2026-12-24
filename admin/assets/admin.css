@@ -133,3 +133,22 @@
 }
 .aitp-home .aitp-fix progress { width: 100%; max-width: 480px; height: 14px; }
 .aitp-home .aitp-fix .aitp-fix-urls { max-width: 100%; }
+.aitp-home .aitp-agent h2 .aitp-tag { margin-left: 6px; vertical-align: 1px; min-width: 0; }
+.aitp-home .aitp-agent-buttons .button-link { line-height: 2.15; }
+.aitp-home .aitp-agent-more { margin: 4px 0; }
+.aitp-home .aitp-agent-more > summary { cursor: pointer; color: #2271b1; padding: 4px 0; }
+.aitp-home .aitp-agent-more li .aitp-inline-form { margin: 0 0 0 8px; }
+.aitp-home .aitp-agent-connect { border-left-color: #2271b1; }
+.aitp-home .aitp-agent-connect[hidden] { display: none; }
+.aitp-home .aitp-agent-connect:focus { outline: none; }
+.aitp-home .aitp-agent-connect ul.ul-disc, .aitp-home .aitp-agent-more ul { list-style: disc; margin: 4px 0 12px 20px; }
+.aitp-home .aitp-copy-box textarea { max-width: 100%; box-sizing: border-box; }
+.aitp-home .aitp-copy-box p { margin: 4px 0 12px; }
+.aitp-home .aitp-agent-samples { margin: 8px 0 12px; }
+.aitp-home .aitp-agent-samples td, .aitp-home .aitp-agent-samples th { vertical-align: top; overflow-wrap: anywhere; }
+@media (max-width: 782px) {
+	.aitp-home .aitp-agent-samples thead { display: none; }
+	.aitp-home .aitp-agent-samples tr { display: block; padding: 6px 0; }
+	.aitp-home .aitp-agent-samples td { display: block; padding: 3px 10px; }
+	.aitp-home .aitp-agent-samples td::before { content: attr(data-label) ": "; font-weight: 600; }
+}

@@ -96,6 +96,7 @@ final class AITP_Admin_Home {
 		self::render_banners( AITP_Home_Logic::banners( $f ) );
 		if ( $view === 'setup' ) {
 			self::render_steps( $f );
+			AITP_Admin_Agent::render(); // Also for a site that uses another service, or none.
 		} else {
 			self::render_overview( $f );
 		}
@@ -152,7 +153,7 @@ final class AITP_Admin_Home {
 	 * @param string $at      '' = top of the page, 'cap' = in the monthly limit form.
 	 * @param string $typed   With 'cap': what was typed into the field.
 	 */
-	private static function set_flash( $type, $message, $at = '', $typed = '' ) {
+	public static function set_flash( $type, $message, $at = '', $typed = '' ) {
 		set_transient( 'aitp_home_flash_' . get_current_user_id(), array( 'type' => $type, 'message' => $message, 'at' => $at, 'typed' => $typed ), 120 );
 	}
 
@@ -263,7 +264,7 @@ final class AITP_Admin_Home {
 	}
 
 	/** Nonce and referer fields without an id: a page has several of these small forms. */
-	private static function nonce_field() {
+	public static function nonce_field() {
 		echo '<input type="hidden" name="_wpnonce" value="' . esc_attr( wp_create_nonce( self::ACTION ) ) . '">';
 		wp_referer_field();
 	}
@@ -821,7 +822,7 @@ final class AITP_Admin_Home {
 	}
 
 	/** @return string Between items of a list ("French 7, Japanese 6"). */
-	private static function list_separator() {
+	public static function list_separator() {
 		/* translators: separator between the items of a list */
 		return __( ', ', 'ai-translator-for-translatepress' );
 	}
@@ -919,6 +920,7 @@ final class AITP_Admin_Home {
 			echo '<p id="aitp-fix-say" class="screen-reader-text" aria-live="polite"></p>';
 			self::render_fix_card();
 		}
+		AITP_Admin_Agent::render();
 		self::render_sitemap_card();
 		self::render_check_card( $f );
 	}
@@ -1198,6 +1200,9 @@ final class AITP_Admin_Home {
 		if ( $r === 'month_cap' ) {
 			return __( 'this month\'s spending limit is reached. Raise it under "Spent this month", or wait for next month.', 'ai-translator-for-translatepress' );
 		}
+		if ( $r === 'agent_busy' ) {
+			return __( 'your own AI is translating at the moment. Pause it first (below).', 'ai-translator-for-translatepress' );
+		}
 		if ( $r === 'too_many_failures' ) {
 			return __( 'more than 5% of what it fixed was still wrong, so it stopped to be safe.', 'ai-translator-for-translatepress' );
 		}
@@ -1320,6 +1325,9 @@ final class AITP_Admin_Home {
 		}
 		check_admin_referer( self::ACTION );
 		$do = isset( $_POST['do'] ) ? sanitize_key( wp_unslash( $_POST['do'] ) ) : '';
+		if ( strpos( $do, 'agent_' ) === 0 ) {
+			AITP_Admin_Agent::handle( $do );
+		}
 		switch ( $do ) {
 			case 'resume':
 				AITP_Plugin::breaker()->reset();
@@ -1567,6 +1575,9 @@ final class AITP_Admin_Home {
 		check_ajax_referer( self::ACTION );
 		AITP_Admin::owner_language();
 		$do = isset( $_POST['do'] ) ? sanitize_key( wp_unslash( $_POST['do'] ) ) : '';
+		if ( $do === 'agent_step' || $do === 'agent_connect' ) {
+			AITP_Admin_Agent::ajax( $do );
+		}
 		if ( $do === 'fix_step' ) {
 			// Move the check or the repair on while the page is open, then redraw the card.
 			if ( AITP_Audit::state()['status'] === 'running' ) {

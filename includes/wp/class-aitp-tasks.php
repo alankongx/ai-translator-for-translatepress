@@ -61,6 +61,17 @@ final class AITP_Tasks {
 	}
 
 	/**
+	 * Change the data of an entry (its key stays).
+	 *
+	 * @param int   $id   Entry.
+	 * @param array $data Data.
+	 */
+	public static function update( $id, array $data ) {
+		global $wpdb;
+		$wpdb->update( AITP_Schema::table( 'tasks' ), array( 'data' => (string) wp_json_encode( $data ) ), array( 'id' => (int) $id ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
 	 * @param int[] $ids Entries done.
 	 * @return int Entries removed.
 	 */

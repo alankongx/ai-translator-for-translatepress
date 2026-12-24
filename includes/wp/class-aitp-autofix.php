@@ -198,6 +198,9 @@ final class AITP_Autofix {
 		if ( $why !== '' ) {
 			return $why;
 		}
+		if ( AITP_Agent::busy() ) {
+			return 'agent_busy'; // The owner's own AI repairs the same rows.
+		}
 		$audit = AITP_Audit::state();
 		if ( $audit['status'] === 'running' ) {
 			return 'scan_running';

@@ -4,6 +4,7 @@
  *         wp aitp queue <sync|start|pause|status|run|retry|clear|target|check|selftest>
  *         wp aitp audit <scan|status|list|repair|quick-fix|rollback|import|ai-check|dismiss>
  *         wp aitp autofix <status|settings|start|stop|run>
+ *         wp aitp agent <status|connect|disconnect|go-on|pause|limit|undo>
  *         wp aitp map <start|run|stop|status|list|export|clear>
  *         wp aitp journal <start|stop|status|undo|new-rows>
  *
@@ -612,6 +613,104 @@ final class AITP_CLI {
 			default:
 				self::unknown( $action, 'status, settings, start, stop, run' );
 		}
+	}
+
+	/**
+	 * The owner's own AI tool (Codex, Claude Code …) translates: connect it, stop it, undo it.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <action>
+	 * : status | connect | disconnect | go-on | pause | limit | undo
+	 *
+	 * [<value>]
+	 * : For "limit": texts per go (0 = no limit). For "disconnect": id of one tool (else all).
+	 *
+	 * [--tool=<tool>]
+	 * : For "connect": codex | claude | other (default codex). Needs --user=<an administrator>;
+	 * the settings for the tool are shown once.
+	 *
+	 * [--yes]
+	 * : For "undo": do not ask (needed in scripts).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp aitp agent connect --tool=claude --user=admin
+	 *     wp aitp agent status
+	 *     wp aitp agent undo --yes
+	 *
+	 * @param array $args  Positional.
+	 * @param array $assoc Named.
+	 */
+	public function agent( $args, $assoc ) {
+		$action = isset( $args[0] ) ? $args[0] : 'status';
+		$value  = isset( $args[1] ) ? (string) $args[1] : '';
+		$ok     = true;
+		$done   = '';
+		switch ( $action ) {
+			case 'connect':
+				if ( ! current_user_can( 'manage_options' ) ) {
+					WP_CLI::error( 'Add --user=<an administrator>: the key works as long as this person may manage the site.' );
+				}
+				$tool = isset( $assoc['tool'] ) ? (string) $assoc['tool'] : 'codex';
+				if ( ! in_array( $tool, array( 'codex', 'claude', 'other' ), true ) ) {
+					self::unknown( $tool, 'codex, claude, other' );
+				}
+				$c = AITP_Agent::connect( $tool, get_current_user_id() );
+				if ( isset( $c['error'] ) ) {
+					WP_CLI::error( 'Not connected: ' . $c['error'] );
+				}
+				WP_CLI::log( $c['configs'][ $tool ] );
+				return;
+			case 'disconnect':
+				$ok   = AITP_Agent::disconnect( sanitize_key( $value ) );
+				$done = 'Disconnected.';
+				break;
+			case 'go-on':
+				$ok   = AITP_Agent::go_on();
+				$done = 'The AI may go on.';
+				break;
+			case 'pause':
+				$ok   = AITP_Agent::pause();
+				$done = 'Paused.';
+				break;
+			case 'limit':
+				$ok   = AITP_Agent::set_limit( (int) $value );
+				$done = (int) $value > 0 ? 'Stops after ' . (int) $value . ' texts each time.' : 'No limit.';
+				break;
+			case 'undo':
+				if ( ! AITP_Agent::state()['batches'] ) {
+					WP_CLI::success( 'There is nothing to undo.' );
+					return;
+				}
+				self::confirm( 'Put every text the AI changed in this run back as it was?', $assoc );
+				$ok = AITP_Agent::undo_start();
+				for ( $i = 0; $ok && $i < 600 && ! AITP_Agent::undo_step( 30 ); $i++ ) {
+					sleep( 1 );
+				}
+				$u    = AITP_Agent::state();
+				$ok   = $ok && $u['phase'] === 'undone';
+				$done = $ok ? sprintf( 'Undone: %d put back, %d left as they are (changed or approved since).', $u['undo']['restored'], $u['undo']['kept'] ) : '';
+				break;
+			case 'status':
+				while ( ! AITP_Agent::count_step( 10 ) ) {
+					usleep( 200000 );
+				}
+				$s   = AITP_Agent::state();
+				$out = array_intersect_key( $s, array_flip( array( 'phase', 'trusted', 'limit', 'leg', 'fixed', 'added', 'rule', 'back', 'gave_up', 'bad', 'batches', 'lang', 'last', 'undo' ) ) );
+				$out = array( 'allowed' => AITP_Agent::enabled(), 'stage' => AITP_Agent::stage() ) + $out + array(
+					'todo'  => AITP_Agent::todo( $s ),
+					'tools' => array_map( function ( $k ) { return array_intersect_key( $k, array_flip( array( 'id', 'tool', 'client', 'made', 'used', 'by' ) ) ); }, AITP_Agent::keys() ),
+				);
+				WP_CLI::log( wp_json_encode( $out, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE ) );
+				return;
+			default:
+				self::unknown( $action, 'status, connect, disconnect, go-on, pause, limit, undo' );
+		}
+		if ( ! $ok ) {
+			WP_CLI::error( 'Another request is at work; try again in a moment.' );
+		}
+		WP_CLI::success( $done );
 	}
 
 	/**

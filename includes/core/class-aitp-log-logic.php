@@ -14,7 +14,7 @@ final class AITP_Log_Logic {
 	/** Topic => events ("*" at the end: every event starting like this). */
 	const EVENTS = array(
 		'translate' => array( 'call', 'request', 'capability' ),
-		'repair'    => array( 'audit*', 'repair', 'quick_fix', 'rollback*', 'autofix*', 'ai_check', 'journal*', 'month_cut' ),
+		'repair'    => array( 'audit*', 'repair', 'quick_fix', 'rollback*', 'autofix*', 'ai_check', 'journal*', 'month_cut', 'agent*' ),
 		'pages'     => array( 'queue*', 'target_done', 'map*' ),
 		'cache'     => array( 'cache*' ),
 		'sitemap'   => array( 'sitemap*' ),

@@ -104,7 +104,7 @@ final class AITP_Audit {
 	 * @param string $lang Language.
 	 * @return array|null Table entry.
 	 */
-	private static function table_for( $kind, $lang ) {
+	public static function table_for( $kind, $lang ) {
 		$norm = strtolower( str_replace( '-', '_', (string) $lang ) );
 		foreach ( self::tables() as $t ) {
 			if ( $t['kind'] === $kind && strtolower( $t['lang'] ) === $norm ) {
@@ -138,7 +138,7 @@ final class AITP_Audit {
 	 * @param int[] $ids Row ids.
 	 * @return array<int,array> id => row
 	 */
-	private static function rows( array $t, array $ids ) {
+	public static function rows( array $t, array $ids ) {
 		global $wpdb;
 		$ids = array_values( array_filter( array_map( 'intval', $ids ) ) );
 		if ( ! $ids ) {
@@ -156,7 +156,7 @@ final class AITP_Audit {
 	 * @param string $kind Table kind.
 	 * @return array Source language info.
 	 */
-	private static function source_info( $kind ) {
+	public static function source_info( $kind ) {
 		return AITP_Languages::info( $kind === 'gettext' ? 'en_US' : self::default_language() );
 	}
 
@@ -203,7 +203,7 @@ final class AITP_Audit {
 	 * @param array $r Row: original, translated.
 	 * @return bool
 	 */
-	private static function tp_kept( array $r ) {
+	public static function tp_kept( array $r ) {
 		return is_string( $r['translated'] ) && trim( $r['translated'] ) === trim( (string) $r['original'] ) && self::tp_skips( (string) $r['original'] );
 	}
 
@@ -914,7 +914,7 @@ final class AITP_Audit {
 	 * @param int[]  $ids  Row ids.
 	 * @return array<int,array<int,array{0:string,1:string}>> row id => [[original_hash, translated_hash]...]
 	 */
-	private static function accepted( $kind, $lang, array $ids ) {
+	public static function accepted( $kind, $lang, array $ids ) {
 		global $wpdb;
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
 		$out = array();
@@ -1511,7 +1511,7 @@ final class AITP_Audit {
 	}
 
 	/** @return AITP_Validator One validator with the site's rules for this request. */
-	private static function rules_validator() {
+	public static function rules_validator() {
 		static $v = null;
 		if ( $v === null ) {
 			$v = new AITP_Validator( AITP_Settings::rules() );
@@ -1719,7 +1719,7 @@ final class AITP_Audit {
 	 * @param array|null  $f    check_row() result for the row as it is now.
 	 * @param string|null $hash sha1 of the row's translation, when it changed.
 	 */
-	private static function set_finding( $id, $f, $hash = null ) {
+	public static function set_finding( $id, $f, $hash = null ) {
 		global $wpdb;
 		$audit = AITP_Schema::table( 'audit' );
 		if ( ! $f ) {
@@ -2126,8 +2126,11 @@ final class AITP_Audit {
 				}
 				if ( $block === '' ) {
 					$cond = $r['translated'] === null ? 'translated IS NULL' : $wpdb->prepare( 'BINARY translated = BINARY %s', (string) $r['translated'] );
+					// A text that had no translation gets none again (NULL). An empty one would be another
+					// thing: TranslatePress and the check of old translations tell the two apart.
+					$old = $b['translated'] === null ? 'NULL' : $wpdb->prepare( '%s', (string) $b['translated'] );
 					// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-					$n = $wpdb->query( $wpdb->prepare( "UPDATE `{$t['table']}` SET translated = %s, status = %d WHERE id = %d AND status = %d AND $cond", (string) $b['translated'], (int) $b['status'], (int) $b['row_id'], (int) $r['status'] ) );
+					$n = $wpdb->query( "UPDATE `{$t['table']}` SET translated = $old, " . $wpdb->prepare( 'status = %d WHERE id = %d AND status = %d', (int) $b['status'], (int) $b['row_id'], (int) $r['status'] ) . " AND $cond" );
 					if ( $n !== 1 && (string) $r['translated'] === (string) $b['translated'] && (int) $r['status'] === (int) $b['status'] ) {
 						$n = 1; // Already identical to the backup (MySQL reports 0 affected rows): nothing to undo.
 					}
@@ -2189,7 +2192,7 @@ final class AITP_Audit {
 		if ( $restored ) {
 			// Restored rows are translated: nothing to queue, only cached copies to refresh (in the background).
 			$pages_of = array();
-			$wide     = ! empty( $mine['quick'] ); // Repaired by rule wherever the rows show: no page list was made.
+			$wide     = ! empty( $mine['quick'] ) || ! empty( $mine['agent'] ); // Repaired by rule or by the owner's own AI, wherever the rows show: no page list was made.
 			foreach ( $restored as $k => $rows ) {
 				list( $kind, $lang ) = explode( '|', $k );
 				$w                   = false;
@@ -2252,7 +2255,7 @@ final class AITP_Audit {
 	private static $write_depth = 0;
 
 	/**
-	 * @param string $who What takes it (repair, rollback, undo).
+	 * @param string $who What takes it (repair, rollback, undo, agent).
 	 * @param int    $ttl Seconds before a lock left by a request that died is taken over.
 	 * @return bool
 	 */

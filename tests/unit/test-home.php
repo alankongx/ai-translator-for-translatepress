@@ -10,7 +10,7 @@
  */
 function home_strings() {
 	$root  = dirname( __DIR__, 2 );
-	$files = array( "$root/includes/wp/class-aitp-admin-home.php" );
+	$files = array( "$root/includes/wp/class-aitp-admin-home.php", "$root/includes/wp/class-aitp-admin-agent.php" );
 	foreach ( array( 'class-aitp-connection-test.php', 'class-aitp-switch.php', 'class-aitp-selfcheck.php' ) as $extra ) {
 		if ( is_file( "$root/includes/wp/$extra" ) ) {
 			$files[] = "$root/includes/wp/$extra";

@@ -260,6 +260,7 @@ final class AITP_Admin_Audit {
 			'not_configured'      => __( 'API key or model missing', 'ai-translator-for-translatepress' ),
 			'no_scan'             => __( 'run a full check first', 'ai-translator-for-translatepress' ),
 			'scan_running'        => __( 'a check is running; wait until it has finished', 'ai-translator-for-translatepress' ),
+			'agent_busy'          => __( 'your own AI is translating; pause it on the home page first', 'ai-translator-for-translatepress' ),
 			'too_many_failures'   => __( 'more than 5% of the last batch is still wrong or untranslated', 'ai-translator-for-translatepress' ),
 			'english_saved'       => __( 'English was stored as a translation in the last batch', 'ai-translator-for-translatepress' ),
 			'visit_failed'        => __( 'pages of the batch could not be loaded (loopback, cache or server error)', 'ai-translator-for-translatepress' ),
@@ -551,6 +552,7 @@ final class AITP_Admin_Audit {
 			}
 			$auto = ! empty( $info['auto'] ) ? ' · ' . __( 'auto repair', 'ai-translator-for-translatepress' ) . ( isset( $info['auto_result'] ) && $info['auto_result'] !== 'ok' ? ' (' . self::autofix_reason( $info['auto_result'] ) . ')' : '' ) : '';
 			$auto .= ! empty( $info['quick'] ) ? ' · ' . __( 'repaired by rule, no AI', 'ai-translator-for-translatepress' ) : '';
+			$auto .= ! empty( $info['agent'] ) ? ' · ' . __( 'your own AI', 'ai-translator-for-translatepress' ) : '';
 			echo '<tr><td>' . esc_html( wp_date( 'Y-m-d H:i:s', (int) $info['time'] ) . $auto ) . ( $inc !== '' ? '<br><strong>' . esc_html( $inc ) . '</strong>' : '' ) . '<br><span class="description">#' . esc_html( (string) $id ) . '</span></td><td>' . esc_html( number_format_i18n( (int) $info['reset'] ) ) . '</td><td>' . esc_html( self::skipped_text( (array) $info['skipped'] ) ) . '</td><td>' . esc_html( number_format_i18n( (int) $info['pages'] ) ) . '</td><td>' . esc_html( $rolled ) . '</td>' . ( $sm ? '<td>' . AITP_Admin_Sitemap::batch_cell( (int) $id, $info ) . '</td>' : '' ) . '<td>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- batch_cell() returns escaped HTML.
 			echo '<a class="button" href="' . esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=aitp_audit_backup&batch=' . rawurlencode( (string) $id ) ), 'aitp_audit_backup' ) ) . '">' . esc_html__( 'Download backup', 'ai-translator-for-translatepress' ) . '</a> ';
 			if ( empty( $info['rolled_back'] ) || ! empty( $info['todo'] ) ) {
@@ -591,6 +593,7 @@ final class AITP_Admin_Audit {
 			'repair'   => __( 'a repair', 'ai-translator-for-translatepress' ),
 			'rollback' => __( 'a rollback', 'ai-translator-for-translatepress' ),
 			'undo'     => __( 'an undo of the test journal', 'ai-translator-for-translatepress' ),
+			'agent'    => __( 'your own AI saving translations', 'ai-translator-for-translatepress' ),
 		);
 		$who = isset( $map[ $holder['who'] ] ) ? $map[ $holder['who'] ] : __( 'another change', 'ai-translator-for-translatepress' );
 		/* translators: 1: what is running, 2: time it started */

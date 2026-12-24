@@ -53,6 +53,7 @@ foreach ( array(
 	'core/class-aitp-home-logic.php',
 	'core/class-aitp-spend-logic.php',
 	'core/class-aitp-log-logic.php',
+	'core/class-aitp-agent-logic.php',
 	'providers/class-aitp-provider.php',
 	'providers/class-aitp-provider-gemini.php',
 	'providers/class-aitp-provider-openai.php',
@@ -71,6 +72,7 @@ foreach ( array(
 	'wp/class-aitp-admin-pages.php',
 	'wp/class-aitp-admin-sitemap.php',
 	'wp/class-aitp-admin-home.php',
+	'wp/class-aitp-admin-agent.php',
 	'wp/class-aitp-connection-test.php',
 	'wp/class-aitp-selfcheck.php',
 	'wp/class-aitp-switch.php',
@@ -87,6 +89,8 @@ foreach ( array(
 	'wp/class-aitp-sitemap.php',
 	'wp/class-aitp-sitemap-feed.php',
 	'wp/class-aitp-sitemap-scan.php',
+	'wp/class-aitp-agent.php',
+	'wp/class-aitp-agent-api.php',
 	'wp/class-aitp-plugin.php',
 ) as $aitp_file ) {
 	require_once AITP_DIR . 'includes/' . $aitp_file;

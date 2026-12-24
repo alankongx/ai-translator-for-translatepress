@@ -45,6 +45,7 @@ final class AITP_Settings {
 			'concurrency'        => 3,
 			'http_timeout'       => 30,
 			'log_days'           => 14,
+			'own_ai'             => 1, // 0.8.0: the owner's own AI tool may be connected (AITP_Agent).
 			'rtl_fallback'       => 0, // 0.7.0: always show right-to-left languages right to left.
 			'month_cap'          => '',                                // 0.7.0: US dollars a month, '' = no limit (AITP_Spend).
 			'prices'             => AITP_Home_Logic::default_prices(), // 0.7.0: USD per million tokens, for the costs on the home page.
@@ -421,7 +422,7 @@ final class AITP_Settings {
 		}
 
 		if ( isset( $in['_checkboxes'] ) ) {
-			foreach ( array( 'code_guard', 'size_guard', 'claim_checks', 'rtl_fallback' ) as $k ) {
+			foreach ( array( 'code_guard', 'size_guard', 'claim_checks', 'rtl_fallback', 'own_ai' ) as $k ) {
 				$out[ $k ] = empty( $in[ $k ] ) ? 0 : 1;
 			}
 		}
