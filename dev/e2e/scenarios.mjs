@@ -3223,6 +3223,367 @@ const S = {
 		ev( CLEAR );
 		ev( 'update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); if ($in["onb"]) { update_option("aitp_onboarding", $in["onb"], false); } else { delete_option("aitp_onboarding"); } echo "{}";', keep );
 	},
+	// 0.8.0: the owner's own AI tool takes packs of texts and hands in translations. A pretend
+	// tool speaks the protocol; it makes the mistakes real ones make.
+	async agent() {
+		const { pseudo } = ( await import( '../mock-llm/server.js' ) ).default;
+		const b64 = ( v ) => Buffer.from( JSON.stringify( v ) ).toString( 'base64' );
+		const ev = ( php, v ) => json( wp( 'eval', `$in = json_decode(base64_decode('${ b64( v === undefined ? null : v ) }'), true); ${ php }` ) );
+		const seedc = ( m ) => json( wp( 'eval-file', '/e2e/agent-seed.php', m ) );
+		const ADMIN = 'http://localhost:8088/wp-admin/';
+		const API = 'http://localhost:8088/wp-json/aitp/v1/mcp';
+		const login = ( role ) => ev( `$u = get_users(array("role" => "${ role }", "number" => 1)); $u = $u ? $u[0] : get_user_by("id", wp_insert_user(array("user_login" => "e2e_${ role }", "user_pass" => wp_generate_password(), "role" => "${ role }"))); $e = time() + 7200; echo wp_json_encode(array("c" => LOGGED_IN_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "logged_in")) . "; " . AUTH_COOKIE . "=" . rawurlencode(wp_generate_auth_cookie($u->ID, $e, "auth"))));` ).c;
+		const cookie = login( 'administrator' );
+		const page = async () => ( await fetchRetry( ADMIN + 'options-general.php?page=aitp', { headers: { cookie } } ) ).text();
+		const text = ( html ) => html.replace( /<(style|script)\b[\s\S]*?<\/\1>/g, ' ' ).replace( /<[^>]+>/g, ' ' ).replace( /&#0?39;|&#8217;/g, "'" ).replace( /&quot;/g, '"' ).replace( /\s+/g, ' ' );
+		const card = ( html ) => ( html.match( /<div class="aitp-card aitp-agent" id="aitp-agent"[\s\S]*?<div id="aitp-agent-connect"/ ) || [ '' ] )[ 0 ];
+		const stage = ( html ) => ( card( html ).match( /data-stage="(\w*)"/ ) || [] )[ 1 ] || '';
+		const nonce = ( html ) => ( html.match( /name="_wpnonce" value="([a-z0-9]+)"/ ) || [] )[ 1 ] || '';
+		const post = async ( fields ) => {
+			const html = await page();
+			const r = await fetchRetry( ADMIN + 'admin-post.php', { method: 'POST', redirect: 'manual', headers: { cookie, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _wpnonce: nonce( html ), ...fields } ) } );
+			return { status: r.status, to: r.headers.get( 'location' ) || '', type: r.headers.get( 'content-type' ) || '', body: r.status === 200 ? await r.text() : '' };
+		};
+		const ajax = async ( fields, c = cookie, n = null ) => {
+			const r = await fetchRetry( ADMIN + 'admin-ajax.php', { method: 'POST', headers: { cookie: c, referer: ADMIN + 'options-general.php?page=aitp' }, body: new URLSearchParams( { action: 'aitp_home', _ajax_nonce: n === null ? nonce( await page() ) : n, ...fields } ) } );
+			const t = await r.text();
+			try { return { status: r.status, ...JSON.parse( t ) }; } catch ( e ) { return { status: r.status, raw: t.slice( 0, 200 ) }; }
+		};
+		// The protocol.
+		let rid = 0;
+		const raw = async ( body, headers = {}, method = 'POST' ) => {
+			const r = await fetchRetry( API, { method, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, ...( method === 'POST' ? { body: typeof body === 'string' ? body : JSON.stringify( body ) } : {} ) } );
+			const t = await r.text();
+			let j = null;
+			try { j = JSON.parse( t ); } catch ( e ) { /* no body */ }
+			return { status: r.status, text: t, json: j, headers: r.headers };
+		};
+		const tool = async ( key, name, args = {} ) => {
+			const r = await raw( { jsonrpc: '2.0', id: ++rid, method: 'tools/call', params: { name, arguments: args } }, { 'x-aitp-key': key, 'mcp-protocol-version': '2025-06-18' } );
+			if ( ! r.json || ! r.json.result ) return { http: r.status, raw: r.text.slice( 0, 300 ) };
+			return { ...JSON.parse( r.json.result.content[ 0 ].text ), isError: r.json.result.isError, bytes: r.text.length };
+		};
+		const good = ( p ) => p.items.map( ( i ) => ( { id: i.id, text: pseudo( i.text, p.language, p.keep || [] ) } ) );
+		const st = () => json( wp( 'aitp', 'agent', 'status' ) );
+		const T = ( l ) => `$wpdb->prefix . "trp_dictionary_en_us_${ l.toLowerCase() }"`;
+		const CLEAR = 'global $wpdb; foreach (array("queue","audit","repair","batches","protect","tasks") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); foreach (array("aitp_queue_settings","aitp_queue_state","aitp_queue_lock","aitp_audit_state","aitp_audit_settings","aitp_autofix_state","aitp_autofix_settings","aitp_autofix_lock","aitp_fixall","aitp_recheck","aitp_usage","aitp_agent","aitp_agent_keys","aitp_agent_todo","aitp_agent_lock","aitp_agent_count") as $o) delete_option($o); delete_transient("aitp_agent_badkey"); wp_clear_scheduled_hook("aitp_agent_purge"); echo "{}";';
+		const keep = ev( 'echo wp_json_encode(array("usage" => get_option("aitp_usage", array()), "settings" => get_option("aitp_settings"), "onb" => get_option("aitp_onboarding")));' );
+
+		await reset();
+		ev( CLEAR );
+		ev( 'delete_option("aitp_onboarding"); echo "{}";' );
+		for ( const l of LANGS ) for ( const p of [ 'okay-home', 'okay-article', 'okay-product' ] ) await visit( l, p );
+		const seed = seedc( 'seed' );
+		wp( 'aitp', 'audit', 'scan', '--minutes=5' );
+		const before = seedc( 'sums' );
+		const c0 = seedc( 'check' );
+		await mockResetOnly();
+
+		// 1. Nobody connected: the address does not exist, the card offers to connect.
+		const closed = await raw( { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} } );
+		const h0 = await page();
+		const s0 = st();
+		const h0b = await page();
+		record( 'own AI: nothing is open before a tool is connected', { status: closed.status, todo: s0.todo, stage: stage( h0b ), card: text( card( h0b ) ).slice( 0, 260 ) }, {
+			address_does_not_exist: closed.status === 404,
+			card_offers_it: stage( h0 ) === 'none' && /连接我的 AI|Connect my AI/.test( card( h0 ) ),
+			counted: ! s0.todo.counting && Object.values( s0.todo.new ).every( ( n ) => n > 0 ) && Object.values( s0.todo.fix ).reduce( ( a, b ) => a + b, 0 ) >= 15,
+			numbers_on_the_card: new RegExp( Object.values( s0.todo.new ).reduce( ( a, b ) => a + b, 0 ).toLocaleString( 'en-US' ) ).test( text( card( h0b ) ) ),
+			panel_waits_hidden: /id="aitp-agent-connect"[^>]*hidden/.test( h0 ),
+			nothing_changed: JSON.stringify( seedc( 'sums' ) ) === JSON.stringify( before ),
+		} );
+
+		// 2. Connecting: only an administrator, with the page's own form.
+		const sub = await ajax( { do: 'agent_connect', tool: 'codex' }, login( 'subscriber' ) );
+		const bad = await ajax( { do: 'agent_connect', tool: 'codex' }, cookie, 'wrong' );
+		const con = await ajax( { do: 'agent_connect', tool: 'claude' } );
+		const key = con.data.key;
+		const stored = ev( 'echo wp_json_encode(array("k" => get_option("aitp_agent_keys"), "all" => (int) $GLOBALS["wpdb"]->get_var($GLOBALS["wpdb"]->prepare("SELECT COUNT(*) FROM {$GLOBALS["wpdb"]->options} WHERE option_value LIKE %s", "%" . $in . "%"))));', key );
+		const h1 = await page();
+		record( 'own AI: connecting', { sub: sub.status, bad: bad.status, stage: stage( h1 ), stored: stored.k.map( ( k ) => Object.keys( k ).join() ) }, {
+			subscriber_refused: sub.status === 403 && ! sub.success,
+			wrong_form_refused: bad.status === 403,
+			settings_shown: con.success && con.data.html.includes( 'claude mcp add --transport http --scope user translate-localhost' ) && con.data.html.includes( key ) && con.data.url === API,
+			key_not_stored: /^aitp_[\w-]{43}$/.test( key ) && stored.all === 0 && ! JSON.stringify( stored.k ).includes( key ),
+			card_waits: stage( h1 ) === 'waiting' && ! h1.includes( key ),
+			listed_nowhere: ! ( await ( await fetchRetry( 'http://localhost:8088/wp-json/' ) ).text() ).includes( 'aitp/v1/mcp' ),
+		} );
+
+		// 3. The protocol.
+		const H = { 'x-aitp-key': key };
+		const hello = ( v, client ) => ( { jsonrpc: '2.0', id: ++rid, method: 'initialize', params: { protocolVersion: v, capabilities: {}, clientInfo: { name: client, version: '9.9' } } } );
+		const self = await raw( hello( '2025-06-18', 'aitp-selftest' ), H );
+		const afterSelf = stage( await page() ) + ':' + ev( 'echo wp_json_encode(AITP_Agent::keys()[0]);' ).used;
+		const init = await raw( hello( '2025-06-18', 'claude-code' ), H );
+		const h2 = await page();
+		const newer = await raw( hello( '2099-01-01', 'claude-code' ), H );
+		const note = await raw( { jsonrpc: '2.0', method: 'notifications/initialized' }, H );
+		const list = await raw( { jsonrpc: '2.0', id: 5, method: 'tools/list' }, H );
+		const oldv = await raw( { jsonrpc: '2.0', id: 6, method: 'tools/list' }, { ...H, 'mcp-protocol-version': '2099-01-01' } );
+		const get = await raw( null, H, 'GET' );
+		const del = await raw( null, H, 'DELETE' );
+		const junk = await raw( '{nonsense', H );
+		const many = await raw( [ hello( '2025-06-18', 'x' ), hello( '2025-06-18', 'x' ) ], H );
+		const unknown = await raw( { jsonrpc: '2.0', id: 7, method: 'resources/list' }, H );
+		const notool = await raw( { jsonrpc: '2.0', id: 8, method: 'tools/call', params: { name: 'delete_everything', arguments: {} } }, H );
+		const wrong = await tool( 'aitp_' + 'x'.repeat( 43 ), 'next' );
+		const none = await tool( '', 'status' );
+		const bearer = await raw( { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'status', arguments: {} } }, { authorization: 'Bearer ' + key } );
+		const h3 = await page();
+		record( 'own AI: the protocol', { init: init.json && init.json.result && init.json.result.protocolVersion, note: [ note.status, note.text.length ], get: [ get.status, get.headers.get( 'allow' ), get.text.length ], oldv: oldv.json, junk: junk.status, many: many.status, wrong, none, bearer: bearer.text.slice( 0, 200 ) }, {
+			handshake: init.status === 200 && init.json.result.protocolVersion === '2025-06-18' && !! init.json.result.instructions && !! init.json.result.capabilities.tools,
+			own_test_does_not_count: self.headers.get( 'x-aitp-key-state' ) === 'known' && afterSelf === 'waiting:0',
+			card_says_connected: /Claude Code 连上了|Claude Code is connected/.test( text( card( h2 ) ) ),
+			unknown_version_gets_ours: newer.json.result.protocolVersion === '2025-06-18',
+			notification_empty: note.status === 202 && note.text === '',
+			four_tools: list.json.result.tools.map( ( t ) => t.name ).join() === 'status,next,submit,release',
+			unsupported_header: oldv.status === 400 && oldv.json.error.code === -32022,
+			no_stream_no_session: get.status === 405 && del.status === 405 && /POST/.test( get.headers.get( 'allow' ) || '' ) && get.text === '',
+			nonsense: junk.status === 400 && many.status === 400 && unknown.json.error.code === -32601 && notool.json.error.code === -32602,
+			wrong_key: wrong.isError === true && wrong.stop === true && none.isError === true && ! wrong.pack,
+			bearer_works: bearer.json && bearer.json.result.isError === false,
+			card_tells_about_the_wrong_key: /钥匙不对|does not know/.test( text( card( h3 ) ) ),
+			not_cached: /no-store/.test( init.headers.get( 'cache-control' ) || '' ),
+		} );
+
+		// 4. The first 50: small packs in turn, wrong ones first, then it stops.
+		const s1 = await tool( key, 'status' );
+		const packs = [];
+		let p = await tool( key, 'next' );
+		const p1 = p;
+		const busy = ev( 'echo wp_json_encode(array("why" => AITP_Fixall::start(), "fx" => AITP_Fixall::get(), "af" => AITP_Autofix::state()["status"]));' );
+		let sub1 = null;
+		while ( p.pack && packs.length < 20 ) {
+			packs.push( p );
+			sub1 = await tool( key, 'submit', { pack: p.pack, translations: good( p ) } );
+			if ( ! sub1.next ) break;
+			p = sub1.next;
+		}
+		const more = await tool( key, 'next' );
+		const late = await tool( key, 'submit', { pack: 'ffffffff', translations: [ { id: '1', text: 'x' } ] } );
+		const s2 = st();
+		const h4 = await page();
+		const c1 = seedc( 'check' );
+		record( 'own AI: the first 50 texts, then it waits for the owner', { may: s1, packs: packs.map( ( x ) => x.code + ':' + x.items.length ), end: sub1, more, state: { ...s2, todo: undefined }, first: p1.items && p1.items.slice( 0, 2 ) }, {
+			may_start: s1.may_start === true && s1.languages.length === 6 && ! s1.stop,
+			small_packs: packs.every( ( x ) => x.items.length <= 10 ),
+			languages_in_turn: new Set( packs.map( ( x ) => x.code ) ).size >= 5,
+			wrong_ones_first: p1.items.some( ( i ) => /Translate all of the text/.test( i.note || '' ) ),
+			exactly_fifty: s2.leg === 50 && s2.fixed + s2.added === 50,
+			stopped: sub1.stop === true && ! sub1.next && more.stop === true && /Go on/.test( more.say ) && s2.phase === 'look',
+			nothing_after_it: late.stop === true && late.saved === 0,
+			ten_examples: ( card( h4 ).match( /<tr><td data-label/g ) || [] ).length === 10 && stage( h4 ) === 'look',
+			no_rule_repairs_yet: s2.rule === 0 && c1.plant.rule.as_it_was,
+			nothing_wrong_saved: ! c1.wrong.some( ( w ) => ! c0.wrong.includes( w ) ),
+		} );
+
+		// 5. Go on. Rules repair what they can, packs get larger, and what no AI may get stays.
+		await post( { do: 'agent_go' } );
+		const q1 = await tool( key, 'next' );
+		const s3 = st();
+		const q1again = await tool( key, 'submit', { pack: q1.pack, translations: [] } );
+		// 6. The mistakes tools make. A shifted pack: nothing of it is saved.
+		const g = good( q1 );
+		const texts = q1.items.map( ( i ) => i.text );
+		const shifted = await tool( key, 'submit', { pack: q1.pack, translations: g.map( ( x, i ) => ( { id: x.id, text: g[ ( i + 1 ) % g.length ].text } ) ) } );
+		const s4 = st();
+		record( 'own AI: a pack whose texts moved to other ids', { shifted: { ...shifted, next: undefined }, n: q1.items.length, s: { fixed: s4.fixed, added: s4.added, bad: s4.bad, rule: s3.rule } }, {
+			larger_packs: q1.items.length > 10 && q1.items.length <= 30,
+			rules_first: s3.rule >= 1,
+			empty_answer_refused: q1again.isError === true && q1again.saved === 0,
+			nothing_saved: shifted.saved === 0 && s4.fixed + s4.added === 50 && s4.bad === 1,
+			all_come_back: shifted.next && shifted.next.items.length === q1.items.length && shifted.next.items.every( ( i ) => texts.includes( i.text ) && /ids|English|lost|missing|short|long|./.test( i.note || '' ) ) && shifted.next.pack !== q1.pack,
+		} );
+		// One forgotten, one with a lost link or number, one unknown id, one given twice; and the same call again.
+		const q2 = shifted.next;
+		const g2 = good( q2 );
+		const lostId = g2[ 0 ].id;
+		g2.shift();
+		const twice = g2[ 0 ].id;
+		g2.push( { id: twice, text: g2[ 0 ].text + ' x' }, { id: '99999999', text: 'nobody asked' } );
+		const g2map = Object.fromEntries( g2.filter( ( x ) => x.id !== twice ).map( ( x ) => [ x.id, x.text ] ) );
+		const part = await tool( key, 'submit', { pack: q2.pack, translations: g2 } );
+		const s5 = st();
+		const same = await tool( key, 'submit', { pack: q2.pack, translations: g2map } );
+		const s6 = st();
+		record( 'own AI: forgotten, doubled and unknown entries, and the same call twice', { part: { ...part, next: undefined }, back: part.next && part.next.items.filter( ( i ) => i.note ).map( ( i ) => [ i.id, i.note ] ).slice( 0, 4 ), same: { ...same, next: undefined } }, {
+			the_rest_is_saved: part.saved === q2.items.length - 2,
+			both_come_back: part.sent_back === 2 && [ lostId, twice ].every( ( id ) => part.next.items.some( ( i ) => i.id === id && /missing/.test( i.note ) ) ),
+			told_what_was_not_used: part.not_used && part.not_used.ids_not_in_the_pack.includes( '99999999' ) && part.not_used.ids_given_twice.includes( twice ),
+			nothing_saved_twice: s5.fixed + s5.added === 50 + part.saved && s6.fixed + s6.added === s5.fixed + s5.added,
+			the_same_next_pack_again: same.next && same.next.pack === part.next.pack && same.next.items.length === part.next.items.length,
+		} );
+
+		// 7. While a pack is out: another engine or a person is faster. Theirs stays.
+		const q3 = part.next;
+		const [ m1, m2 ] = q3.items.filter( ( i ) => ! i.note ).slice( 0, 2 );
+		ev( `global $wpdb; $t = ${ T( q3.code ) }; $wpdb->update($t, array("translated" => "from another engine", "status" => 1), array("id" => (int) $in[0])); $wpdb->update($t, array("translated" => "by a person", "status" => 2), array("id" => (int) $in[1])); echo "{}";`, [ m1.id, m2.id ] );
+		const third = await tool( key, 'submit', { pack: q3.pack, translations: good( q3 ) } );
+		const kept = ev( `global $wpdb; $t = ${ T( q3.code ) }; echo wp_json_encode($wpdb->get_results("SELECT id, translated, status FROM $t WHERE id IN (" . (int) $in[0] . "," . (int) $in[1] . ")", OBJECT_K));`, [ m1.id, m2.id ] );
+		record( 'own AI: somebody else was faster', { third: { ...third, next: undefined }, kept }, {
+			theirs_stay: kept[ m1.id ].translated === 'from another engine' && kept[ m2.id ].translated === 'by a person' && kept[ m2.id ].status === '2',
+			the_others_saved: third.saved === q3.items.length - 2,
+			not_sent_back: ! ( third.next.items || [] ).some( ( i ) => i.id === m1.id || i.id === m2.id ),
+		} );
+
+		// 8. Too late, a second tool, giving back.
+		const q4 = third.next;
+		const LATE = 'global $wpdb; $t = AITP_Schema::table("tasks"); foreach ($wpdb->get_results("SELECT id, data FROM $t WHERE job = \'agent\'", ARRAY_A) as $r) { $d = json_decode($r["data"], true); if ($d["p"] === $in) { $d["u"] = time() - 5; $wpdb->update($t, array("data" => wp_json_encode($d)), array("id" => $r["id"])); } } echo "{}";';
+		ev( LATE, q4.pack );
+		const stillFine = await tool( key, 'submit', { pack: q4.pack, translations: good( q4 ) } );
+		const con2 = await ajax( { do: 'agent_connect', tool: 'codex' } );
+		const key2 = con2.data.key;
+		const q5 = stillFine.next;
+		const other = await tool( key2, 'next', { language: q5.code } );
+		const back = await tool( key2, 'release', { pack: other.pack } );
+		ev( LATE, q5.pack );
+		const other2 = await tool( key2, 'next', { language: q5.code } );
+		const tooLate = await tool( key, 'submit', { pack: q5.pack, translations: good( q5 ) } );
+		const wrongLang = await tool( key2, 'next', { language: 'xx_XX' } );
+		record( 'own AI: late packs, two tools at once, giving back', { late: { ...stillFine, next: undefined }, other: other.items && other.items.length, back, other2: other2.items && other2.items.length, tooLate, wrongLang }, {
+			late_but_free_is_taken: stillFine.saved === q4.items.length,
+			two_tools_never_the_same: other.pack && ! other.items.some( ( i ) => q5.items.some( ( j ) => j.id === i.id ) ),
+			given_back: back.given_back === other.items.length && back.stop === true,
+			language_kept: other.code === q5.code && other2.code === q5.code,
+			after_that_free_for_others: tooLate.isError === true && tooLate.saved === 0,
+			unknown_language: wrongLang.isError === true && /fr_FR/.test( wrongLang.say ),
+		} );
+		await tool( key2, 'release', { pack: other2.pack } );
+
+		// 9. The site's own repair and the AI keep out of each other's way.
+		ev( '$s = AITP_Autofix::state(); $s["status"] = "running"; update_option("aitp_autofix_state", $s, false); echo "{}";' );
+		const wait = await tool( key, 'next' );
+		ev( 'delete_option("aitp_autofix_state"); echo "{}";' );
+		ev( 'AITP_Lock::acquire("aitp_agent_lock", 60, "test"); echo "{}";' );
+		// 10. Three bad packs in a row: it stops. Refused translations are never on the site.
+		ev( 'AITP_Lock::release("aitp_agent_lock"); delete_option("aitp_agent_lock"); echo "{}";' );
+		let b = await tool( key, 'next' );
+		const savedBefore = st();
+		const badAnswers = [];
+		for ( let i = 0; i < 6 && b && b.pack; i++ ) {
+			const r = await tool( key, 'submit', { pack: b.pack, translations: b.items.map( ( x ) => ( { id: x.id, text: 'Oui.' } ) ) } );
+			badAnswers.push( { saved: r.saved, back: r.sent_back, left: r.left_for_a_person, stop: r.stop } );
+			if ( r.stop ) { b = r; break; }
+			b = await tool( key, 'next', { work: 'new' } );
+			// Fresh texts each time: what was sent back does not count as a new bad pack.
+			if ( b.pack && b.items.every( ( x ) => x.note ) ) { await tool( key, 'release', { pack: b.pack } ); b = await tool( key, 'next', { work: 'new' } ); }
+		}
+		const s7 = st();
+		const h5 = await page();
+		record( 'own AI: the repairs keep apart; three bad packs in a row stop it', { busy, wait, badAnswers, phase: s7.phase, bad: s7.bad }, {
+			repair_does_not_start: busy.why === 'agent_busy' && busy.af !== 'running' && ! ( busy.fx && busy.fx.phase === 'trial' ),
+			ai_waits_for_the_repair: wait.stop === true && /repairing/.test( wait.say ),
+			stopped: s7.phase === 'stopped' && stage( h5 ) === 'stopped' && b.stop === true && /stronger model/.test( b.say ),
+			nothing_saved: badAnswers.every( ( x ) => x.saved === 0 ) && s7.fixed + s7.added === savedBefore.fixed + savedBefore.added,
+			card_says_why: /没通过检查的译文太多|too many translations did not pass/i.test( text( card( h5 ) ) ),
+		} );
+
+		// 11. A limit; pause while a pack is out.
+		await post( { do: 'agent_limit', limit: '12' } );
+		await post( { do: 'agent_go' } );
+		await tool( key, 'next', {} );
+		let l1 = await tool( key, 'next' );
+		let lim = null;
+		let got = 0;
+		for ( let i = 0; i < 8 && l1.pack; i++ ) {
+			lim = await tool( key, 'submit', { pack: l1.pack, translations: good( l1 ) } );
+			got += lim.saved;
+			l1 = lim.next || {};
+		}
+		const hl = await page();
+		await post( { do: 'agent_limit', limit: '' } );
+		const l2 = await tool( key, 'next' );
+		await post( { do: 'agent_pause' } );
+		const hp = await page();
+		const paused = await tool( key, 'submit', { pack: l2.pack, translations: good( l2 ) } );
+		const none2 = await tool( key, 'next' );
+		record( 'own AI: a limit, and a pause', { got, lim, stage: stage( hl ), paused, none2 }, {
+			stops_at_the_limit: got === 12 && lim.stop === true && stage( hl ) === 'limit',
+			goes_on_without_it: !! l2.pack,
+			pack_in_hand_is_taken: paused.saved === l2.items.length && paused.stop === true && ! paused.next,
+			nothing_new: none2.stop === true && /paused/.test( none2.say ) && stage( hp ) === 'paused',
+		} );
+
+		// 12. To the end.
+		await post( { do: 'agent_go' } );
+		let x = await tool( key, 'next' );
+		let n = 0;
+		let maxBytes = 0;
+		let end = x;
+		const seen = {};
+		while ( ( x.pack || x.wait ) && n < 80 ) {
+			n++;
+			if ( x.wait ) { x = await tool( key, 'next' ); end = x; continue; }
+			maxBytes = Math.max( maxBytes, x.bytes || JSON.stringify( x ).length );
+			for ( const i of x.items ) seen[ x.code + ':' + i.id ] = i.text;
+			end = await tool( key, 'submit', { pack: x.pack, translations: good( x ) } );
+			x = end.next || ( end.wait ? end : {} );
+		}
+		const s8 = st();
+		const c2 = seedc( 'check' );
+		const h6 = await page();
+		wp( 'aitp', 'audit', 'scan', '--minutes=5' );
+		const c3 = ev( 'echo wp_json_encode(array("wrong" => AITP_Fixall::wrong_by_lang()));' );
+		const p_ = c2.plant;
+		record( 'own AI: to the end', { packs: n, maxBytes, end, state: { ...s8, tools: undefined }, open: c2.open, wrong: c2.wrong, plant: Object.fromEntries( Object.entries( p_ ).map( ( [ k, v ] ) => [ k, [ v.status, String( v.text ).slice( 0, 60 ) ] ] ) ) }, {
+			finished: end.stop === true && /Everything is done/.test( end.say ) && s8.phase === 'done' && stage( h6 ) === 'done',
+			nothing_left: Object.values( s8.todo.new ).every( ( v ) => v === 0 ) && Object.values( s8.todo.fix ).every( ( v ) => v === 0 ),
+			nothing_wrong_by_the_same_rules: c2.wrong.length === 0 && Object.keys( c3.wrong ).length === 0,
+			never_handed_out: [ 'code', 'json', 'form', 'part', 'long', 'person' ].every( ( k ) => p_[ k ].as_it_was && ! seen[ seed.plant[ k ].lang + ':' + seed.plant[ k ].id ] ),
+			wrong_one_repaired: p_.english.status === 1 && p_.english.text !== 'Our testing lab checks every single delivery of lenses.',
+			by_rule: p_.rule.text === '子供には紫外線を遮断するレンズが必要です。' && p_.sku.text === 'OK-A7732',
+			address_kept: p_.link.text.includes( 'href="https://example.com/a%20b/care-guide"' ),
+			entities_decoded_for_the_ai: Object.values( seen ).concat( packs.flatMap( ( k ) => k.items.map( ( i ) => i.text ) ) ).every( ( t ) => ! /&amp;|&#8217;/.test( t ) ),
+			small_answers: maxBytes < 40000,
+			no_api_request: ( await mockStats() ).requests === 0,
+		} );
+
+		// 13. The list, and undo: everything as before, NULL and empty too.
+		const csv = await post( { do: 'agent_csv' } );
+		const changed = s8.fixed + s8.added + s8.rule;
+		await post( { do: 'agent_undo' } );
+		const whileUndo = await tool( key, 'next' );
+		let u = null;
+		for ( let i = 0; i < 30; i++ ) { u = await ajax( { do: 'agent_step' } ); if ( ! /data-stage="undoing"/.test( u.data.html ) ) break; }
+		const after = seedc( 'sums' );
+		const s9 = st();
+		// Two rows were changed by "somebody else" in step 7: put back by hand for the comparison.
+		const restoreTheirs = ev( `global $wpdb; $t = ${ T( q3.code ) }; foreach ($in as $id) { $e = ((int) $id) % 3 === 0 ? "NULL" : "''"; $wpdb->query("UPDATE $t SET translated = $e, status = 0 WHERE id = " . (int) $id); } echo "{}";`, [ m1.id, m2.id ] );
+		const after2 = seedc( 'sums' );
+		record( 'own AI: the list of changes, and undoing all of it', { csv: [ csv.type, csv.body.split( '\n' ).length, changed ], undo: s9.undo, stage: ( u.data.html.match( /data-stage="(\w+)"/ ) || [] )[ 1 ], differs: Object.keys( before ).filter( ( l ) => after2[ l ] !== before[ l ] ) }, {
+			list: /text\/csv/.test( csv.type ) && csv.body.split( '\n' ).length > changed * 0.9,
+			nothing_handed_out_meanwhile: whileUndo.stop === true && ! whileUndo.pack,
+			undone: s9.phase === 'undone' && s9.undo.restored === changed && s9.undo.kept === 0,
+			byte_for_byte: !! restoreTheirs && JSON.stringify( after2 ) === JSON.stringify( before ),
+			only_ours: Object.keys( before ).every( ( l ) => l === q3.code || after[ l ] === before[ l ] ),
+			counted_again: Object.values( s9.todo.new ).every( ( v ) => v > 0 ),
+		} );
+
+		// 14. Switched off, or disconnected: the address is gone.
+		await post( { do: 'agent_off', id: '' } );
+		const gone = await raw( hello( '2025-06-18', 'claude-code' ), H );
+		const con3 = await ajax( { do: 'agent_connect', tool: 'claude' } );
+		setOpt( { own_ai: 0 } );
+		const off = await raw( hello( '2025-06-18', 'claude-code' ), { 'x-aitp-key': con3.data.key } );
+		const h7 = await page();
+		const refused = await ajax( { do: 'agent_connect', tool: 'claude' } );
+		setOpt( { own_ai: 1 } );
+		const on = await raw( hello( '2025-06-18', 'claude-code' ), { 'x-aitp-key': con3.data.key } );
+		// The person who connected it may no longer manage the site.
+		ev( '$k = get_option("aitp_agent_keys"); $u = get_users(array("role" => "subscriber", "number" => 1))[0]; $k[0]["by"] = $u->ID; update_option("aitp_agent_keys", $k, false); echo "{}";' );
+		const fired = await tool( con3.data.key, 'next' );
+		const words = ev( 'echo wp_json_encode(array("j" => array_merge(...array_map(array("AITP_Home_Logic", "jargon"), $in))));', [ h0b, h1, h2, h4, h5, hl, hp, h6 ].map( ( h ) => text( card( h ) ) ).concat( text( con.data.html.replace( /<textarea[\s\S]*?<\/textarea>/g, '' ).replace( /\/aitp\/v1\/mcp/g, '' ) ) ) ).j;
+		record( 'own AI: switched off, disconnected, no longer an administrator', { gone: gone.status, off: off.status, refused: refused.success, on: on.status, fired, words }, {
+			disconnected: gone.status === 404,
+			switched_off: off.status === 404 && ! h7.includes( 'id="aitp-agent"' ) && refused.success === false,
+			on_again: on.status === 200,
+			owner_lost_the_right: fired.isError === true && ! fired.pack,
+			plain_words: words.length === 0,
+		} );
+		ev( 'foreach (get_users(array("search" => "e2e_*")) as $u) { require_once ABSPATH . "wp-admin/includes/user.php"; wp_delete_user($u->ID); } echo "{}";' );
+		ev( CLEAR );
+		ev( 'update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); if ($in["onb"]) { update_option("aitp_onboarding", $in["onb"], false); } else { delete_option("aitp_onboarding"); } echo "{}";', keep );
+	},
 	// 0.7.0, last part: results of the old check rules are counted again after the update, and a
 	// visitor's page text does not wait for the single texts of the page.
 	async oldresults() {

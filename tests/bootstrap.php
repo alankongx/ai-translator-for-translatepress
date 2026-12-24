@@ -29,6 +29,7 @@ foreach ( array(
 	'core/class-aitp-home-logic.php',
 	'core/class-aitp-spend-logic.php',
 	'core/class-aitp-log-logic.php',
+	'core/class-aitp-agent-logic.php',
 	'providers/class-aitp-provider.php',
 	'providers/class-aitp-provider-gemini.php',
 	'providers/class-aitp-provider-openai.php',
