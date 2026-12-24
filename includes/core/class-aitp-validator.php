@@ -177,8 +177,10 @@ final class AITP_Validator {
 			}
 		}
 
-		$s_text = AITP_Text::normalize_punct( AITP_Text::decode_entities( AITP_Markup::text_only( $source ) ) );
-		$t_text = AITP_Text::normalize_punct( AITP_Text::decode_entities( AITP_Markup::text_only( $target ) ) );
+		$s_raw  = AITP_Text::decode_entities( AITP_Markup::text_only( $source ) );
+		$t_raw  = AITP_Text::decode_entities( AITP_Markup::text_only( $target ) );
+		$s_text = AITP_Text::normalize_punct( $s_raw );
+		$t_text = AITP_Text::normalize_punct( $t_raw );
 
 		// 2. Placeholders, URLs and e-mail addresses.
 		$ph  = AITP_Text::placeholder_patterns();
@@ -191,8 +193,14 @@ final class AITP_Validator {
 		$links = array_values( array_unique( AITP_Text::matches( $s_text, array( AITP_Text::URL_REGEX, AITP_Text::EMAIL_REGEX ) ) ) );
 		foreach ( $links as $link ) {
 			if ( strpos( $t_text, $link ) === false ) {
-				if ( AITP_Languages::runs_on( $si['script'] ) && preg_match( '~[^\x00-\x7F]~', $link ) && ! AITP_Text::addresses_not_in( $link, $si, $t_text, $ti ) ) {
-					continue; // The source text goes on right behind the address: $link has words of the sentence at its end.
+				// The source text may go on right behind the address: then $link has words or signs of the sentence
+				// at its end. As it was written: "—" is a "-" in $link, and that may belong to an address.
+				$as_is = $link;
+				foreach ( AITP_Text::matches( $s_raw, array( AITP_Text::URL_REGEX ) ) as $raw ) {
+					$as_is = AITP_Text::normalize_punct( $raw ) === $link ? $raw : $as_is;
+				}
+				if ( preg_match( '~[^\x00-\x7F]|\|~', $as_is ) && ! AITP_Text::addresses_not_in( $as_is, $si, $t_raw, $ti ) ) {
+					continue;
 				}
 				$hard[]           = 'link_changed';
 				$details['link'] = $link;

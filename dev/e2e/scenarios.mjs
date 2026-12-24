@@ -1085,6 +1085,22 @@ const S = {
 		q( 'pause' );
 		const rj3 = h( 'find', 'ja', SJ );
 		const qok = h( 'queue' ).rows.find( ( r ) => r.url === pg.ja.url ) || {};
+		// 5. The answer is there before the page is through (a cache, a server that sends the length): its report comes two seconds later.
+		h( 'set', 'ja', rj.id, 0, '__NULL__' );
+		opt( 'aitp_e2e_late', 2 );
+		let late, plain;
+		try {
+			late = ev( '$t = microtime(true); $v = AITP_Queue::visit($in, "ja", 20); $v["all"] = round(microtime(true) - $t, 1); $v["cache"] = wp_using_ext_object_cache(); unset($v["html"]); echo wp_json_encode($v);', pg.ja.url );
+		} finally {
+			opt( 'aitp_e2e_late', 0 );
+		}
+		plain = ev( '$v = AITP_Queue::visit($in, "ja", 20); unset($v["html"]); echo wp_json_encode($v);', pg.ja.url );
+		const rj4 = h( 'find', 'ja', SJ );
+		record( 'signature: the report of a page that comes after its answer', { late, plain, row: rj4.status }, {
+			answer_came_first: late.http === 200 && late.all * 1000 - late.ms >= 1000,
+			waited_for_the_report: late.report === true && late.translated === 1 && rj4.status === '1',
+			at_once_as_a_rule: plain.report === true && plain.translated === 0,
+		} );
 		opt( 'aitp_e2e_visit_log', 0 );
 		// The other scenarios count the pages of the site, and look for texts on the pages known to
 		// show them: remove the two test pages again, and what is noted about them.
@@ -3737,6 +3753,12 @@ const S = {
 			nothing_left_for_a_person: work.every( ( x ) => x.gave_up === 0 && x.open === 0 && x.changed === 0 ),
 			undone_whole: work.concat( h.read_undo, h.write_undo ).every( ( x ) => x.as_before && x.not_undone === 0 ),
 		} );
+		const kd = e.key_db;
+		record( 'own AI: connecting and disconnecting while the database does not answer one query', kd, {
+			every_query_had_its_turn: kd.connect_queries >= 10 && kd.disconnect_queries >= 8,
+			the_new_key_or_the_old_one: Object.keys( kd.connect ).every( ( k ) => k === 'new:works,old:ended' || k === 'no:old works' ),
+			disconnected_or_not: Object.keys( kd.disconnect ).every( ( k ) => k === 'yes:old ended' || k === 'no:old works' ),
+		} );
 		const o = e.hiccup_own;
 		const t = e.left_out;
 		record( 'the check, the repair by rule and the rollback while the database does not always answer', { own: o, left_out: t }, {
@@ -3793,6 +3815,28 @@ const S = {
 			what_a_tool_has_in_hand_is_left_alone: e.rule_hand.hand.packs.join() === '30,30' && e.rule_hand.hand.same === 0 && e.rule_hand.hand.saved.join() === '30,30' && e.rule_hand.hand.open === 0,
 			texts_not_changes: z.twice.fixed === 20 && z.twice.rule === 0 && z.twice.restored === 15 && z.twice.kept === 5,
 			counted_while_the_ai_works: z.count.first === 300 && z.count.meanwhile === 0 && z.count.says === z.count.really && z.count.really === 450,
+		} );
+		const x = e.old_utf8;
+		const few = e.few_rows;
+		record( 'the check, the rollback and the repair: trouble with a few texts or one table does not hold up the rest', { old_utf8: x, few, silent: e.no_answer, month: e.month }, {
+			an_emoji_leaves_no_language_out: [ x.utf8, x.utf8mb4 ].every( ( v ) => v.status === 'done' && v.left.length === 0 && v.rows.join() === '4,5' ) && x.utf8.found.length === 9 && x.utf8.found.join() === x.utf8mb4.found.join(),
+			the_other_texts_are_put_back_at_once: few.rows.goes[ 0 ].join() === '35,5' && few.rows.open[ 0 ] === 5 && few.rows.then === 5,
+			texts_are_back_though_the_list_is_not: few.findings.open.join() === '0,0,0' && few.findings.goes.join( '|' ) === '0,40|40,0|0,0',
+			not_the_whole_list_for_nothing: few.all.refused === 66 && few.all.then === 40,
+			whole_in_the_end: [ few.rows, few.findings, few.all ].every( ( v ) => v.as_before && v.not_undone === 0 && v.found_again === 40 ),
+			backup_stays_when_it_is_not_known: [ e.no_answer.reset, e.no_answer.reset_silent, e.no_answer.rule_silent ].every( ( v ) => v.changed && v.backups === 1 && v.restored === 1 && v.as_before ) && e.no_answer.reset.told.reset === 1 && e.no_answer.reset_silent.told.reset === 0 && e.no_answer.rule_silent.told.fixed === 0,
+			month_limit_comes_to_an_end: e.month.reached && e.month.reset.join() === '1,1' && e.month.goes === 6 && e.month.french === 1 && e.month.auto_goes === 10 && e.month.auto_left === null && e.month.by_hand === 1,
+		} );
+		const h2 = e.gone;
+		record( 'rollback: texts that are gone, batches in turns, and other plugins', { gone: h2, turns: e.in_turns, undo: e.undo_turns, listener: e.listener }, {
+			deleted_texts_are_crossed_off: h2.now.restored === 1 && h2.now.skipped.missing === 2 && h2.now.not_undone === 0,
+			or_stay_when_it_may_be_another_table: [ h2.before_080, h2.other_main ].every( ( v ) => v.restored === 1 && v.skipped.not_here === 2 && v.not_undone === 2 ),
+			the_journal_can_be_undone: [ h2.now, h2.before_080, h2.other_main ].every( ( v ) => v.before === 'open_batches' && v.then === '' ),
+			as_it_began: Object.values( e.in_turns ).filter( ( v ) => typeof v === 'object' ).every( ( v ) => v.text === 'T0' && v.not_undone === 0 ),
+			others_do_not_wait: e.undo_turns.batches === 4 && e.undo_turns.texts === 40 && e.undo_turns.others_first.restored === 20 && e.undo_turns.others_first.left === 2,
+			patient_then_goes_on: e.undo_turns.patient.left === 2 && e.undo_turns.gives_one_up.left === 1 && e.undo_turns.gives_one_up.later === 1,
+			another_go_when_it_works_again: e.undo_turns.again.phase === 'undone' && e.undo_turns.again.restored === 40 && e.undo_turns.lost === 0 && e.undo_turns.cleared && e.undo_turns.not_undone === 0,
+			saved_whatever_others_do: e.listener.key && e.listener.saved === 40 && e.listener.end === 'done' && e.listener.undone && e.listener.left === 0,
 		} );
 		own( 'credit' ); // Empties the tables again.
 	},

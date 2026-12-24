@@ -435,7 +435,9 @@ final class AITP_Journal {
 		}
 		$open = array();
 		foreach ( AITP_Audit::batches( (int) $s['started'] - 60 ) as $id => $b ) {
-			if ( ! empty( $b['todo'] ) && (int) ( isset( $b['time'] ) ? $b['time'] : 0 ) >= (int) $s['started'] - 60 ) {
+			$todo = isset( $b['todo'] ) ? (int) $b['todo'] : 0;
+			$todo = empty( $b['rolled_back'] ) || empty( $b['away'] ) ? $todo : $todo - (int) $b['away']; // Texts that are not there: rolling back again would not help.
+			if ( $todo > 0 && (int) ( isset( $b['time'] ) ? $b['time'] : 0 ) >= (int) $s['started'] - 60 ) {
 				$open[] = (string) $id;
 			}
 		}

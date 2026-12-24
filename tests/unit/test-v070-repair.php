@@ -139,3 +139,30 @@ test( 'C17 review: accepted entries made before 0.7.0 hashed the singular of a p
 	ok( ! AITP_Audit_Logic::is_accepted( $row, array( array( sha1( 'One item' ), sha1( 'autre' ) ) ) ), 'other text: not accepted' );
 	ok( AITP_Audit_Logic::is_accepted( array( 'original' => 'A', 'translated' => 'B' ), array( array( sha1( 'A' ), sha1( 'B' ) ) ) ), 'page text without original_single' );
 } );
+
+test( 'rollback: some rows from all over the list go first', function () {
+	$list = array();
+	for ( $i = 1; $i <= 100; $i++ ) {
+		$list[] = array( 'id' => $i, 'row_id' => $i );
+	}
+	$new = AITP_Audit_Logic::spread( $list, 8 );
+	eq( array( 12, 24, 36, 48, 60, 72, 84, 96 ), array_column( array_slice( $new, 0, 8 ), 'id' ) );
+	eq( 100, count( $new ) );
+	eq( range( 1, 11 ), array_column( array_slice( $new, 8, 11 ), 'id' ), 'the rest as it was' );
+	sort( $new );
+	eq( $list, $new, 'every one of them once' );
+	// Several backups of one row: the newest is put back first, always.
+	$two = array();
+	foreach ( array( 5, 5, 5, 7, 7, 9 ) as $i => $row ) {
+		$two[] = array( 'id' => 100 - $i, 'row_id' => $row );
+	}
+	foreach ( array( 1, 2, 3, 8 ) as $n ) {
+		$of = array();
+		foreach ( AITP_Audit_Logic::spread( $two, $n ) as $b ) {
+			$of[ $b['row_id'] ][] = $b['id'];
+		}
+		ksort( $of );
+		eq( array( 5 => array( 100, 99, 98 ), 7 => array( 97, 96 ), 9 => array( 95 ) ), $of, "$n first" );
+	}
+	eq( array(), AITP_Audit_Logic::spread( array(), 8 ) );
+} );

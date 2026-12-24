@@ -501,7 +501,7 @@ TXT;
 			'lead_lost'        => 'The number at the start of the text is missing: keep it at the start.',
 			'extra_period'     => 'There is a second full stop at the end: keep only one.',
 			'code_changed'     => 'A product code was changed: copy it exactly.',
-			'link_added'       => 'Do not add links or e-mail addresses that are not in the text.',
+			'link_added'       => 'Do not add links or e-mail addresses that are not in the text, and leave a space between an address and the word behind it.',
 			'ai_mismatch'      => 'The earlier translation says something else than the text: translate this text.',
 			'structured_broken' => 'Keep the structure of the data exactly as it is.',
 			self::REPEATED     => 'Another text of this pack has the same translation although the texts differ: check that each id has its own.',

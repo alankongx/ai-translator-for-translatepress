@@ -80,6 +80,28 @@ add_action(
 );
 
 /*
+ * 4b. The answer to a signed visit ends before the page has finished (option aitp_e2e_late: how many
+ *     seconds before), as with a cache or a server that sends its length: the report comes late.
+ */
+if ( ! empty( $_SERVER['HTTP_X_AITP_WARM'] ) && get_option( 'aitp_e2e_late' ) ) {
+	ob_start(
+		function ( $html ) {
+			function_exists( 'apache_setenv' ) && apache_setenv( 'no-gzip', '1' ); // Compressed, it has no length.
+			header( 'Content-Length: ' . strlen( $html ) );
+			return $html;
+		}
+	);
+	add_action(
+		'shutdown',
+		function () {
+			flush();
+			sleep( (int) get_option( 'aitp_e2e_late' ) );
+		},
+		2 // WordPress sends what is left in the buffers at 1.
+	);
+}
+
+/*
  * 5. Spoiled signed visits (option aitp_e2e_tamper): 'signature' changes the last character,
  *    'format' sends garbage, 'expired' moves the time stamp back, 'replay' marks the nonce as
  *    used before the request is sent. Applied after the routing filter above.

@@ -545,8 +545,12 @@ final class AITP_Autofix {
 		$batch = $s['batch'];
 		$c     = AITP_Audit::batch_check( (int) $batch['id'], true, false, false );
 		$r     = AITP_Audit::rollback( (int) $batch['id'], array( 'only_bad' => true, 'site_purge_later' => true ) );
-		if ( ! empty( $r['busy'] ) || $r['failed'] ) {
-			return 60; // Another repair or undo is running, or the database did not take all of it: the next tick does it.
+		$bad   = AITP_Audit::db_failed( $r );
+		$tries = ! $bad || $r['restored'] ? 0 : 1 + ( isset( $batch['cut'] ) ? (int) $batch['cut'] : 0 );
+		if ( ( $bad && $tries < 5 ) || ( ! $bad && ! empty( $r['busy'] ) ) ) {
+			$s['batch']['cut'] = $tries;
+			self::save( $s );
+			return 60; // Another repair or undo is running, or the database did not take all of it: the next tick does it. (What it never takes stays in the backup.)
 		}
 		$entry = array_merge(
 			$c,

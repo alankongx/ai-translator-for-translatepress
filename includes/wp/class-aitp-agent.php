@@ -98,8 +98,8 @@ final class AITP_Agent {
 	private static function store( $name, array $value ) {
 		global $wpdb;
 		wp_cache_delete( $name, 'options' ); // Compared with what is there now: what is equal is not written.
-		update_option( $name, $value, false );
-		return (string) $wpdb->last_error === '';
+		// Once it is written, an error is one of another plugin that heard of it.
+		return update_option( $name, $value, false ) || (string) $wpdb->last_error === '';
 	}
 
 	/**
@@ -170,7 +170,7 @@ final class AITP_Agent {
 			'recent'     => array(), // Packs handed in: id => [n: saved, next: pack given with the answer].
 			'dirty'      => 0,       // Translations saved since the page cache was cleared.
 			'purged'     => 0,
-			'undo'       => null,    // left (batches), restored, stuck, idle; at the end what became of the texts (outcome()).
+			'undo'       => null,    // left (batches), restored, stuck, idle, later (given up for now); at the end what became of the texts (outcome()).
 		);
 	}
 
@@ -441,12 +441,14 @@ final class AITP_Agent {
 	/**
 	 * What tools had taken that are not connected any more, and did not hand in, is free again.
 	 *
-	 * @param array $s State.
+	 * @param array   $s      State.
+	 * @param array[] $keys   Tools connected now.
+	 * @param array[] $claims claims(), read before the keys were changed: nothing may fail after that.
 	 */
-	private static function let_go( array &$s ) {
-		$ids  = array_column( self::keys(), 'id' );
+	private static function let_go( array &$s, array $keys, array $claims ) {
+		$ids  = array_column( $keys, 'id' );
 		$free = array();
-		foreach ( self::claims() as $task => $c ) {
+		foreach ( $claims as $task => $c ) {
 			if ( ! in_array( $c['k'], $ids, true ) ) {
 				$free[] = $task;
 			}
@@ -478,11 +480,12 @@ final class AITP_Agent {
 				$keys[] = array( 'id' => bin2hex( random_bytes( 4 ) ), 'hash' => AITP_Agent_Logic::key_hash( $key ), 'tool' => $tool, 'client' => '', 'made' => time(), 'used' => 0, 'by' => (int) $user );
 				$s = self::state();
 				self::settle( $s );
+				$claims = self::claims();
 				if ( ! self::save_keys( $keys ) ) {
 					return null;
 				}
 				delete_transient( self::BADKEY );
-				self::let_go( $s );
+				self::let_go( $s, $keys, $claims );
 				if ( in_array( $s['phase'], array( '', 'undone' ), true ) ) {
 					$s = self::new_run( $s );
 				}
@@ -522,10 +525,12 @@ final class AITP_Agent {
 			function () use ( $id ) {
 				$s = self::state();
 				self::settle( $s );
-				if ( ! self::save_keys( array_values( array_filter( self::keys(), function ( $k ) use ( $id ) { return $id !== '' && $k['id'] !== $id; } ) ) ) ) {
+				$claims = self::claims();
+				$keys   = array_values( array_filter( self::keys(), function ( $k ) use ( $id ) { return $id !== '' && $k['id'] !== $id; } ) );
+				if ( ! self::save_keys( $keys ) ) {
 					return false;
 				}
-				self::let_go( $s );
+				self::let_go( $s, $keys, $claims );
 				self::save( $s );
 				( new AITP_WP_Log() )->log( 'notice', 'agent_disconnect', array( 'id' => $id ) );
 				return true;
@@ -1872,7 +1877,7 @@ final class AITP_Agent {
 				$s['batch']     = max( (int) round( microtime( true ) * 1000 ), $s['batches'] ? (int) max( $s['batches'] ) + 1 : 0 );
 				$s['batch_n']   = 0;
 				$s['batches'][] = (int) $s['batch'];
-				$info           = array( 'time' => time(), 'user' => 0, 'state' => 'running', 'auto' => 0, 'agent' => 1, 'tool' => (string) $s['tool'], 'lang' => '', 'reset' => 0, 'skipped' => array(), 'pages' => 0, 'urls' => array(), 'all_pages' => array(), 'only' => array(), 'journal' => AITP_Journal::max_id(), 'wide' => true );
+				$info           = array( 'time' => time(), 'user' => 0, 'state' => 'running', 'auto' => 0, 'agent' => 1, 'tool' => (string) $s['tool'], 'lang' => '', 'reset' => 0, 'skipped' => array(), 'pages' => 0, 'urls' => array(), 'all_pages' => array(), 'only' => array(), 'from' => AITP_Audit::default_language(), 'journal' => AITP_Journal::max_id(), 'wide' => true );
 				// Both recorded before the first row changes: a request that dies here can still be undone.
 				AITP_Batches::save( (int) $s['batch'], $info );
 				self::save( $s, true );
@@ -1897,8 +1902,10 @@ final class AITP_Agent {
 				$from = microtime( true );
 				$n    = AITP_Audit::write_row( $t, $r, $i['new'], $error );
 				if ( $n !== 1 ) {
-					$wpdb->delete( $repair, array( 'id' => $backup ) );
-					if ( $n !== false ) {
+					if ( $n !== null ) {
+						$wpdb->delete( $repair, array( 'id' => $backup ) );
+					}
+					if ( is_int( $n ) ) {
 						$out['taken']++; // Another engine or a person was faster.
 						continue;
 					}
@@ -2161,7 +2168,7 @@ final class AITP_Agent {
 				$left = array_map( 'intval', $s['batches'] );
 				rsort( $left );
 				$s['phase'] = 'undoing';
-				$s['undo']  = array( 'left' => $left, 'restored' => 0, 'stuck' => 0, 'idle' => 0 );
+				$s['undo']  = array( 'left' => $left, 'restored' => 0, 'stuck' => 0, 'idle' => 0, 'later' => array() );
 				wp_clear_scheduled_hook( self::CRON );
 				self::later( 2 * MINUTE_IN_SECONDS ); // Should the owner close the page.
 				( new AITP_WP_Log() )->log( 'notice', 'agent_undo', array( 'batches' => $left ) );
@@ -2173,8 +2180,10 @@ final class AITP_Agent {
 	/**
 	 * Put the next batches back. Nothing is given up because TranslatePress is switched off, another
 	 * repair is running or the database does not answer: the step ends, and the next one tries again.
-	 * Only when a batch gets no further for ten minutes (some of its texts cannot be put back) the
-	 * others go on without the rest of it; that rest stays in the backup, for the list of repairs.
+	 * A batch the database does not take all of goes to the end of the line. Only when nothing at all
+	 * could be put back for ten minutes, each of them having had its turn, it goes on without the rest of
+	 * the first of them (after another minute the next); that rest stays in the backup, for the list of
+	 * repairs, and is tried again here should the database take something after all.
 	 *
 	 * @param int $seconds Time budget (a batch that was begun is finished).
 	 * @return bool Whether everything is done.
@@ -2192,7 +2201,7 @@ final class AITP_Agent {
 		while ( $left ) {
 			$id  = (int) reset( $left );
 			$r   = AITP_Audit::rollback( $id, array( 'site_purge_later' => true ) );
-			$bad = $r['failed'] > 0 || ( ! empty( $r['busy'] ) && $r['busy']['who'] === 'database' );
+			$bad = AITP_Audit::db_failed( $r );
 			if ( ! empty( $r['busy'] ) && ! $bad ) {
 				return false;
 			}
@@ -2202,15 +2211,25 @@ final class AITP_Agent {
 					if ( $s['phase'] !== 'undoing' ) {
 						return array(); // Another request finished it.
 					}
-					$u              = $s['undo'];
+					$u              = $s['undo'] + array( 'later' => array() );
 					$rest           = array_values( array_diff( $u['left'], array( $id ) ) );
 					$u['restored'] += (int) $r['restored'];
-					$u['idle']      = $r['restored'] || $bad ? 0 : $u['idle'] + 1; // Batches in a row that only waited for one another.
-					$u['stuck']     = $bad && ! $r['restored'] ? ( $u['stuck'] ? $u['stuck'] : time() ) : 0; // Since when nothing gets any further.
-					if ( $bad && ( ! $u['stuck'] || time() - $u['stuck'] < self::STUCK ) ) {
-						$rest = $u['left']; // The same one again with the next step.
-					} elseif ( ! $bad && $u['idle'] <= count( $rest ) && AITP_Audit::comes_again( $r, $rest ) && in_array( $id, $u['left'], true ) ) {
+					$u['idle']      = $r['restored'] ? 0 : $u['idle'] + 1; // Batches in a row nothing of was put back: they wait for one another, or the database does not take it.
+					$u['stuck']     = $r['restored'] ? 0 : ( $bad && ! $u['stuck'] ? time() : $u['stuck'] ); // Since when it does not, and nothing gets any further.
+					$turn           = $u['idle'] <= count( $rest );
+					if ( ! in_array( $id, $u['left'], true ) ) {
+						$rest = $u['left']; // Another request did it meanwhile.
+					} elseif ( $bad && ( $turn || ! $u['stuck'] || time() - $u['stuck'] < self::STUCK ) ) {
 						$rest[] = $id;
+					} elseif ( $bad ) {
+						$u['stuck']   = time() - self::STUCK + MINUTE_IN_SECONDS;
+						$u['later'][] = $id;
+					} elseif ( ( $turn || $u['stuck'] ) && AITP_Audit::comes_again( $r, $rest ) ) {
+						$rest[] = $id;
+					}
+					if ( $r['restored'] ) { // The database takes something again: those given up have another go.
+						$rest       = array_merge( $rest, $u['later'] );
+						$u['later'] = array();
 					}
 					$u['left'] = $rest;
 					$s['undo'] = $u;

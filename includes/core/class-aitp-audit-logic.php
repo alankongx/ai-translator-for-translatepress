@@ -1127,6 +1127,30 @@ final class AITP_Audit_Logic {
 	}
 
 	/**
+	 * Some entries from all over a list first, then the rest as it was. Backups of the same row keep their order.
+	 *
+	 * @param array[] $list Backup rows (row_id).
+	 * @param int     $n    How many.
+	 * @return array[]
+	 */
+	public static function spread( array $list, $n ) {
+		$list  = array_values( $list );
+		$step  = max( 1, intdiv( count( $list ), $n ) );
+		$first = array();
+		$rest  = array();
+		$seen  = array();
+		foreach ( $list as $i => $b ) {
+			if ( ( $i + 1 ) % $step === 0 && count( $first ) < $n && ! isset( $seen[ (int) $b['row_id'] ] ) ) {
+				$first[] = $b;
+			} else {
+				$rest[] = $b;
+			}
+			$seen[ (int) $b['row_id'] ] = true;
+		}
+		return array_merge( $first, $rest );
+	}
+
+	/**
 	 * Whether a backup still belongs to the row: same original. Backups of plural interface
 	 * texts made before 0.7.0 hold the singular (original_single).
 	 *

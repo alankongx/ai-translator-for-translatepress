@@ -264,6 +264,38 @@ test( 'validator: a site written in Chinese or Japanese keeps its addresses, too
 	not_has( 'link_changed', $from( 'See https://ja.wikipedia.org/wiki/眼鏡 for details.', '詳細はhttps://ja.wikipedia.org/wiki/眼鏡をご覧ください。', 'en_US', 'ja' ) );
 } );
 
+test( 'validator: a sign right behind an address belongs to the sentence, in every language', function () {
+	$from = function ( $src, $tgt, $lang, $to ) {
+		return ( new AITP_Validator( new AITP_Rules() ) )->check( $src, $tgt, AITP_Languages::info( $lang ), AITP_Languages::info( $to ) )['hard'];
+	};
+	// In the translation.
+	foreach ( array(
+		array( 'ar', 'For the complete list of our lenses visit https://www.example.com, or ask our sales team.', 'للاطلاع على القائمة الكاملة لعدساتنا تفضل بزيارة https://www.example.com، أو اسأل فريق المبيعات لدينا.' ),
+		array( 'hi_IN', 'You find the complete list of our lenses at https://www.example.com/shop.', 'हमारे लेंसों की पूरी सूची आपको यहाँ मिलेगी: https://www.example.com/shop।' ),
+		array( 'de_DE', 'Our shop at https://www.example.com is open all year.', 'Unser Shop unter https://www.example.com— das ganze Jahr geöffnet.' ),
+		array( 'he_IL', 'Our shop at https://www.example.com is open all year.', "החנות שלנו בכתובת https://www.example.com\u{200F} פתוחה כל השנה." ),
+		array( 'zh_CN', 'Visit https://www.example.com and contact our sales team at any time.', '请访问https://www.example.com，欢迎随时联系我们的销售团队。' ),
+	) as $c ) {
+		$h = $from( $c[1], $c[2], 'en_US', $c[0] );
+		not_has( 'link_changed', $h, $c[2] );
+		not_has( 'link_added', $h, $c[2] );
+	}
+	has( 'link_changed', $from( 'For the complete list visit https://www.example.com, or ask us.', 'للاطلاع على القائمة الكاملة تفضل بزيارة https://www.example.net، أو اسألنا.', 'en_US', 'ar' ), 'another website' );
+	// In the source text.
+	foreach ( array( '——', '—', '～', '|', '｜', '→', '·', '・', '★', '／', "\u{200B}", '👉', '•', '＋', '，', '。', '' ) as $sign ) {
+		foreach ( array( 'https://www.example.com', 'https://www.example.com/shop', 'www.example.com' ) as $u ) {
+			$src = '我们工厂所有镜片的完整价目表请见' . $u . $sign . '欢迎随时与我们的销售团队联系';
+			not_has( 'link_changed', $from( $src, "You find the complete price list of all lenses from our factory at $u. Please contact our sales team at any time.", 'zh_CN', 'en_US' ), $u . $sign );
+			has( 'link_changed', $from( $src, 'You find the complete price list of all lenses from our factory at ' . str_replace( 'example', 'another', $u ) . '. Please contact our sales team at any time.', 'zh_CN', 'en_US' ), 'another website: ' . $u . $sign );
+		}
+	}
+	// The name of a website is never cut short.
+	has( 'link_changed', $from( '请访问https://眼镜.中国了解我们工厂所有镜片的更多信息。', 'Visit https://眼睛.中国 for more information about all lenses of our factory.', 'zh_CN', 'en_US' ) );
+	not_has( 'link_changed', $from( '更多信息请访问https://www.example.com.详情请咨询我们的销售团队。', 'For more information visit https://www.example.com. Our sales team will be happy to help.', 'zh_CN', 'en_US' ), 'a sentence behind a full stop' );
+	// A "-" that belongs to the address is no dash.
+	has( 'link_changed', $from( 'See https://www.example.com/blue-light for details of our lenses.', 'Voir https://www.example.com/blue pour les détails de nos verres.', 'en_US', 'fr_FR' ) );
+} );
+
 test( 'languages: where a sentence goes on right behind an address', function () {
 	foreach ( array( 'zh_CN' => true, 'zh_TW' => true, 'ja' => true, 'ko_KR' => true, 'th' => true, 'fr_FR' => false, 'ru_RU' => false, 'ar' => false, 'hi_IN' => false, 'en_US' => false ) as $l => $want ) {
 		eq( $want, AITP_Languages::runs_on( AITP_Languages::info( $l )['script'] ), $l );

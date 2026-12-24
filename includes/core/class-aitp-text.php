@@ -23,6 +23,10 @@ final class AITP_Text {
 	const URL_REGEX   = '~(?<![A-Za-z0-9_])(?:https?://|www\.)(?:[^\s<>"\'“”‘’«»()\[\]' . self::CJK_MARKS . self::NO_SPACE . ']|(?<![A-Za-z0-9])(?![' . self::CJK_MARKS . '])[' . self::NO_SPACE . ']|\([^\s<>"\'()]*\))*(?:[^\s<>"\'“”‘’«»()\[\].,;:!?}' . self::CJK_MARKS . self::NO_SPACE . ']|(?<![A-Za-z0-9])(?![' . self::CJK_MARKS . '])[' . self::NO_SPACE . ']|\([^\s<>"\'()]*\))~iu';
 	const EMAIL_REGEX = '~[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}~u';
 
+	// A sign that is no letter, mark or digit of any script (،  ।  —  ～  ★, an emoji, a zero-width space), and "|".
+	// URL_REGEX takes it in, but behind an address it belongs to the sentence as a rule.
+	const NO_ADDRESS = '~[^\x00-\x7F\p{L}\p{M}\p{N}]|\|~u';
+
 	/**
 	 * Placeholder / token patterns that must survive translation untouched.
 	 *
@@ -430,7 +434,8 @@ final class AITP_Text {
 	/**
 	 * Addresses of a text that another text does not have. Where an address ends is not certain in
 	 * a language that goes on right behind it ("https://example.com/をご覧ください", but also
-	 * "https://ja.wikipedia.org/wiki/眼鏡"): there it may end before any of these letters.
+	 * "https://ja.wikipedia.org/wiki/眼鏡"): there it may end before any of these letters. In every
+	 * language it may end before a sign that is no letter ("https://example.com، متجرنا").
 	 *
 	 * @param string $a  Text.
 	 * @param array  $al Its language (AITP_Languages::info()).
@@ -455,14 +460,20 @@ final class AITP_Text {
 	/**
 	 * @param string $x    Address, see addresses().
 	 * @param array  $lang Language of the text it stands in.
-	 * @return array<string,true> Everything it may be. The name of the website is never cut short.
+	 * @return array<string,true> Everything it may be. The name of the website is never cut short
+	 *         ("https://眼镜.中国"), but a sentence may begin behind its full stop ("https://example.com.详情").
 	 */
 	private static function readings( $x, array $lang ) {
-		$out = array( $x => true );
-		if ( AITP_Languages::runs_on( $lang['script'] ) && preg_match( '~^(?:https?://)?[^/?#]+[/?#]~', $x, $m ) && preg_match_all( '~[' . self::NO_SPACE . ']~u', $x, $hits, PREG_OFFSET_CAPTURE, strlen( $m[0] ) ) ) {
-			foreach ( $hits[0] as $h ) {
-				$out[ self::bare_address( substr( $x, 0, $h[1] ) ) ] = true;
-			}
+		$out  = array( $x => true );
+		$ends = array();
+		if ( preg_match_all( self::NO_ADDRESS, $x, $hits, PREG_OFFSET_CAPTURE ) ) {
+			$ends = $hits[0];
+		}
+		if ( AITP_Languages::runs_on( $lang['script'] ) && preg_match( '~^(?:https?://)?+(?:(?:[a-z0-9\-]+\.)+[a-z]{2,}[.:/?#]|[^/?#]+[/?#])~', $x, $m ) && preg_match_all( '~[' . self::NO_SPACE . ']~u', $x, $hits, PREG_OFFSET_CAPTURE, strlen( $m[0] ) ) ) {
+			$ends = array_merge( $ends, $hits[0] );
+		}
+		foreach ( $ends as $h ) {
+			$out[ self::bare_address( substr( $x, 0, $h[1] ) ) ] = true;
 		}
 		return $out;
 	}

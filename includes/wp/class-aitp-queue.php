@@ -1297,10 +1297,13 @@ final class AITP_Queue {
 		// The page writes its report while shutting down; give it a moment if needed.
 		$key = 'aitp_warm_' . $nonce;
 		for ( $i = 0; $i < 6; $i++ ) {
-			wp_cache_delete( $key, 'options' );
-			wp_cache_delete( '_transient_' . $key, 'options' );
-			wp_cache_delete( 'notoptions', 'options' ); // Else a first miss is remembered for the request.
-			$rep = get_transient( $key );
+			if ( wp_using_ext_object_cache() ) {
+				$rep = wp_cache_get( $key, 'transient', true ); // Forced: LiteSpeed, for one, does not ask again for what was not there.
+			} else {
+				wp_cache_delete( '_transient_' . $key, 'options' );
+				wp_cache_delete( 'notoptions', 'options' ); // Else a first miss is remembered for the request.
+				$rep = get_transient( $key );
+			}
 			if ( is_array( $rep ) || $out['http'] === 0 ) {
 				break;
 			}
