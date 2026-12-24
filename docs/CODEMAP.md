@@ -1,24 +1,24 @@
 # 代码地图（CODEMAP）
 
-改代码前先读这份，改完同步更新。版本：0.6.6（0c8d897）基础上整理，0.7.0 各批改动在第 7 节追加（第 4 批「小白版首页」2026-12-20，收尾一批 2026-12-22）；站点地图同步（2026-12-19 并入）在第 8 节。
+改代码前先读这份，改完同步更新。版本：0.6.6（0c8d897）基础上整理，0.7.0 各批改动在第 7 节追加（第 4 批「小白版首页」2026-12-20，收尾一批 2026-12-22）；站点地图同步（2026-12-19 并入）在第 8 节；「用自己的 AI 来翻」（0.8.0，2026-12-23）在第 9 节。
 行数是 0.6.6 时的，仅作规模参考（站点地图的 9 个文件是并入时的行数）。
 
 ## 1. 目录与分层
 
 - `ai-translator-for-translatepress.php`：主文件。版本常量、按顺序加载类、启用/停用钩子，然后 `AITP_Plugin::instance()->boot()`。
-- `uninstall.php`：卸载。`AITP_Schema::uninstall()` 加清 7 个 cron（0.7.0 起含 `aitp_queue_sync_tick`）。
-- `includes/core/`：纯逻辑，不依赖 WP。21 个文件，是翻译核心、校验、协议、熔断，以及队列/体检/自动修复/站点地图/花费/日志的纯规则。
+- `uninstall.php`：卸载。`AITP_Schema::uninstall()` 加清全部 cron（0.7.0 起含 `aitp_queue_sync_tick`，0.8.0 起含 `aitp_agent_purge`）。
+- `includes/core/`：纯逻辑，不依赖 WP。22 个文件，是翻译核心、校验、协议、熔断，以及队列/体检/自动修复/站点地图/花费/日志/自己的 AI 的纯规则。
 - `includes/providers/`：接口适配。3 个文件：基类、Gemini 原生、OpenAI 兼容。
-- `includes/wp/`：WP 集成。35 个文件，含 TP 引擎、存储、传输、队列、页面映射、清缓存、体检/修复/回滚/自动修复/测试记录、站点地图同步（6 个 + 1 个兼容函数文件）、后台页、命令行、更新器、schema。
-- `admin/assets/`：`admin.js`（接口类型/服务联动，五个「从本页立即推进」轮询，第五个是读子地图；0.7.0 第 4 批加首页的保存并测试、逐项检查、「修旧译文」每秒推进、复制网址；共 12.5 KB，上限 20 KB）、`admin.css`。
-- `languages/`：`.pot` 和 zh_CN 的 `.po/.mo/.l10n.php`（1212 条，全部已译；`php dev/tools/i18n.php missing` 查漏、`build` 生成 .mo 和 .l10n.php，`.pot` 用 `wp i18n make-pot` 生成）。
-- `tests/`：`run.php`、`bootstrap.php`、`results.json`、`lib/{harness,fakes}.php`、`fixtures/private`、`unit/` 下 18 个：already-target / audit / autofix / breaker / home / log / protocol / providers / queue / segmenter / sitemap / spend / translator / v070-interfaces / v070-queue / v070-repair / validator（`test-home` 是首页：价格、花费、时间、CDN、表格单元格、首页文字不带术语）。
+- `includes/wp/`：WP 集成。38 个文件，含 TP 引擎、存储、传输、队列、页面映射、清缓存、体检/修复/回滚/自动修复/测试记录、站点地图同步（6 个 + 1 个兼容函数文件）、后台页、命令行、更新器、schema。
+- `admin/assets/`：`admin.js`（接口类型/服务联动，五个「从本页立即推进」轮询，第五个是读子地图；0.7.0 第 4 批加首页的保存并测试、逐项检查、「修旧译文」每秒推进、复制网址；0.8.0 加连接自己的 AI、撤销时每秒推进；共 20,431 字节，单元测试卡着上限 20,480 字节，再加东西要先瘦身或拆文件）、`admin.css`。
+- `languages/`：`.pot` 和 zh_CN 的 `.po/.mo/.l10n.php`（1,341 条，全部已译；`php dev/tools/i18n.php missing` 查漏、`build` 生成 .mo 和 .l10n.php，`.pot` 用 `wp i18n make-pot` 生成）。
+- `tests/`：`run.php`、`bootstrap.php`、`results.json`、`lib/{harness,fakes}.php`、`fixtures/private`、`unit/` 下 19 个：agent / already-target / audit / autofix / breaker / home / log / protocol / providers / queue / segmenter / sitemap / spend / translator / v070-interfaces / v070-queue / v070-repair / validator（`test-home` 是首页：价格、花费、时间、CDN、表格单元格、首页文字不带术语）。
 - `dev/`：`build-zip.sh`、`mock-llm/server.js`、`e2e/`（docker 本机 WP+TP 3.3.9）、`tools/`（okay-scan、okay-audit-scan、okay-bad-scan、build-okay-fixtures.py、okay-build-phase4.py）。
 - `docs/`：架构与维护.md、开发计划.md、测试报告-第一/二/三期、CODEMAP.md（本文件）。
 
-## 2. 每个文件一行（`includes/` 下 59 个 PHP 文件全覆盖）
+## 2. 每个文件一行（`includes/` 下 63 个 PHP 文件全覆盖）
 
-### core（21）
+### core（22）
 
 | 文件 | 行数 | 职责 | 关键入口 |
 |---|---|---|---|
@@ -43,6 +43,7 @@
 | core/class-aitp-autofix-logic.php | 263 | 自动修复纯规则（0.7.0：连续 2 轮没进展 / 10 轮 / 访问满 30 分钟才判定，批数默认 1，样本页 24） | `clean_settings()`、`default_cap()`、`stalls()`、`after_pass()`、`judge()`（ok / english_saved / too_many_failures / many_left）、`post_id_in()`、`spellings()`、`sample_pages()`、`visit_stop()`、`is_english()` |
 | core/class-aitp-spend-logic.php | 206 | 花费纯规则：一次调用的钱加到当天当语言那一行（按当时的价格记 `usd`，另记已计价的 `pin` / `pout`）、按月和按语言合计、每月上限的写法检查、下月 1 号（UTC） | `add()`、`row_cost()`、`sum()`、`by_language()`、`dearest()`、`clean_cap()`、`next_month()`、`unanswered()`（没等到回答的请求按估算计费） |
 | core/class-aitp-log-logic.php | 74 | 日志纯规则：每种事件归到哪一类（筛选用）、一行详情压成短文字 | `EVENTS`、`topic()`、`summary()` |
+| core/class-aitp-agent-logic.php | 745 | 「用自己的 AI 来翻」的纯规则（0.8.0）：JSON-RPC 收发、四个工具的定义和给 AI 的说明、哪些文字不用翻、一包装多少、交上来的逐条怎么判、什么时候整包不要 / 停下、给 AI 的话术、钥匙、三种工具的配置 | `rpc()`、`tools()`、`entries()`、`needs_none()`、`fits()`、`judge()`、`tally()`、`why()`、`say()`、`ahead()`、`stage()`、`examples()`、`new_key()`、`find_key()`、`configs()`；`INSTRUCTIONS`、`RULES` |
 
 ### providers（3）
 
@@ -52,7 +53,7 @@
 | providers/class-aitp-provider-gemini.php | 252 | Gemini 原生接口 | `build_request()`、`parse_response()`、`downgrade()`、`thinking_config()`、`thinking_reserve()` |
 | providers/class-aitp-provider-openai.php | 303 | OpenAI 兼容接口（预设：OpenAI、DeepSeek、智谱、OpenRouter、Groq、自定义） | `presets()`、`default_caps()`、`build_request()`、`parse_response()`、`downgrade()`、`thinking_reserve()` |
 
-### wp（35）
+### wp（38）
 
 | 文件 | 行数 | 职责 | 关键入口 |
 |---|---|---|---|
@@ -64,20 +65,20 @@
 | wp/class-aitp-schema.php | 379 | 13 张表的 dbDelta 与卸载（`VERSION='11'`） | `maybe_upgrade()`（plugins_loaded@5）、`upgrade_to_7()`、`upgrade_to_8()`、`install()`、`uninstall()`、`table()`、`map_key()` |
 | wp/class-aitp-lock.php | 112 | 跨请求互斥锁：`INSERT IGNORE` 抢锁、过期用条件 UPDATE 接管、只删自己的值 | `acquire()`、`release()`、`holds()`、`holder()`、`parse()` |
 | wp/class-aitp-batches.php | 165 | 修复批次记录（0.7.0，表 `aitp_batches`，一批一行；旧选项 `aitp_repair_batches` 升级时复制、保留） | `all()`、`get()`、`save()`、`insert_missing()`、`auto_unjudged()`、`since()`、`delete()` |
-| wp/class-aitp-tasks.php | 93 | 后台任务的待办列表存表（页面映射计划 `map`、清缓存列表 `purge`） | `add()`、`first()`、`remove()`、`count()`、`clear()` |
+| wp/class-aitp-tasks.php | 104 | 后台任务的待办列表存表（页面映射计划 `map`、清缓存列表 `purge`；0.8.0：给自己的 AI 的 `agent`、留给人看的 `agent_no`） | `add()`、`first()`、`remove()`、`count()`、`clear()` |
 | wp/class-aitp-queue.php | 1524 | 补翻队列：分步页面列表、指定页面优先、内部访问自检、worker、签名访问发送与接收、映射回报 | `sync()`、`sync_start()`/`sync_step()`/`sync_tick()`、`start_target()`/`start_pages()`/`entries_for()`/`targets()`/`clear_targets()`、`loopback_test()`、`estimate()`、`published_languages()`、`run()`、`tick()`、`process()`、`visit()`、`maybe_warm()`（plugins_loaded@1）、`map_strings()`、`requeue*()`、`requeue_urls()`、`next_item()`、`collect()`、`save_report()` |
 | wp/class-aitp-pagemap.php | 866 | 页面映射：只读签名访问，记录「页面↔词典行」；查单页还剩哪些没译；按需取样本页；给没页面的错译猜页面 | `check()`、`plan()`、`sample_plan()`、`likely_plan()`、`posts_named()`（文字是哪篇文章的标题）、`start()`、`step()`、`tick()`、`map_one()`、`pages()`、`export()`、`pages_of_rows()`（每行最多 20 页，报 `wide`；不含已删的页面）、`is_gone()` / `mark_gone()`（插件报到的 404/410 才算已删） |
 | wp/class-aitp-cache-purge.php | 573 | 按网址清页面缓存（LiteSpeed/W3TC/WP Super Cache/WP Rocket/SiteGround/Cache Enabler/Nginx Helper/Varnish/WP Fastest Cache/WP-Optimize/Hummingbird），原写法和规范写法都清，长列表存 `aitp_tasks` 走 cron；只能整站清的（Breeze、Cloudflare 插件、Kinsta、WP Engine）等翻译停 10 分钟后清一次，最晚 2 小时（选项和 cron 都叫 `aitp_purge_whole`） | `urls()`、`site()`（整站清一次）、`tick()`、`purge_now()`、`detected()`（`per_url` / `whole` / `whole_only`）、`whole_later()`、`whole_tick()`、`cloudflare_actions()`、`encoded()`、`litespeed_all()` |
-| wp/class-aitp-audit.php | 2941 | 体检、发现、候选导入、已验收清单、修复、回滚、写入锁、AI 复核 | `start_scan()`/`step()`/`tick()`、`recheck()`/`recheck_due()`（更新后重查）、`find()`/`ids_for()`/`counts()`/`lang_counts()`、`import()`、`protect()`/`unprotect()`、`repair_blocker()`、`repair()`、`rollback()`（`only_bad`）、`rollback_since()`、`visit_batch()`、`batches()`、`backup_export()`、`autofix_pick()`、`batch_urls()`、`urls_left()`（下一轮去哪些页面）、`homeless()`（不在任何已知页面上的错译）、`post_page()`、`batch_check()`（分类 ok / wrong / english / refused / left / duplicate / manual / gone）、`batch_changes()`（站点地图自动登记用：复查通过的正文行、改前改后的译文、`content_pages()` 找到的页面——只看 TP 的 `post_parent_id`，不看页面映射）、`tp_skips()`、`row_accepted()`、`ai_check()`、`write_lock()`；按规则修：`quick_count()`、`quick_fix()`、`set_finding()`、`rules_validator()` |
-| wp/class-aitp-autofix.php | 1002 | 分批自动修复状态机（先找页面 `mapping` → 接管孤儿批次 → 一批 → 多轮访问（第 2 轮起只走还没翻完的页面）→ 判定；整次运行结束清一次全站缓存） | `settings()`、`save_settings()`、`start()`、`stop()`、`tick()`、`step()`、`round_urls()`（这一轮走哪些页面）、`blocker()`；每次运行先跑按规则修（状态 `quick`，动作 `aitp_quick_fixed`） |
+| wp/class-aitp-audit.php | 2977 | 体检、发现、候选导入、已验收清单、修复、回滚、写入锁、AI 复核 | `start_scan()`/`step()`/`tick()`、`recheck()`/`recheck_due()`（更新后重查）、`find()`/`ids_for()`/`counts()`/`lang_counts()`、`import()`、`protect()`/`unprotect()`、`repair_blocker()`、`repair()`、`rollback()`（`only_bad`）、`rollback_since()`、`visit_batch()`、`batches()`、`backup_export()`、`autofix_pick()`、`batch_urls()`、`urls_left()`（下一轮去哪些页面）、`homeless()`（不在任何已知页面上的错译）、`post_page()`、`batch_check()`（分类 ok / wrong / english / refused / left / duplicate / manual / gone）、`batch_changes()`（站点地图自动登记用：复查通过的正文行、改前改后的译文、`content_pages()` 找到的页面——只看 TP 的 `post_parent_id`，不看页面映射）、`tp_skips()`、`row_accepted()`、`ai_check()`、`write_lock()`；按规则修：`quick_count()`、`quick_fix()`、`set_finding()`、`rules_validator()` |
+| wp/class-aitp-autofix.php | 1005 | 分批自动修复状态机（先找页面 `mapping` → 接管孤儿批次 → 一批 → 多轮访问（第 2 轮起只走还没翻完的页面）→ 判定；整次运行结束清一次全站缓存） | `settings()`、`save_settings()`、`start()`、`stop()`、`tick()`、`step()`、`round_urls()`（这一轮走哪些页面）、`blocker()`；每次运行先跑按规则修（状态 `quick`，动作 `aitp_quick_fixed`） |
 | wp/class-aitp-journal.php | 639 | 测试记录：TP 保存时记「之前」状态，撤销，新增行 | `boot()`、`start()`/`stop()`、`translated()`、`on_save()`（TP 原样存的行不记）、`on_gettext_queue()`、`finish_gettext()`、`rolled_back()`、`undo_blocker()`、`undo()`、`summary()`、`new_rows()` |
-| wp/class-aitp-admin.php | 1172 | 后台主类：菜单、页签分发、设置页、状态与日志、待复核、连接测试、全后台提示、TP 页状态卡 | `render()`、`render_settings()`、`render_status()`、`render_review()`、`render_test_result()`、`notices()`、`tp_status_card()`、`reason_text()`、`code_label()`、`language_label()`、`nonce_field()`（所有后台表单用它，不产生重复 id）、`csv_row()`、`handle_test()` 等 |
+| wp/class-aitp-admin.php | 1185 | 后台主类：菜单、页签分发、设置页、状态与日志、待复核、连接测试、全后台提示、TP 页状态卡 | `render()`、`render_settings()`、`render_status()`、`render_review()`、`render_test_result()`、`notices()`、`tp_status_card()`、`reason_text()`、`code_label()`、`language_label()`、`nonce_field()`（所有后台表单用它，不产生重复 id）、`csv_row()`、`handle_test()` 等 |
 | wp/class-aitp-admin-log.php | 196 | 「状态与日志」页签里的日志：按内容 / 级别 / 语言筛选、网站时区、翻页、下载 CSV（最多 50,000 条，去掉密钥和签名） | `boot()`、`render()`、`download()` |
 | wp/class-aitp-spend.php | 155 | 每月花费上限（设置 `month_cap`，美元，空 = 不限）：到了没有、还剩多少、下月哪天继续；价格表里没有的型号按表里最贵的算；到上限后安排把没翻的行放回（进度存在选项 `aitp_month_cut`，换了上限重新算） | `cap()`、`month()`、`left()`、`rows()`（还够修几行）、`reached()`、`next_month()`、`blocked()`、`cut_later()`、`cut_state()`、`changed()` |
 | wp/class-aitp-admin-queue.php | 573 | 「补翻队列」页签：概况（列表进度、预计、页面缓存、内部访问）、指定页面（查还剩哪些没译、优先补翻） | `render()`、`render_pages_box()`、`handle()`、`sync_message()`、`loopback_hint()`、`ajax_step()` |
-| wp/class-aitp-admin-audit.php | 1064 | 「体检与修复」页签（0.7.0：三档总览、默认只看第一档、「全部改回」只改第一档、「只翻这批页面」） | `render()`（含 `render_autofix/list/purge/batches/import/settings`）、`handle()`、`download_backup()`、`ajax_step()`、`ajax_autofix_step()`、`once_field()`、`form_used()`、`action_record()` |
+| wp/class-aitp-admin-audit.php | 1067 | 「体检与修复」页签（0.7.0：三档总览、默认只看第一档、「全部改回」只改第一档、「只翻这批页面」） | `render()`（含 `render_autofix/list/purge/batches/import/settings`）、`handle()`、`download_backup()`、`ajax_step()`、`ajax_autofix_step()`、`once_field()`、`form_used()`、`action_record()` |
 | wp/class-aitp-admin-pages.php | 385 | 「页面映射与测试记录」页签 | `render()`、`render_map()`、`render_journal()`、`handle()`、`download()`、`ajax_step()` |
-| wp/class-aitp-cli.php | 989 | `wp aitp` 五个单独的命令（`status`、`test`、`doctor`、`switch`、`switch-back`）和六组命令（队列加 `target`、`check`、`selftest`；`audit rollback --only-bad / --since`、`map start --sample`；`sitemap status / read / import / undo / mode / feed`）；另有 `AITP_CLI_Amss`（`wp amss import / status / undo`，老命令的别名）。会清空、回滚、撤销的命令没有终端时要 `--yes`；打错子命令报错并列出可用的 | `queue()`、`audit()`、`autofix()`、`map()`、`journal()`、`sitemap()`、`sitemap_run()`、`status()`、`test()`、`doctor()`、`switch()`、`switch_back()`、`confirm()`、`unknown()` |
+| wp/class-aitp-cli.php | 1088 | `wp aitp` 五个单独的命令（`status`、`test`、`doctor`、`switch`、`switch-back`）和六组命令（队列加 `target`、`check`、`selftest`；`audit rollback --only-bad / --since`、`map start --sample`；`sitemap status / read / import / undo / mode / feed`）；另有 `AITP_CLI_Amss`（`wp amss import / status / undo`，老命令的别名）。会清空、回滚、撤销的命令没有终端时要 `--yes`；打错子命令报错并列出可用的 | `queue()`、`audit()`、`autofix()`、`map()`、`journal()`、`sitemap()`、`sitemap_run()`、`status()`、`test()`、`doctor()`、`switch()`、`switch_back()`、`confirm()`、`unknown()` |
 | wp/class-aitp-sitemap.php | 451 | 站点地图同步的总开关和唯一入口（依赖：Yoast、TranslatePress、SEO Pack、DOM、64 位 PHP，`missing()`；SEO Pack 靠类 `TRP_IN_Seo_Pack` / 函数 `trp_in_sp_run` 认，`seo_pack()`）：判断状态（off / standalone / missing / newer / upgrade / failed / install / ready）、挂桥接、按需建表、接手、老表升级、登记 / 撤销 / 切模式、原因码转文字；全局函数 `aitp_sitemap_record()` | `boot()`、`state()`、`owner()`、`hook()`（plugins_loaded@31）、`ensure()`（admin_init / aitp_daily / WP-CLI）、`upgrade()`、`record()`、`undo()`、`set_mode()`、`settings()`、`standalone_active()`、`standalone_installed()`、`explain()` |
 | wp/class-aitp-sitemap-store.php | 514 | 存储，表和列与独立插件 1.1.0 完全一样（`amss_maps` / `amss_routes` / `amss_events`，选项 `amss_schema`=2）；所有写入先锁 `control` 行 | `install()`、`upgrade($backup)`、`active()`、`mode()`、`dates()`、`maps()`、`stats()`、`history()`、`export()`、`observe()`、`routes_of()`、`review()`、`record()`、`undo()`、`batch_counts()`、`batches_for()`（只含某个证据编号的有效批次，回滚时兜底用）、`drop()` |
 | wp/class-aitp-sitemap-bridge.php | 198 | 挂 Yoast 和 SEO Pack 的 5 个过滤器；观察模式只记网址，同步模式改 `<lastmod>` 和索引日期；任何异常都原样放行 | `register()`、`dynamic_xml()`、`begin()`、`fragment()`、`finish()`、`index()` |
@@ -85,12 +86,15 @@
 | wp/class-aitp-sitemap-scan.php | 163 | 「读一遍全部子地图」：服务器自己请求地图索引和每张子地图（只限本站地址），分步、有进度 | `start()`、`step()`、`run()`、`state()`、`text()` |
 | wp/class-aitp-admin-sitemap.php | 742 | 「站点地图同步」页签：状态卡、三步引导、没登记上的、最近批次、更多；修复记录表里的「站点地图」一格；老地址跳转（挂 `admin_page_access_denied` 和 WordPress 7.2 新加的 `wp_admin_page_not_found`） | `render()`、`handle()`、`download()`、`ajax_read()`、`batch_cell()`、`old_address()` |
 | wp/aitp-sitemap-compat.php | 29 | 老函数 `amss_record_verified_changes()`，只在独立插件的文件不在站上时加载（老命令 `wp amss` 不受这条限制，独立插件没启用就有） | — |
-| wp/class-aitp-admin-home.php | 1652 | 首页（0.7.0 第 4 批）：没设置时 3 步（连上 AI 服务 → 开始使用 → 完成，可选「现在把全站翻好」）；平时三块数字（今天翻译了、本月花费、没翻完的外语页面）、「AI 拿不准」一行、修旧译文卡片（没检查 / 检查中 / 结果 / 修复中 / 修好了）、站点地图卡片（一个开关）、上线前检查、页脚（修改、换回原来的翻译服务、专业工具）；`tab=` 其它值照旧进专业工具 | `render()`、`facts()`、`numbers()`、`handle()`（admin-post `aitp_home`，`do=` save / start / check / fill / pause_fill / count / scan / fixall / fix_pause / fix_resume / fix_undo / fix_list / sitemap_on / sitemap_off / switch_back / rtl_on / rtl_off / resume / mt_on / onboarding_done）、`ajax()`（AJAX `aitp_home`，`do=` save / test / check / fix_step）、`action_button()`、`language_names()`、`write_tp_settings()` |
+| wp/class-aitp-admin-home.php | 1670 | 首页（0.7.0 第 4 批）：没设置时 3 步（连上 AI 服务 → 开始使用 → 完成，可选「现在把全站翻好」）；平时三块数字（今天翻译了、本月花费、没翻完的外语页面）、「AI 拿不准」一行、修旧译文卡片（没检查 / 检查中 / 结果 / 修复中 / 修好了）、站点地图卡片（一个开关）、上线前检查、页脚（修改、换回原来的翻译服务、专业工具）；`tab=` 其它值照旧进专业工具 | `render()`、`facts()`、`numbers()`、`handle()`（admin-post `aitp_home`，`do=` save / start / check / fill / pause_fill / count / scan / fixall / fix_pause / fix_resume / fix_undo / fix_list / sitemap_on / sitemap_off / switch_back / rtl_on / rtl_off / resume / mt_on / onboarding_done）、`ajax()`（AJAX `aitp_home`，`do=` save / test / check / fix_step）、`action_button()`、`language_names()`、`write_tp_settings()` |
 | wp/class-aitp-connection-test.php | 136 | 第 1 步「保存并测试」：每种语言试翻一句，结果按设置指纹存（`aitp_home_test`），换设置就作废 | `run()`、`state()`、`record()`、`forget()`、`fingerprint()`、`problem_text()` |
 | wp/class-aitp-selfcheck.php | 432 | 上线前检查（只看不改，每项一个 AJAX）：TranslatePress、AI 服务、环境、内部访问、定时任务、从右到左、语言文件、旧翻译插件还在做的事、限额；从右到左修正（设置 `rtl_fallback`） | `boot()`、`items()`、`run()`、`result()`、`has_red()`、`old_engine()`、`page_hooks()`、`rtl_locale()`、`rtl_html()` |
 | wp/class-aitp-switch.php | 185 | 开始使用 / 换回原来的翻译服务：切换前存 TP 设置快照（最近 3 份），切换一次写完并核对；停用本插件时暂停自动翻译、再启用时恢复 | `switch_to()`、`switch_back()`、`backups()`、`latest()`、`backup_engine()`、`backup_label()`、`backup_available()`、`on_deactivate()`、`on_activate()` |
 | wp/class-aitp-fixall.php | 308 | 首页「全部修好」：用现成的分批自动修复，先试修一批（最多 50 段），判定通过后在 `aitp_repair_checked` 里改成每批 200 段、不限批数；整次撤销用 `rollback_since()`；修后清单（CSV）、改动页面网址、CDN 识别 | `boot()`、`start()`、`checked()`、`stage()`、`undo()`、`wrong_by_lang()`、`cost()`、`urls()`、`cdn_probe()`、`send_list()`；`quick_fixed()`（按规则修好的计数） |
 | wp/class-aitp-updater.php | 173 | GitHub releases 自动更新 | `check()`、`info()`、`release()` |
+| wp/class-aitp-agent.php | 1817 | 「用自己的 AI 来翻」的状态机（0.8.0）：钥匙、领活、交活、写库、按规则顺手修、清缓存、撤销、数还剩多少、前后对照、改动清单 | `connect()`、`disconnect()`、`auth()`、`call()`（四个工具的入口）、`go_on()`、`pause()`、`set_limit()`、`undo_start()`、`undo_step()`、`todo()`、`count_step()`、`samples()`、`send_csv()`、`busy()`、`purge_tick()`；私有 `gate()`、`hand()`、`take_fix()`、`waiting()`、`submit()`、`write()`、`by_rule()` |
+| wp/class-aitp-agent-api.php | 111 | 给 AI 工具的接口 `POST /wp-json/aitp/v1/mcp`（只懂协议，不做业务；没连任何工具时不注册） | `boot()`、`register()`、`handle()`、`url()` |
+| wp/class-aitp-admin-agent.php | 573 | 首页「用我自己的 AI 来翻」卡片：各阶段的样子、连接三步、前后对照、更多（上限、已连接的工具），后台动作和 AJAX | `card()`、`handle()`、`ajax()`；私有 `panel()`、`steps()`、`tiles()`、`samples()`、`notes()`、`buttons()`、`more()` |
 
 
 ### 其它入口
@@ -127,6 +131,10 @@
 
 **站点地图：修复后自动登记**：自动修复 `end_pass()` 触发 `aitp_repair_checked`，或手工批次由 `Sitemap_Feed::sweep()`（跟着 `aitp_queue_tick`，最多 5 分钟一次；看批次的 `urls` 在队列里是否都回访过）→ `Sitemap_Feed::feed($batch)` → `AITP_Audit::batch_changes()`（`batch_check(判不记)` + 备份里的旧译文 + `content_pages()`：TP 记在哪篇文章正文里，不看页面映射）→ `Sitemap_Feed_Logic::records()`（每页每语言一条）→ 先剔掉不在地图里的 → `AITP_Sitemap::record()` → `tag_batch(['sitemap' => …])`，失败的进 `aitp_tasks`。整批回滚 `rollback_locked()` 触发 `aitp_repair_rolled_back` → `on_rollback()` →（批次记录里记的登记批次 + `Store::batches_for()` 按证据编号找到的）→ `AITP_Sitemap::undo()`。
 
+**自己的 AI：领活和交活**（0.8.0）：用户电脑上的 Codex / Claude Code → `POST /wp-json/aitp/v1/mcp` → `Agent_API::handle()` → `Agent_Logic::rpc()`（协议、参数）→ `AITP_Agent::call()`（`auth()` 看钥匙和连接人还是不是管理员；`aitp_agent_lock` 保证一次只处理一个）→ `next`：`gate()`（暂停 / 等人看 / 撤销中 / 「全部修好」在跑 → 说明原因，不发）→ `by_rule()`（点过「继续」后，规则能修的先修）→ `hand()`：先退回来的和没人交的（`waiting()`）→ 确定翻错的（`take_fix()`）→ 没译文的 → 记进 `aitp_tasks`（`agent`，30 分钟没交自动放回）；`submit`：对编号 → `clean()` → `Agent_Logic::judge()`（`Validator::check()` + `Audit_Logic::check_row()`）→ `write()`（写锁 → 备份 → 带条件 UPDATE → 发现标成修好）→ 直接带上下一包。
+
+**自己的 AI：撤销**（0.8.0）：首页「全部撤销」→ `undo_start()`（收回所有领出去的）→ 首页每秒一次或命令行 `undo_step()` → 逐批 `Audit::rollback()`；还在等别的批次的那几段（`Audit::comes_again()`），轮到那个批次还原后再来一次 → 清一次全站缓存。
+
 **设置保存**（B、D）：设置表单 `options.php`（组 `aitp`）→ `AITP_Settings::sanitize()`（数值上下限、https 地址校验、Key 加密、保护格式/术语表校验）→ 保存时清熔断器（D16 注：不清 `aitp_caps`）；TP 自己保存自动翻译设置时 → `trp_machine_translation_sanitize_settings` → `AITP_Plugin::keep_other_engine_settings()`（PHP_INT_MAX）保住其它引擎的键；连接测试走 `admin_post_aitp_test` → `handle_test()`，结果存 transient `aitp_test_<uid>`。
 
 ## 4. 与 TranslatePress 的接触点表（按风险排序；旧版顺序 2.6.9 / 2.9.24 / 3.0 / 3.2.4 / 3.3.4 / 3.3.5+）
@@ -160,7 +168,7 @@
 
 ## 5. 数据表与选项键清单
 
-**表**（`$wpdb->prefix . 'aitp_' . 名` ；`AITP_Schema::VERSION = '8'`，对应选项 `aitp_db_version`）
+**表**（`$wpdb->prefix . 'aitp_' . 名` ；`AITP_Schema::VERSION = '11'`，对应选项 `aitp_db_version`；9～11 没改表，只让更新后重查一遍；0.8.0 没改表，也没升版本号）
 
 | 表 | 用途与关键列 |
 |---|---|
@@ -178,19 +186,19 @@
 | `batches` | 修复批次记录（0.7.0）：`id`（批次号，毫秒时间）PK、`state`、`auto`、`info`（JSON）、`created_at`、`updated_at`；索引 `auto_state` |
 | `journal` | 测试记录：`session`、`kind`、`lang`、`row_id`、`original`、`prev_translated`、`prev_status` 等 |
 
-**选项**（`AITP_Schema::uninstall()` 清单）：`aitp_recheck`（更新后待重查）、`aitp_purge_whole`、`aitp_month_cut`、`aitp_settings`、`aitp_db_version`、`aitp_breaker`、`aitp_caps`、`aitp_notice`、`aitp_queue_settings`、`aitp_queue_state`、`aitp_queue_lock`、`aitp_audit_state`、`aitp_audit_lock`、`aitp_audit_settings`、`aitp_repair_batches`（0.7.0 起只读：升级时复制进表 `aitp_batches`，留给回退旧版用）、`aitp_autofix_settings`、`aitp_autofix_state`、`aitp_autofix_lock`、`aitp_map_state`、`aitp_map_lock`、`aitp_journal_state`、`aitp_purge_list`（0.7.0 起只剩 `dropped`、`ls_done`）、`aitp_audit_actions`、`aitp_write_lock`、`aitp_queue_sync`（0.7.0）、`aitp_queue_sync_lock`（0.7.0）、`aitp_usage`；第 4 批（首页）：`aitp_onboarding`（3 步走到哪）、`aitp_home_test`（试翻结果）、`aitp_selfcheck`（上线前检查结果）、`aitp_switch_backup`（切换前的 TP 设置，最近 3 份）、`aitp_switched`、`aitp_mt_paused`（停用时暂停了自动翻译）、`aitp_fixall`（「全部修好」这一次：开始时间、阶段、修好和没修好的段数、CDN）；设置里新增 `rtl_fallback`、`prices`。锁选项的值是 `到期|令牌|谁|开始时间`（0.7.0，`AITP_Lock`）。
+**选项**（`AITP_Schema::uninstall()` 清单）：`aitp_recheck`（更新后待重查）、`aitp_purge_whole`、`aitp_month_cut`、`aitp_settings`、`aitp_db_version`、`aitp_breaker`、`aitp_caps`、`aitp_notice`、`aitp_queue_settings`、`aitp_queue_state`、`aitp_queue_lock`、`aitp_audit_state`、`aitp_audit_lock`、`aitp_audit_settings`、`aitp_repair_batches`（0.7.0 起只读：升级时复制进表 `aitp_batches`，留给回退旧版用）、`aitp_autofix_settings`、`aitp_autofix_state`、`aitp_autofix_lock`、`aitp_map_state`、`aitp_map_lock`、`aitp_journal_state`、`aitp_purge_list`（0.7.0 起只剩 `dropped`、`ls_done`）、`aitp_audit_actions`、`aitp_write_lock`、`aitp_queue_sync`（0.7.0）、`aitp_queue_sync_lock`（0.7.0）、`aitp_usage`；第 4 批（首页）：`aitp_onboarding`（3 步走到哪）、`aitp_home_test`（试翻结果）、`aitp_selfcheck`（上线前检查结果）、`aitp_switch_backup`（切换前的 TP 设置，最近 3 份）、`aitp_switched`、`aitp_mt_paused`（停用时暂停了自动翻译）、`aitp_fixall`（「全部修好」这一次：开始时间、阶段、修好和没修好的段数、CDN）；设置里新增 `rtl_fallback`、`prices`；0.8.0：`aitp_agent`（这一轮：阶段、计数、批次、每种语言找到哪了）、`aitp_agent_keys`（连着的工具：钥匙的 SHA-256、谁连的、什么时候用过）、`aitp_agent_todo`（没译文的段数，分步数出来的）、锁 `aitp_agent_lock`、`aitp_agent_count`，设置里新增 `own_ai`（默认开）。锁选项的值是 `到期|令牌|谁|开始时间`（0.7.0，`AITP_Lock`）。
 
 **站点地图的表和选项**（沿用独立插件的名字，不带 `aitp_` 前缀，不在 `AITP_Schema` 的版本管理里）：表 `amss_maps`（见过的子地图；`map_id='control'` 那一行的 `signature` 是模式，`1` = 同步）、`amss_routes`（各子地图里的译文网址）、`amss_events`（验收记录，`revoked` 非 0 = 已撤销）、`amss_events_bak1`（老表升级前的副本，有才有）；选项 `amss_schema`（`2`）、`aitp_sitemap`（off / auto / install_error / purge / origin / taken）、`aitp_sitemap_sources`（批次从哪来，最多 500 个）、`aitp_sitemap_scan`（读子地图的进度）。卸载时只删 `aitp_sitemap*`；`amss_*` 默认保留，页签里勾了「一并删除」且独立插件没在运行才删。
 
-**transient**：`aitp_sm_plan_<uid>`（待确认的导入预览，15 分钟）、`aitp_sm_form_<uid>`（手工登记被拒后保留已填的网址、语言、时间、凭据 10 分钟，两段正文不留）、`aitp_sm_err`（桥接出错 10 分钟只记一次日志）、`aitp_sm_sweep`、`aitp_flash_<uid>`、`aitp_test_<uid>`、`aitp_used_<nonce>`（一次性表单）、`aitp_warm_*`（队列签名请求/回报，B 路另称 `save_report` 的 transient）、签名 nonce 防重放 transient；site transient `aitp_github_release`。卸载时按 `_transient_aitp_%` 前缀整体清。
+**transient**：`aitp_sm_plan_<uid>`（待确认的导入预览，15 分钟）、`aitp_sm_form_<uid>`（手工登记被拒后保留已填的网址、语言、时间、凭据 10 分钟，两段正文不留）、`aitp_sm_err`（桥接出错 10 分钟只记一次日志）、`aitp_sm_sweep`、`aitp_flash_<uid>`、`aitp_test_<uid>`、`aitp_used_<nonce>`（一次性表单）、`aitp_warm_*`（队列签名请求/回报，B 路另称 `save_report` 的 transient）、签名 nonce 防重放 transient、`aitp_agent_badkey`（有工具拿错钥匙来过，首页提示重新连接，1 小时）；site transient `aitp_github_release`。卸载时按 `_transient_aitp_%` 前缀整体清。
 
-**cron**：`aitp_daily`（本插件每日清理）、`aitp_queue_tick`、`aitp_audit_tick`、`aitp_autofix_tick`、`aitp_map_tick`、`aitp_purge_tick`、`aitp_queue_sync_tick`（0.7.0）、`aitp_purge_whole`（0.7.0，只能整站清的缓存）、`aitp_month_cut`（0.7.0，一次性：每月上限到了，把重置后还没翻的行放回）（后几个用 `AITP_Queue::SCHEDULE`）。
+**cron**：`aitp_daily`（本插件每日清理）、`aitp_queue_tick`、`aitp_audit_tick`、`aitp_autofix_tick`、`aitp_map_tick`、`aitp_purge_tick`、`aitp_queue_sync_tick`（0.7.0）、`aitp_purge_whole`（0.7.0，只能整站清的缓存）、`aitp_month_cut`（0.7.0，一次性：每月上限到了，把重置后还没翻的行放回）、`aitp_agent_purge`（0.8.0，一次性：AI 停手后清缓存、把做完的批次报给站点地图）（后几个用 `AITP_Queue::SCHEDULE`）。
 
 **插件自有钩子**：动作 `aitp_purge_cloudflare`（让 Cloudflare 官方插件整站清一次）、`aitp_repair_checked`（自动修复判定完一批）、`aitp_repair_rolled_back`（一批回滚完，第二个参数是否整批）、`aitp_translated_batch`（tp-engine.php:53）、`aitp_engine_unavailable`（0.7.0，引擎没配好时）、`aitp_purge_urls`（无识别缓存时）；过滤器 `aitp_queue_request`（queue.php:753）、`aitp_github_updates`。
 
 **常量**：`AITP_SITEMAP_OFF`（站点地图同步整个不启动）、`AITP_FILE`、`AITP_ALLOW_INSECURE_ENDPOINT`（允许非 https 接口地址）、`AITP_LOOPBACK_AUTH`（0.7.0，`用户:密码`，站点有 HTTP 基本认证时内部访问带上）。
 
-**后台动作**（D）：admin-post `aitp_test`、`aitp_reset_breaker`、`aitp_clear_failures`、`aitp_review`、`aitp_export_review`、`aitp_export_log`、`aitp_queue`、`aitp_audit`、`aitp_audit_backup`、`aitp_pages`、`aitp_pages_download`、`aitp_sitemap`、`aitp_sitemap_download`；AJAX `aitp_queue_step`、`aitp_audit_step`、`aitp_autofix_step`、`aitp_map_step`、`aitp_sitemap_read`。每个都先查 `manage_options` 再查各自的 nonce。
+**后台动作**（D）：admin-post `aitp_test`、`aitp_reset_breaker`、`aitp_clear_failures`、`aitp_review`、`aitp_export_review`、`aitp_export_log`、`aitp_queue`、`aitp_audit`、`aitp_audit_backup`、`aitp_pages`、`aitp_pages_download`、`aitp_sitemap`、`aitp_sitemap_download`；AJAX `aitp_queue_step`、`aitp_audit_step`、`aitp_autofix_step`、`aitp_map_step`、`aitp_sitemap_read`。每个都先查 `manage_options` 再查各自的 nonce。「自己的 AI」没有新开入口，走首页的 `aitp_home`（`do` = `agent_go` / `agent_pause` / `agent_limit` / `agent_off` / `agent_undo` / `agent_csv`；AJAX `agent_connect` / `agent_step`）。唯一对外的接口是 `aitp/v1/mcp`，靠专用钥匙，见第 9 节。
 
 ## 6. 与 HHG 的边界
 
@@ -373,3 +381,22 @@
 - **数据**：不改 `amss_*` 的表名、列和含义，随时可以换回独立插件。`AITP_Schema::VERSION` 没动。
 - **自动登记只算什么**：页面正文（词典）里的行、复查结果是 `ok`、TP 自己记在这篇文章正文里的页面（`post_parent_id`，不算页面映射见到的；同一段文字在 20 篇以上文章的正文里出现算共用文字，不登记）、正文指纹前后不同。证据写 `aitp-batch-<批次号>`，时间是复查通过的那一刻（重试沿用第一次的时间）。
 - **真实 SEO Pack**：2026-12-19 Codex 在装了真 SEO Pack 的 OKAY 隔离副本上验过（120 份地图逐字节对照通过）。它查出的三处已改：没开 SEO Pack 也启用（补了检查）；独立插件文件还在时 `wp amss` 用不了（和老函数脱钩）；大子图超时（`scan()` 快读）。改完后同一天它复验过（`Codex回复_3`）：三处都通过；网址清单要重写的那一次请求约 209～236 毫秒，Alan 定这一次另算、上限 250 毫秒（见 `docs/站点地图并入方案.md` 末尾）；**修复后自动登记还没在真 SEO Pack 上验过**，留到测试站完整演练时一起看。
+
+## 9. 用自己的 AI 来翻（0.8.0，2026-12-23；产品方案 v1 的 8 项 Alan 全部按建议定）
+
+用户有 ChatGPT / Claude 会员、额度用不完时，让自己电脑上的 Codex 或 Claude Code 来修译文、补译文。插件只开一个接口等它来，不碰会员账号、不发一个请求给 AI 公司、不花 API 的钱；网站用着别的翻译引擎（例如 HHG）也能用。不改表。
+
+- **新增文件**：`core/class-aitp-agent-logic.php`、`wp/class-aitp-agent.php`、`-agent-api.php`、`-admin-agent.php`；测试 `tests/unit/test-agent.php`；本机场景 `agent`（`dev/e2e/scenarios.mjs`，造数据 `dev/e2e/agent-seed.php`）。
+- **改到的原有文件**：主文件、`-plugin.php`、`-settings.php`、`-schema.php`（卸载清单）、`uninstall.php`、`-tasks.php`（`update()`、`first()` 解 JSON）、`-autofix.php`（AI 在干活时「全部修好」不启动）、`-admin.php`、`-admin-home.php`（放卡片、转动作）、`-admin-audit.php`（修复记录里标「自己的 AI」）、`-cli.php`、`-sitemap-feed.php`、`-audit.php`（下面「撤销的先后」）、`admin.js`、`admin.css`。
+- **接口**：JSON-RPC 2.0（MCP，协议版本 `Agent_Logic::PROTOCOLS`），无状态，GET / DELETE 回 405，不收批量。工具四个：`status`、`next`、`submit`（返回里直接带下一包）、`release`。一把钥匙都没有或开关关着时整个地址 404。钥匙不对时握手和列工具照样通，调用时才用人话说「请到首页重新连接」，不给任何网站内容。
+- **钥匙**：`aitp_` + 43 个随机字符，网站只存 SHA-256；最多 5 把；90 天没用、或者连接的人不再是管理员，就失效。放在请求头 `X-AITP-Key`（有的主机会吞掉 `Authorization`，有的登录插件见到不认识的 Bearer 会拒绝整个 REST 请求），也认 `Authorization: Bearer`。
+- **阶段**（`aitp_agent` 的 `phase`）：`trial`（试翻，每包 10 段、语言轮换、不做按规则修）→ 满 50 段 `look`（等人看）→ 点「继续」`rest`（以后不再试翻，`trusted`）→ `limit`（到这次的上限）/ `paused` / `stopped`（连着 3 包不过关）/ `done` → `undoing` → `undone`。做完 24 小时内又有新活，接着算同一轮；超过就开新的一轮（撤销只管这一轮）。
+- **先后**：上次退回来的和没人交的 → 确定翻错的（规则修不了的）→ 没译文的。规则能修的由插件自己修（每次领活顺手修一步，每步最多 300 段）。
+- **不发的**：人工译文、已验收的、TranslatePress 自己不翻的、纯编号 / 尺码 / 日期格式 / 结构化数据 / 纯标签、一条块级译文拆出来的旧行（`block_type = 2`）。
+- **怎么判**：硬毛病退回、写明原因，第 3 次还不过就留给人（`agent_no`，在改动清单末尾）；软毛病退回问一次，再交一样的就收下、进「待复核」；整包当作对错位、一条不写的情况（`judge()`）：第一次交的段里三成以上（至少 3 段）不过关、而且不只是「没翻」这类毛病；或者 10 段以上的包过半不过关；或者三成以上（至少 5 段）不同的原文交来同一句译文。连着 3 包这样就停下，零碎小包里没有可用译文的段累计 10 段也算一包（`tally()`）。同一包重复交认得出来，不会写两遍。
+- **写库**：写锁 → 备份行 → `UPDATE … WHERE 内容没变` → 行变了算「别人已经处理」。每批最多 2,000 段、最多开 6 小时。
+- **撤销的先后**：规则批和 AI 批同时开着、交替写，所以同一段可能先在编号大的批次里改、后在编号小的批次里改。`Audit::newer_batches()` 原来按批次编号判断先后，53 万段真实译文上试撤销，40 段停在中间那一版；现在按备份行的编号判断（谁的备份晚谁后改），还在等别的批次的，`comes_again()` 让这一批最后再来一次。已发布的「全部修好」是规则全修完才轮到 AI，结果不变。
+- **原来没有译文的行**：备份里存 `NULL`，还原也是 `NULL`（以前会还原成空字符串，TranslatePress 见到「空字符串 + 有译文状态」会当成故意留空、不再翻）。
+- **给 AI 的话**：说明用英文写，AI 自己用用户的语言转告；里面提到后台页面名和按钮名的地方是占位，发出去前换成连接人后台里看到的真实名字（`AITP_Agent::named()`）。
+- **速度**（本机，53.3 万段真实译文）：领一包 0.01 秒，交一包 0.5～0.7 秒，撤销 30,365 段 29 秒、六种语言逐段比对 0 差异。瓶颈在 AI 出字的速度。
+- **决策记录**：接 MCP 而不是让用户填会员账号——后者违反 AI 公司的使用条款，也不该由插件保管；四个工具合成「领一包 / 交一包」而不是把词典整个开放——AI 只能碰插件发出去的段，写什么都要过同一套检查；没有做 OAuth——Codex 和 Claude Code 都支持自定义请求头，少一套登录页。

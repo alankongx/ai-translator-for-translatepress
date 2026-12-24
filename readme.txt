@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.7.1
+Stable tag: 0.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -72,6 +72,19 @@ Translations saved earlier by another engine may be misaligned, left in English 
 * Human translations (status "manually translated") are never listed, changed or restored over. No table is emptied, no row deleted, at most 1000 rows per action.
 * WP-CLI: `wp aitp audit scan|status|list|repair|quick-fix|rollback|import|ai-check|dismiss`, `wp aitp autofix status|settings|start|stop|run`, `wp aitp map start|run|stop|status|list|export|clear`, `wp aitp journal start|stop|status|undo|new-rows`. Commands that clear, roll back or undo ask first; without a terminal they need `--yes`.
 
+= Let your own AI do it (0.8.0) =
+
+People with a ChatGPT or Claude membership often have allowance left over. "Let my own AI translate" on the home page connects your own tool — Codex (in the ChatGPT desktop app, on the command line or in an editor) or Claude Code; any other tool that supports MCP servers over HTTP works too — and lets it repair wrong translations and translate what has none. It uses the membership's allowance, not an API key, and needs neither this engine nor a key: it also works while TranslatePress uses another engine.
+
+* Press "Connect my AI", copy the settings into your tool, copy the sentence it is told. The tool then comes to the site for a pack of up to 30 texts at a time, translates them and hands them in, until nothing is left, a limit is reached or your allowance is used up. What is done stays; next time it goes on where it stopped.
+* First what the check calls certainly wrong, then texts without a translation. What a rule can repair is repaired by rule, without the AI.
+* Every translation goes through the same checks as those of the engine. What fails is sent back with the reason; after three tries the text is left for you. A pack whose answers belong to other texts is not used at all.
+* It stops after the first 50 texts and shows ten of them before and after. It goes on when you press the button.
+* Every text is backed up first. "Undo all of it" puts everything back byte for byte; what somebody changed or approved since is kept. All changes can be downloaded as a spreadsheet.
+* The home page only shows this; the work happens in your tool. The plugin never sees your ChatGPT or Claude account.
+* New articles are still translated by the engine TranslatePress uses. Without any engine they wait until your AI comes again.
+* WP-CLI: `wp aitp agent status | connect --tool=codex|claude|other --user=<admin> | go-on | pause | limit <texts> | undo [--yes] | disconnect [<id>]`.
+
 = Sitemap sync (optional) =
 
 With Yoast SEO and TranslatePress SEO Pack active, Settings → AI Translator → Pro tools → Sitemap sync keeps the `<lastmod>` of translated addresses in step with translation fixes. Without those two plugins this part does nothing.
@@ -87,12 +100,13 @@ With Yoast SEO and TranslatePress SEO Pack active, Settings → AI Translator �
 
 * The API key is stored encrypted (libsodium or AES-256-GCM, key derived from the site's secret keys) and is never shown again, put in a URL, logged or sent to the browser. It can also be set in wp-config.php with `define( 'AITP_API_KEY', '…' );`.
 * Requests are made from the server with TLS verification and without following redirects. Custom API addresses must use HTTPS.
-* All admin actions require the `manage_options` capability and a nonce. There is no public endpoint.
+* All admin actions require the `manage_options` capability and a nonce.
+* There is one address for your own AI tool (`/wp-json/aitp/v1/mcp`), and only while a tool is connected; otherwise it answers 404. It asks for a key made for this one purpose: stored as a hash, shown once, valid until it has not been used for 90 days, the person who made it may no longer manage the site, or you disconnect it. With it a tool can fetch texts to translate and hand translations in, nothing else. It can be switched off under Pro tools → All settings.
 
 = Requirements =
 
 * TranslatePress (free or paid) with automatic translation available.
-* An API key for Google Gemini or an OpenAI-compatible service.
+* An API key for Google Gemini or an OpenAI-compatible service — or your own Codex or Claude Code, if you only want existing texts repaired and translated.
 
 == Installation ==
 
@@ -129,11 +143,19 @@ They failed validation or were not reached within the page view's time budget. T
 
 Not by itself. The engine only translates strings TranslatePress sends to it, which are strings without a translation. Old machine translations change only when you ask for it: "Fix them all" on the home page, or under Audit & repair with "Reset selected (backup first)" or "Reset all certainly wrong matching"; they are backed up first and can be rolled back. Manual translations are never sent or changed.
 
+= Can I use my ChatGPT or Claude membership instead of an API key? =
+
+Yes, for what is already on the site: "Let my own AI translate" on the home page. The tool works while you let it run on your computer. New articles are not translated the moment a visitor opens them unless an engine is set up as well.
+
 = Updates =
 
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.8.0 =
+* New: "Let my own AI translate" on the home page. Your own Codex or Claude Code (or another tool that supports MCP) repairs wrong translations and translates what has none, with the allowance of your membership instead of an API key. It works next to any engine, also without one. Every translation passes the same checks, is backed up first and can be undone; it stops after the first 50 texts for you to look at. `wp aitp agent` on the command line.
+* Rollback: when two batches changed the same text, the backups themselves say which change came last, not the numbers of the batches.
 
 = 0.7.1 =
 * The check no longer takes good Japanese and Arabic post titles for "source language left in translation" when the translation is stored inside the same escaped wrapper as the original (779 of 4,145 "certainly wrong" rows on one real site, all of them false alarms). Damage inside such a title is still found.
