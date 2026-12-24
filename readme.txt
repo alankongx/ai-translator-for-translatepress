@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.7.0
+Stable tag: 0.7.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -134,6 +134,11 @@ Not by itself. The engine only translates strings TranslatePress sends to it, wh
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.7.1 =
+* The check no longer takes good Japanese and Arabic post titles for "source language left in translation" when the translation is stored inside the same escaped wrapper as the original (779 of 4,145 "certainly wrong" rows on one real site, all of them false alarms). Damage inside such a title is still found.
+* A Greek letter standing alone is a symbol: "Delta E" written "ΔE", or "beta-titanium" written "βチタン", is accepted, both in the check and when a new translation arrives.
+* After the update a finished check is repeated by itself in the background (read-only, free).
 
 = 0.7.0 =
 * New: a home page for people who are not technical. Three steps on one page to start (connect the AI service with a test per language, a pre-launch check, the switch), then three figures: translated today, spent this month (from a price list under Pro tools → Settings), pages in other languages not finished (count, finish now, pause). The seven tabs of 0.6 stay at their addresses as "Pro tools".

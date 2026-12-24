@@ -634,8 +634,9 @@ final class AITP_Audit_Logic {
 	 * every translated post title would look as if its tags were wrong (real site, 2026-12:
 	 * 5,740 of 9,075 "certainly wrong" rows, all of them false alarms).
 	 *
-	 * Only for this wrapper, and only when the translation has real tags and no escaped ones: a
-	 * translation that lost its tags, or has other tags, is still found.
+	 * Only for this wrapper, and only when the translation has real tags and no escaped ones, or
+	 * exactly the original's escaped wrapper (then both are compared without it; real site,
+	 * 2026-12: 779 of 4,145): a translation that lost its tags, or has other tags, is still found.
 	 *
 	 * @param string $original   Original text.
 	 * @param string $translated Stored translation.
@@ -643,6 +644,13 @@ final class AITP_Audit_Logic {
 	 */
 	public static function as_stored( $original, $translated ) {
 		$tag = '~&(?:lt|\#0*60|\#x0*3c);/?[a-z]~i';
+		// Both with the same escaped wrapper: compare what is inside. Its own words ("trp", "post",
+		// "container") would count as source text left in a Japanese or Arabic title.
+		$esc = '~&(?:lt|\#0*60|\#x0*3c);/?trp-post-container\b(?:(?!&(?:lt|gt|\#0*6[02]|\#x0*3[ce]);)[^<>])*&(?:gt|\#0*62|\#x0*3e);~i';
+		if ( preg_match_all( $esc, $original, $a ) && preg_match_all( $esc, $translated, $b )
+			&& array_map( array( 'AITP_Text', 'decode_entities' ), $a[0] ) === array_map( array( 'AITP_Text', 'decode_entities' ), $b[0] ) ) {
+			return array( (string) preg_replace( $esc, '', $original ), (string) preg_replace( $esc, '', $translated ) );
+		}
 		if ( stripos( $original, 'trp-post-container' ) !== false && preg_match( $tag, $original ) && ! preg_match( $tag, $translated ) && preg_match( '~</?[a-z]~i', $translated ) ) {
 			$original = AITP_Text::decode_entities( $original );
 		}

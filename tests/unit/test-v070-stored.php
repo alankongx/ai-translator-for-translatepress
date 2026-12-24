@@ -33,6 +33,29 @@ test( 'stored rows: real damage in a post title is still found', function () {
 	ok( stored( 'Read <a href="/faq">our FAQ</a> first', 'Lisez d’abord notre FAQ' ) !== '', 'real tags lost' );
 } );
 
+test( 'stored rows: a title inside the same escaped wrapper is compared without it', function () {
+	$src = 'How to Develop Exclusive Kids Sunglasses for Your Own Brand?';
+	eq( '', stored( post_title( $src ), post_title( '自社ブランド専用の子供用サングラスを開発する方法は？' ), 'ja' ), 'ja' );
+	eq( '', stored( post_title( $src ), post_title( 'كيف تطوّر نظارات شمسية حصرية للأطفال لعلامتك التجارية؟' ), 'ar' ), 'ar' );
+	// Real damage inside it is still found.
+	ok( strpos( stored( post_title( $src ), post_title( $src ), 'ja' ), 'untranslated' ) !== false, 'left in English' );
+	ok( strpos( stored( post_title( 'How we develop exclusive kids sunglasses for your own brand' ), post_title( '自社 develop exclusive kids sunglasses for your own brand の方法' ), 'ja' ), 'english_residue' ) !== false, 'half English' );
+	eq( 'a:protected_pattern_missing,code_changed', stored( post_title( 'OK-NEW08' ), post_title( 'OK-NUEVO08' ), 'es_MX' ), 'product code' );
+	// A wrapper for another post, or a broken one, is not "the same".
+	$other = str_replace( '2506', '2507', post_title( '自社ブランド専用の子供用サングラスを開発する方法は？' ) );
+	ok( stored( post_title( $src ), $other, 'ja' ) !== '', 'another post' );
+	ok( stored( post_title( $src ), str_replace( '&lt;/trp-post-container&gt;', '', post_title( '自社ブランド専用の子供用サングラスを開発する方法は？' ) ), 'ja' ) !== '', 'not closed' );
+} );
+
+test( 'stored rows: a Greek letter alone is a symbol, Greek words are not', function () {
+	eq( '', stored( 'Delta E measurement', '色差（ΔE）の測定', 'ja' ) );
+	eq( '', stored( 'TR90; beta-titanium optional', 'TR90。βチタンも選択可', 'ja' ) );
+	eq( '', stored( 'Set a Delta E tolerance.', 'Définissez une tolérance ΔE.' ) );
+	ok( strpos( stored( 'Lenses for children', 'Φακοί για παιδιά', 'ja' ), 'foreign_script' ) !== false );
+	ok( strpos( stored( 'Hold and grip tips', 'イヤー आढळ / グリップチップ', 'ja' ), 'foreign_script' ) !== false );
+	eq( '', stored( 'Delta E measurement', 'Μέτρηση ΔE', 'el' ) );
+} );
+
 test( 'stored rows: a changed product code is certainly wrong, one inside a sentence is for a person', function () {
 	eq( 'a:protected_pattern_missing,code_changed', stored( post_title( 'OK-NEW08' ), post_title( 'OK-NUEVO08', false ), 'es_MX' ) );
 	ok( strpos( stored( post_title( 'OK-11092' ), post_title( 'حسناً-11092', false ), 'ar' ), 'a:' ) === 0 );

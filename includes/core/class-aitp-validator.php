@@ -343,6 +343,10 @@ final class AITP_Validator {
 			if ( $identical && $short && ! in_array( $script, $si['scripts'], true ) ) {
 				continue;
 			}
+			// Greek letters standing alone are symbols: "Delta E" as "ΔE", "beta-titanium" as "βチタン".
+			if ( $script === 'Greek' && ! preg_match( '~\p{Greek}\p{M}*\p{Greek}~u', $t_an ) ) {
+				continue;
+			}
 			if ( empty( $s_scripts[ $script ] ) ) {
 				$hard[]                    = 'foreign_script';
 				$details['foreign_script'] = $script;

@@ -1086,8 +1086,9 @@ const S = {
 		const rj3 = h( 'find', 'ja', SJ );
 		const qok = h( 'queue' ).rows.find( ( r ) => r.url === pg.ja.url ) || {};
 		opt( 'aitp_e2e_visit_log', 0 );
-		// The other scenarios count the pages of the site: remove the two test pages again.
-		ev( 'foreach ($in as $id) wp_delete_post((int) $id, true); echo wp_json_encode(array("ok" => 1));', [ pg.ja.id, pg.ar.id ] );
+		// The other scenarios count the pages of the site, and look for texts on the pages known to
+		// show them: remove the two test pages again, and what is noted about them.
+		ev( 'global $wpdb; foreach ($in as $id) wp_delete_post((int) $id, true); foreach (array("pagemap","pagestr") as $t) $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_$t"); echo wp_json_encode(array("ok" => 1));', [ pg.ja.id, pg.ar.id ] );
 		record( 'signature: valid visits work again afterwards', { row: [ rj3.status ], queue: [ qok.status, qok.note ] }, {
 			translated_again: rj3.status === '1',
 			queue_done: qok.status === 'done' && qok.note === '',
@@ -1852,7 +1853,7 @@ const S = {
 		record( 'batch3: old batch records move to their table, tiers filled', mig, {
 			all_250_moved: mig.rows === 250 && mig.created === '2020-09-13 12:26:41' && mig.auto === 0,
 			existing_record_kept: mig.kept === 'table' && mig.kept_reset === 7,
-			option_copied_not_deleted: mig.option_left === true && mig.version === '10',
+			option_copied_not_deleted: mig.option_left === true && mig.version === '11',
 			tiers_filled_the_same: mig.tiers > 0 && mig.tiers_same === mig.tiers,
 		} );
 
@@ -3160,6 +3161,9 @@ const S = {
 		setOpt( { month_cap: '' } );
 		const h1 = await page();
 		const t1 = text( h1 );
+		// The good translations of the first visit are still in the cache: without this the AI is
+		// not asked at all (on a real site the wrong ones come from another engine).
+		ev( 'global $wpdb; $wpdb->query("TRUNCATE {$wpdb->prefix}aitp_cache"); echo "{}";' );
 		await mockResetOnly();
 		await post( h1, { do: 'fixall' } );
 		const first = ev( 'AITP_Autofix::step(20); $s = AITP_Autofix::state(); echo wp_json_encode(array("status" => $s["status"], "quick" => $s["quick"], "batch" => $s["batch"] ? (int) $s["batch"]["id"] : 0, "fx" => AITP_Fixall::get(), "stage" => AITP_Fixall::stage()));' );
@@ -3245,7 +3249,7 @@ const S = {
 		const ends = run( 'while (AITP_Audit::step(20)["result"] === "running"); echo "{}";' );
 		const s1 = run( S9 );
 		record( 'old results: checked again after the update, false alarms go, real ones stay', { seed, up, s1 }, {
-			starts_by_itself: up.db === '10' && up.status === 'running' && up.cron === true,
+			starts_by_itself: up.db === '11' && up.status === 'running' && up.cron === true,
 			stopped_repair_can_still_be_undone: seed.stage === 'stopped' && up.stage === 'stopped' && s1.stage === 'stopped',
 			given_up_rows_stay_marked: s1.codes.some( ( c ) => c.startsWith( seed.ids.tried + ':a:' ) && c.endsWith( ',auto_retried' ) ) && ! ( s1.wrong.fr_FR > 3 ),
 			ai_findings_stay: s1.codes.includes( seed.ids.ai + ':a:shared_translation,ai_mismatch' ) && s1.codes.includes( seed.ids.ai_too + ':a:protected_pattern_missing,ai_mismatch' ),
@@ -3268,14 +3272,14 @@ const S = {
 		const off = run( 'echo wp_json_encode(array("db" => get_option("aitp_db_version"), "status" => AITP_Audit::state()["status"], "due" => (bool) get_option("aitp_recheck")));' );
 		wp( 'plugin', 'activate', 'translatepress-multilingual' );
 		const on = run( 'AITP_Audit::recheck_due(); $s = AITP_Audit::state(); $n = count($s["tables"]); $s["ti"] = 3; $s["phase"] = "rows"; update_option("aitp_audit_state", $s, false); AITP_Audit::recheck(); $r = AITP_Audit::state(); while (AITP_Audit::step(20)["result"] === "running"); echo wp_json_encode(array("status" => $s["status"], "tables" => $n, "due" => (bool) get_option("aitp_recheck"), "again" => $r["ti"], "end" => AITP_Audit::state()["status"]));' );
-		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '10' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
+		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '11' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
 		// Another request in the middle of a step: not started over under its feet, but with the next step.
 		const busy = run( 'global $wpdb; $s = AITP_Audit::state(); $s["started"] = 1; $s["status"] = "running"; $s["ti"] = 3; update_option("aitp_audit_state", $s, false); $wpdb->insert($wpdb->options, array("option_name" => "aitp_audit_lock", "option_value" => (time() + 60) . "|other||" . time(), "autoload" => "no")); AITP_Audit::recheck(); $o = array("due" => (bool) get_option("aitp_recheck"), "started" => AITP_Audit::state()["started"], "ti" => AITP_Audit::state()["ti"]); $wpdb->delete($wpdb->options, array("option_name" => "aitp_audit_lock")); AITP_Audit::tick(); while (AITP_Audit::step(20)["result"] === "running"); $o["due_after"] = (bool) get_option("aitp_recheck"); $o["started_after"] = AITP_Audit::state()["started"]; $o["end"] = AITP_Audit::state()["status"]; echo wp_json_encode($o);' );
 		record( 'old results: a step of another request is not disturbed', { busy }, { waits: busy.due === true && busy.started === 1 && busy.ti === 3, next_step_starts_over: busy.due_after === false && busy.started_after > 1 && busy.end === 'done' } );
 		// A repair that is only paused keeps its rows and its card.
 		run( 'update_option("aitp_fixall", array("since" => time() - 900, "phase" => "rest", "wrong" => 2, "fixed" => 1, "still" => 0, "cdn" => "", "undone" => 0), false); $s = AITP_Autofix::state(); $s["status"] = "stopped"; $s["reason"] = "manual"; update_option("aitp_autofix_state", $s, false); update_option("aitp_db_version", "8", false); echo "{}";' );
 		const paused = run( S9 );
-		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '10' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
+		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '11' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
 		run( `global $wpdb; ${ T } delete_option("aitp_fixall"); delete_option("aitp_recheck"); delete_option("aitp_autofix_state"); $wpdb->query("DELETE FROM $t WHERE id IN (${ Object.values( seed.ids ).join() })"); $wpdb->query("DELETE FROM $a"); echo "{}";` );
 		// "Out of time" holds a text back for visitors only, and is not a refusal of the AI.
 		const late = run( `$k = array(); foreach (array("deferred" => "Text that ran out of time", "too_short" => "Text the AI got wrong") as $why => $x) { $k[$why] = AITP_Translator::failure_key($x, "en_US", "fr_FR"); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); }
