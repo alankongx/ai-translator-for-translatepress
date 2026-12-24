@@ -79,6 +79,7 @@ final class AITP_Agent {
 			'back'       => 0,       // Times a translation was sent back.
 			'gave_up'    => 0,       // Texts left for a person.
 			'bad'        => 0,       // Packs in a row with too many refused texts.
+			'poor'       => 0,       // Refused texts in packs too small to tell (AITP_Agent_Logic::tally()).
 			'day'        => array( 'd' => '', 'n' => 0 ),
 			'batch'      => 0,       // Backup batch being filled, its rows; all batches of the run.
 			'batch_n'    => 0,
@@ -1038,6 +1039,20 @@ final class AITP_Agent {
 	 * ----------------------------------------------------------------------------------- */
 
 	/**
+	 * Count a pack; too many bad ones in a row stop the AI.
+	 *
+	 * @param array $s State.
+	 * @param array $j See AITP_Agent_Logic::tally().
+	 */
+	private static function tally( array &$s, array $j ) {
+		list( $s['bad'], $s['poor'] ) = AITP_Agent_Logic::tally( (int) $s['bad'], (int) $s['poor'], $j );
+		if ( $s['bad'] >= AITP_Agent_Logic::BAD_PACKS && in_array( $s['phase'], array( 'trial', 'rest' ), true ) ) {
+			$s['phase'] = 'stopped';
+			self::close_batch( $s );
+		}
+	}
+
+	/**
 	 * @param array $s    State.
 	 * @param array $k    Key entry.
 	 * @param array $args pack, translations, last.
@@ -1062,6 +1077,7 @@ final class AITP_Agent {
 		}
 		$e = AITP_Agent_Logic::entries( isset( $args['translations'] ) ? $args['translations'] : null );
 		if ( ! $e['given'] ) {
+			self::tally( $s, array( 'bad' => false, 'good' => false, 'none' => count( $list ) ) );
 			return array( 'error' => true, 'saved' => 0, 'say' => 'No translation could be read. Hand in "translations" as a list like [{"id": "123", "text": "…"}], with the ids of the pack.' );
 		}
 		$lang  = reset( $list )['l'];
@@ -1146,11 +1162,9 @@ final class AITP_Agent {
 		$s['off'][ $lang ] = ( isset( $s['off'][ $lang ] ) ? (int) $s['off'][ $lang ] : 0 ) + $new;
 		$today             = wp_date( 'Y-m-d' );
 		$s['day']          = array( 'd' => $today, 'n' => $n + ( $s['day']['d'] === $today ? (int) $s['day']['n'] : 0 ) );
-		$s['bad'] = $j['bad'] ? (int) $s['bad'] + 1 : ( $j['good'] ? 0 : (int) $s['bad'] );
+		self::tally( $s, $j );
 		if ( in_array( $s['phase'], array( 'trial', 'rest' ), true ) ) {
-			if ( $s['bad'] >= AITP_Agent_Logic::BAD_PACKS ) {
-				$s['phase'] = 'stopped';
-			} elseif ( $s['phase'] === 'trial' && $s['fixed'] + $s['added'] >= AITP_Agent_Logic::TRIAL ) {
+			if ( $s['phase'] === 'trial' && $s['fixed'] + $s['added'] >= AITP_Agent_Logic::TRIAL ) {
 				$s['phase'] = 'look';
 			} elseif ( $s['limit'] && $s['leg'] >= $s['limit'] ) {
 				$s['phase'] = 'limit';

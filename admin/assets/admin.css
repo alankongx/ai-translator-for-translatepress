@@ -144,7 +144,7 @@
 .aitp-home .aitp-agent-connect[hidden] { display: none; }
 .aitp-home .aitp-agent-connect:focus { outline: none; }
 .aitp-home .aitp-agent-connect ul.ul-disc, .aitp-home .aitp-agent-more ul { list-style: disc; margin: 4px 0 12px 20px; }
-.aitp-home .aitp-copy-box textarea { max-width: 100%; box-sizing: border-box; }
+.aitp-home .aitp-copy-box textarea { max-width: 100%; box-sizing: border-box; field-sizing: content; }
 .aitp-home .aitp-copy-box p { margin: 4px 0 12px; }
 .aitp-home .aitp-agent-samples { margin: 8px 0 12px; }
 .aitp-home .aitp-agent-samples td, .aitp-home .aitp-agent-samples th { vertical-align: top; overflow-wrap: anywhere; }

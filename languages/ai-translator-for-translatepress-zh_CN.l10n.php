@@ -1272,7 +1272,7 @@ return array (
     '(none)' => '（没有）',
     'An AI tool tried to connect %s ago with a key this site does not know (any more). Connect again and replace the old settings in the tool with the new ones.' => '%s前有一个 AI 工具来连，但它的钥匙不对（或已作废）。请点「重新连接」，用新的那段配置换掉工具里旧的那段。',
     'The site is repairing translations itself at the moment; your AI has to wait until that is finished.' => '网站自己正在修译文，你的 AI 要等它修完才能开始。',
-    '%s texts did not pass the checks after several tries. Nothing was changed there; they are at the end of the list of changes, for you to look at.' => '有 %s 段试了几次都没通过检查，保持原样没动；它们列在「下载全部改动」那张表的最后，请你看一下。',
+    '%s texts are left for you: after several tries there was no translation that passed the checks, or your AI found the old one right. Nothing was changed there; they are at the end of the list of changes.' => '有 %s 段留给你看：试了几次都没有能通过检查的译文，或者你的 AI 认为原来的译文没错。这些都保持原样没动，列在「下载全部改动」那张表的最后。',
     '%s more were repaired by a simple rule, without any AI.' => '另有 %s 条按规则就能修好，已经修了，没用 AI。',
     'Connect my AI' => '连接我的 AI',
     'This needs JavaScript in your browser.' => '这一步需要浏览器开启 JavaScript。',

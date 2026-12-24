@@ -3394,7 +3394,7 @@ const S = {
 			larger_packs: q1.items.length > 10 && q1.items.length <= 30,
 			rules_first: s3.rule >= 1,
 			empty_answer_refused: q1again.isError === true && q1again.saved === 0,
-			nothing_saved: shifted.saved === 0 && s4.fixed + s4.added === 50 && s4.bad === 1,
+			nothing_saved: shifted.saved === 0 && s4.fixed + s4.added === 50 && s4.bad === 2, // The empty answer counts, too.
 			all_come_back: shifted.next && shifted.next.items.length === q1.items.length && shifted.next.items.every( ( i ) => texts.includes( i.text ) && /ids|English|lost|missing|short|long|./.test( i.note || '' ) ) && shifted.next.pack !== q1.pack,
 		} );
 		// One forgotten, one with a lost link or number, one unknown id, one given twice; and the same call again.
@@ -3508,13 +3508,26 @@ const S = {
 			l1 = lim.next || {};
 		}
 		const hl = await page();
+		// One text at a time is left before the next stop: nonsense must not go on for ever there either.
+		await post( { do: 'agent_go' } );
+		await tool( key, 'submit', { pack: ( l1 = await tool( key, 'next' ) ).pack, translations: good( l1 ).slice( 0, 11 ) } );
+		const one = { calls: 0, sizes: new Set(), saved: 0 };
+		for ( l1 = await tool( key, 'next' ); l1.pack && one.calls < 60; one.calls++ ) {
+			one.sizes.add( l1.items.length );
+			const r = await tool( key, 'submit', { pack: l1.pack, translations: l1.items.map( ( i ) => ( { id: i.id, text: '' } ) ) } );
+			one.saved += r.saved;
+			l1 = r.next || {};
+		}
+		const s7b = st();
+		await post( { do: 'agent_go' } );
 		await post( { do: 'agent_limit', limit: '' } );
 		const l2 = await tool( key, 'next' );
 		await post( { do: 'agent_pause' } );
 		const hp = await page();
 		const paused = await tool( key, 'submit', { pack: l2.pack, translations: good( l2 ) } );
 		const none2 = await tool( key, 'next' );
-		record( 'own AI: a limit, and a pause', { got, lim, stage: stage( hl ), paused, none2 }, {
+		record( 'own AI: a limit, and a pause', { got, lim, stage: stage( hl ), one: { ...one, sizes: [ ...one.sizes ] }, phase: s7b.phase, paused, none2 }, {
+			nonsense_one_by_one_stops_too: one.sizes.size === 1 && one.sizes.has( 1 ) && one.calls === 30 && one.saved === 0 && s7b.phase === 'stopped',
 			all_tries_anew_after_a_stop: anew.gave_up === 0 && anew.tasks === 0,
 			stops_at_the_limit: got === 12 && lim.stop === true && stage( hl ) === 'limit',
 			goes_on_without_it: !! l2.pack,

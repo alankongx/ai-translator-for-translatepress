@@ -360,10 +360,11 @@ TXT;
 	 * @param array          $si    Source language info.
 	 * @param array          $ti    Target language info.
 	 * @param callable|null  $clean What TranslatePress makes of a translation when it stores it.
-	 * @return array{rows:array<string,array{state:string,text:string,codes:string[],why:string,flags:string[]}>,shifted:bool,bad:bool,good:bool,partly:bool}
+	 * @return array{rows:array<string,array{state:string,text:string,codes:string[],why:string,flags:string[]}>,shifted:bool,bad:bool,good:bool,partly:bool,none:int}
 	 *         state: ok | ask (soft findings, not asked about yet) | back (refused) | missing.
 	 *         shifted: nothing of it may be saved. bad: it counts towards stopping. good: most of it
 	 *         was fine, the count starts anew. partly: less than half of the pack was handed in.
+	 *         none: texts without a usable answer.
 	 */
 	public static function judge( AITP_Validator $v, array $items, array $given, array $si, array $ti, $clean = null ) {
 		$rows  = array();
@@ -428,7 +429,25 @@ TXT;
 			}
 		}
 		$bad = $shifted || $many( $fail );
-		return array( 'rows' => $rows, 'shifted' => $shifted, 'bad' => $bad, 'good' => ! $bad && $had && 2 * $fail[0] < $had, 'partly' => 2 * $had < count( $items ) );
+		return array( 'rows' => $rows, 'shifted' => $shifted, 'bad' => $bad, 'good' => ! $bad && $had && 2 * $fail[0] < $had, 'partly' => 2 * $had < count( $items ), 'none' => count( $items ) - $had + $fail[0] );
+	}
+
+	/**
+	 * Whether this AI cannot do it, counted from pack to pack. Packs too small to tell (one text at
+	 * a time before a stop), or without any answer that can be used, are put together until there
+	 * are enough texts: however an AI fails, it must not go on for ever at the owner's expense.
+	 *
+	 * @param int   $bad  Bad packs in a row so far.
+	 * @param int   $poor Texts without a usable answer since, in packs that were neither bad nor good.
+	 * @param array $j    judge(), or its bad, good and none.
+	 * @return int[] The new numbers: bad, poor.
+	 */
+	public static function tally( $bad, $poor, array $j ) {
+		if ( $j['good'] ) {
+			return array( 0, 0 );
+		}
+		$poor += $j['none'];
+		return $j['bad'] || $poor >= self::BAD_MIN ? array( $bad + 1, 0 ) : array( $bad, $poor );
 	}
 
 	/**

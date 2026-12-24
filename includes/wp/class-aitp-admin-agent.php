@@ -133,7 +133,7 @@ final class AITP_Admin_Agent {
 				} else {
 					$scan = self::todo_line( $todo, $audit );
 				}
-				$b    = array( 'scan' => $scan, 'reconnect' => true, 'off' => true );
+				$b    = array( 'scan' => $scan, 'reconnect' => true, 'off' => $last ? $last['id'] : '', 'csv' => true, 'undo' => true );
 				$live = $live ? $live : 4000;
 				break;
 			case 'resume':
@@ -201,7 +201,7 @@ final class AITP_Admin_Agent {
 				/* translators: %s: number of packs */
 				echo '<p>' . esc_html( sprintf( __( 'It happened %s times in a row, so it stopped to be safe. None of the refused translations was put on the site. Choose a stronger model in your AI tool, or let it think longer, then go on.', 'ai-translator-for-translatepress' ), number_format_i18n( AITP_Agent_Logic::BAD_PACKS ) ) ) . '</p>';
 				self::tiles( $s, $todo );
-				$b = array( 'go' => __( 'Go on', 'ai-translator-for-translatepress' ), 'csv' => (bool) $done, 'undo' => (bool) $done );
+				$b = array( 'go' => __( 'Go on', 'ai-translator-for-translatepress' ), 'csv' => true, 'undo' => true );
 				break;
 			case 'done':
 				/* translators: %s: number of texts */
@@ -215,7 +215,8 @@ final class AITP_Admin_Agent {
 				if ( $keys && $s['phase'] === 'done' ) {
 					echo '<p>' . esc_html__( 'When new articles need translating, just tell your AI to start again.', 'ai-translator-for-translatepress' ) . '</p>';
 				}
-				$b = array( 'connect' => ! $keys, 'scan' => ! $keys && self::todo_line( $todo, $audit ), 'csv' => (bool) AITP_Agent::changed( $s ), 'undo' => (bool) AITP_Agent::changed( $s ) );
+				$b    = array( 'connect' => ! $keys, 'scan' => ! $keys && self::todo_line( $todo, $audit ), 'csv' => true, 'undo' => true );
+				$live = ! $live && $keys ? 15000 : $live; // It may be told to start again while the page is open.
 				break;
 			case 'undoing':
 				$n   = count( (array) $s['undo']['left'] );
@@ -239,7 +240,7 @@ final class AITP_Admin_Agent {
 				break;
 		}
 		self::notes( $s, $keys, $stage );
-		self::buttons( $b, $keys, $who, $done );
+		self::buttons( $b, $keys, $who, $s );
 		if ( $keys && ! in_array( $stage, array( 'undoing', 'waiting' ), true ) ) {
 			self::more( $s, $keys, $stage );
 		}
@@ -347,7 +348,7 @@ final class AITP_Admin_Agent {
 		}
 		if ( (int) $s['gave_up'] && $stage !== 'undone' ) {
 			/* translators: %s: number of texts */
-			echo '<p>' . esc_html( sprintf( __( '%s texts did not pass the checks after several tries. Nothing was changed there; they are at the end of the list of changes, for you to look at.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['gave_up'] ) ) ) . '</p>';
+			echo '<p>' . esc_html( sprintf( __( '%s texts are left for you: after several tries there was no translation that passed the checks, or your AI found the old one right. Nothing was changed there; they are at the end of the list of changes.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['gave_up'] ) ) ) . '</p>';
 		}
 		if ( (int) $s['rule'] && ! in_array( $stage, array( 'undone', 'undoing' ), true ) ) {
 			/* translators: %s: number of texts */
@@ -356,12 +357,13 @@ final class AITP_Admin_Agent {
 	}
 
 	/**
-	 * @param array   $b    Which buttons: go (label), connect, scan, reconnect, pause, csv, undo, off.
+	 * @param array   $b    Which buttons: go (label), connect, scan, reconnect, pause, csv and undo (where there is something), off (key id).
 	 * @param array[] $keys Connected tools.
 	 * @param string  $who  Name of the tool at work.
-	 * @param int     $done Texts done.
+	 * @param array   $s    State.
 	 */
-	private static function buttons( array $b, array $keys, $who, $done ) {
+	private static function buttons( array $b, array $keys, $who, array $s ) {
+		$changed = AITP_Agent::changed( $s );
 		echo '<div class="aitp-agent-buttons">'; // Not a paragraph: browsers close that before a form.
 		if ( ! empty( $b['connect'] ) ) {
 			echo '<button type="button" class="button button-primary aitp-agent-open" aria-expanded="false" aria-controls="aitp-agent-connect">' . esc_html__( 'Connect my AI', 'ai-translator-for-translatepress' ) . '</button> <noscript>' . esc_html__( 'This needs JavaScript in your browser.', 'ai-translator-for-translatepress' ) . '</noscript>';
@@ -378,19 +380,19 @@ final class AITP_Admin_Agent {
 			AITP_Admin_Home::action_button( 'agent_pause', __( 'Pause', 'ai-translator-for-translatepress' ), 'button' );
 			echo ' ';
 		}
-		if ( ! empty( $b['csv'] ) && $done ) {
+		if ( ! empty( $b['csv'] ) && ( $changed || (int) $s['gave_up'] ) ) {
 			AITP_Admin_Home::action_button( 'agent_csv', __( 'Download all changes', 'ai-translator-for-translatepress' ), 'button' );
 			echo ' ';
 		}
-		if ( ! empty( $b['undo'] ) && $done ) {
+		if ( ! empty( $b['undo'] ) && $changed ) {
 			AITP_Admin_Home::action_button( 'agent_undo', __( 'Undo all of it', 'ai-translator-for-translatepress' ), 'button', array(), __( 'Put every text your AI changed back as it was before? What somebody changed or approved since then is kept.', 'ai-translator-for-translatepress' ) );
 			echo ' ';
 		}
 		if ( ! empty( $b['reconnect'] ) ) {
 			echo '<button type="button" class="button aitp-agent-open" aria-expanded="false" aria-controls="aitp-agent-connect">' . esc_html__( 'Connect again', 'ai-translator-for-translatepress' ) . '</button> ';
 		}
-		if ( ! empty( $b['off'] ) && $keys ) {
-			AITP_Admin_Home::action_button( 'agent_off', __( 'Cancel', 'ai-translator-for-translatepress' ), 'button-link', array( 'id' => count( $keys ) === 1 ? $keys[0]['id'] : '' ) );
+		if ( ! empty( $b['off'] ) ) {
+			AITP_Admin_Home::action_button( 'agent_off', __( 'Cancel', 'ai-translator-for-translatepress' ), 'button-link', array( 'id' => $b['off'] ) ); // Only the one that is waited for.
 		}
 		echo '</div>';
 		if ( ! empty( $b['go'] ) && $keys ) {

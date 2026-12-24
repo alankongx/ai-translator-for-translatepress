@@ -313,3 +313,30 @@ test( 'agent: an answer that was cut off', function () {
 	eq( false, $j['partly'] );
 	eq( true, $j['good'] );
 } );
+
+test( 'agent: however an AI fails, it stops in the end', function () {
+	$run = function ( array $packs ) {
+		list( $bad, $poor, $n ) = array( 0, 0, 0 );
+		foreach ( $packs as $j ) {
+			$n++;
+			list( $bad, $poor ) = AITP_Agent_Logic::tally( $bad, $poor, $j );
+			if ( $bad >= AITP_Agent_Logic::BAD_PACKS ) {
+				return $n;
+			}
+		}
+		return 0;
+	};
+	$long = 'Our frames are tested by hand before shipping to you.';
+	$no   = agent_judge( array( 1 => array( $long, 'Oui.' ) ) );
+	eq( array( false, false, 1 ), array( $no['bad'], $no['good'], $no['none'] ), 'one text alone says nothing' );
+	eq( 30, $run( array_fill( 0, 99, $no ) ), 'but thirty of them do' );
+	// Only ids that are not in the pack: nothing is answered.
+	$none = agent_judge( array_fill( 1, 12, array( $long, null ) ) );
+	eq( array( false, false, 12 ), array( $none['bad'], $none['good'], $none['none'] ) );
+	eq( 3, $run( array_fill( 0, 9, $none ) ) );
+	// Each time one of them right: it gets on, slowly.
+	$ok = agent_judge( array( 1 => array( 'Read more', 'En savoir plus' ) ) );
+	eq( true, $ok['good'] );
+	eq( 0, $run( array_merge( ...array_fill( 0, 20, array( $no, $no, $no, $ok ) ) ) ) );
+	eq( 3, $run( array_fill( 0, 9, agent_judge( array_fill( 1, 12, array( $long, 'Oui.' ) ) ) ) ) );
+} );

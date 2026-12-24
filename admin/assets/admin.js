@@ -195,19 +195,25 @@
 	// Repair card: move the check or the repair on while the page is open, then redraw it.
 	var cfg = window.aitpHome;
 	var say = document.getElementById( 'aitp-fix-say' );
-	function tick() {
+	function post( what, more ) {
+		var d = new FormData();
+		d.append( 'action', 'aitp_home' );
+		d.append( '_ajax_nonce', cfg.nonce );
+		d.append( 'do', what );
+		Object.keys( more || {} ).forEach( function ( k ) {
+			d.append( k, more[ k ] );
+		} );
+		return fetch( cfg.ajax, { method: 'POST', body: d, credentials: 'same-origin' } ).then( function ( r ) {
+			return r.json();
+		} );
+	}
+	// once: the other card changed what this one counts (not needed while this one is live).
+	function tick( once ) {
 		var card = document.getElementById( 'aitp-fix' );
-		if ( ! cfg || ! card || card.getAttribute( 'data-live' ) !== '1' ) {
+		if ( ! cfg || ! card || ( card.getAttribute( 'data-live' ) === '1' ) === ( once === true ) ) {
 			return;
 		}
-		var body = new FormData();
-		body.append( 'action', 'aitp_home' );
-		body.append( '_ajax_nonce', cfg.nonce );
-		body.append( 'do', 'fix_step' );
-		fetch( cfg.ajax, { method: 'POST', body: body, credentials: 'same-origin' } )
-			.then( function ( r ) {
-				return r.json();
-			} )
+		post( 'fix_step' )
 			.then( function ( j ) {
 				if ( ! j || ! j.success ) {
 					throw new Error( 'bad response' );
@@ -232,6 +238,10 @@
 			} );
 	}
 	setTimeout( tick, 1000 );
+	if ( cfg ) { // For the card below.
+		cfg.post = post;
+		cfg.fix = tick;
+	}
 
 	// "Copy these addresses" (for a CDN cache).
 	document.addEventListener( 'click', function ( e ) {
@@ -507,18 +517,6 @@
 	function card() {
 		return document.getElementById( 'aitp-agent' );
 	}
-	function post( what, more ) {
-		var d = new FormData();
-		d.append( 'action', 'aitp_home' );
-		d.append( '_ajax_nonce', cfg.nonce );
-		d.append( 'do', what );
-		Object.keys( more || {} ).forEach( function ( k ) {
-			d.append( k, more[ k ] );
-		} );
-		return fetch( cfg.ajax, { method: 'POST', body: d, credentials: 'same-origin' } ).then( function ( r ) {
-			return r.json();
-		} );
-	}
 	function plan( now ) {
 		clearTimeout( timer );
 		var wait = parseInt( card().getAttribute( 'data-live' ), 10 );
@@ -557,7 +555,7 @@
 			timer = setTimeout( tick, 3000 );
 			return;
 		}
-		post( 'agent_step' ).then( function ( j ) {
+		cfg.post( 'agent_step' ).then( function ( j ) {
 			if ( ! j || ! j.success ) {
 				throw new Error( 'bad response' );
 			}
@@ -569,8 +567,9 @@
 			keep( c, next );
 			c.remove();
 			// Only what changed for good is read out, not every count.
-			if ( say && next.getAttribute( 'data-stage' ) !== c.getAttribute( 'data-stage' ) ) {
+			if ( next.getAttribute( 'data-stage' ) !== c.getAttribute( 'data-stage' ) ) {
 				say.textContent = next.getAttribute( 'data-say' );
+				cfg.fix( true );
 			}
 			next.querySelectorAll( '.aitp-agent-open' ).forEach( function ( b ) {
 				b.setAttribute( 'aria-expanded', panel.hidden ? 'false' : 'true' );
@@ -634,7 +633,7 @@
 		}
 		b.disabled = true;
 		err.textContent = '';
-		post( 'agent_connect', { tool: form.elements.tool.value } ).then( function ( j ) {
+		cfg.post( 'agent_connect', { tool: form.elements.tool.value } ).then( function ( j ) {
 			if ( ! j || ! j.success ) {
 				err.textContent = j && j.data && j.data.message ? j.data.message : cfg.failed;
 				b.disabled = false;
