@@ -485,6 +485,7 @@ final class AITP_Admin_Agent {
 			echo '<p><strong>' . esc_html__( '3. Start a new conversation in your tool and say', 'ai-translator-for-translatepress' ) . '</strong></p>';
 		}
 		self::copy_box( self::sentence(), __( 'What to tell your AI', 'ai-translator-for-translatepress' ), __( 'Copy the sentence', 'ai-translator-for-translatepress' ) );
+		echo '<p class="aitp-muted">' . esc_html__( 'It says that it cannot find the tool? Wait a few seconds and say it again: right after the start the connection needs a moment.', 'ai-translator-for-translatepress' ) . '</p>';
 		echo '<p class="aitp-muted">' . esc_html__( 'The key in these settings is shown only now. Do not pass it on.', 'ai-translator-for-translatepress' ) . '</p>';
 		echo '<p class="aitp-agent-test" role="status"></p><p><button type="button" class="button aitp-agent-close">' . esc_html__( 'Done, close this', 'ai-translator-for-translatepress' ) . '</button></p>';
 	}
