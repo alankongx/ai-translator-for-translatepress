@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.8.2
+Stable tag: 0.8.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -152,6 +152,10 @@ Yes, for what is already on the site: "Let my own AI translate" on the home page
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.8.3 =
+* A new look for the plugin's pages: cards with round corners and soft borders, one blue for buttons, links and the open tab, bigger numbers on the home page, and the settings and tables of the pro tools in cards. Only the look: every button, text and function is where it was. Checked at phone width and with the keyboard alone; all text has a contrast of at least 4.5 to 1.
+* No change to the database tables. To go back, install 0.8.2.
 
 = 0.8.2 =
 * "Let my own AI translate" uses less of your AI's allowance. WordPress writes one sentence into a page in several ways ("Kids' frames" in the title, "Kids&#039; frames" in a meta tag, "Kids&#8217; frames" in a feed), and TranslatePress keeps each as a text of its own. A text the site already has a good translation of in another spelling now takes that translation (with a backup, and undone with the rest) instead of going to the AI; of several spellings without one, one goes to the AI and the others take its translation. On one real site this was 29% of the texts without a translation. The card says how many. Not during the first 50 texts.
