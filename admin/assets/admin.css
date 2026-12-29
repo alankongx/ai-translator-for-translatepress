@@ -274,3 +274,8 @@
 .aitp-home .aitp-agent-byhand > summary { cursor: pointer; color: #50575e; }
 .aitp-home .aitp-agent-byhand > summary:focus-visible { outline: 2px solid var(--aitp-accent); outline-offset: 2px; }
 .aitp-home .aitp-agent-byhand form { margin-top: 8px; }
+
+/* 0.8.4: the translations the check is not sure about. */
+.aitp-agent-unsure { margin: 12px 0; padding: 10px 14px; border-left: 3px solid var(--aitp-line, #c3c4c7); background: var(--aitp-soft, #f6f7f7); border-radius: 0 6px 6px 0; }
+.aitp-agent-unsure p { margin: 0 0 8px; }
+.aitp-agent-unsure .aitp-inline-form { margin: 0; }

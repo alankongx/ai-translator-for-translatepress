@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-12-29T11:42:09+00:00\n"
+"POT-Creation-Date: 2026-12-29T12:08:12+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.11.0\n"
 "X-Domain: ai-translator-for-translatepress\n"
@@ -68,259 +68,296 @@ msgstr ""
 msgid "%s texts without a translation"
 msgstr ""
 
-#. translators: %s: numbers found so far
+#. translators: %s: number of texts
 #: includes/wp/class-aitp-admin-agent.php:105
+msgid "%s translations to look at"
+msgstr ""
+
+#. translators: %s: numbers found so far
+#: includes/wp/class-aitp-admin-agent.php:109
 msgid "%s (still counting…)"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:129
+#: includes/wp/class-aitp-admin-agent.php:133
 msgid "Do you pay for ChatGPT or Claude and do not use up what your plan includes? Let it repair and complete the translations of this site. When your allowance runs out it stops; what is done stays."
 msgstr ""
 
 #. translators: %s: name of the AI tool
-#: includes/wp/class-aitp-admin-agent.php:136
+#: includes/wp/class-aitp-admin-agent.php:140
 msgid "%s is connected. Now tell it to start:"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:138
-#: includes/wp/class-aitp-admin-agent.php:157
-#: includes/wp/class-aitp-admin-agent.php:187
-#: includes/wp/class-aitp-admin-agent.php:544
+#: includes/wp/class-aitp-admin-agent.php:142
+#: includes/wp/class-aitp-admin-agent.php:161
+#: includes/wp/class-aitp-admin-agent.php:191
+#: includes/wp/class-aitp-admin-agent.php:587
 msgid "What to tell your AI"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:138
-#: includes/wp/class-aitp-admin-agent.php:157
-#: includes/wp/class-aitp-admin-agent.php:187
-#: includes/wp/class-aitp-admin-agent.php:544
+#: includes/wp/class-aitp-admin-agent.php:142
+#: includes/wp/class-aitp-admin-agent.php:161
+#: includes/wp/class-aitp-admin-agent.php:191
+#: includes/wp/class-aitp-admin-agent.php:587
 msgid "Copy the sentence"
 msgstr ""
 
 #. translators: %s: name of the AI tool
-#: includes/wp/class-aitp-admin-agent.php:141
+#: includes/wp/class-aitp-admin-agent.php:145
 msgid "Waiting for %s to connect…"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:142
+#: includes/wp/class-aitp-admin-agent.php:146
 msgid "This changes by itself as soon as it is connected. The settings were shown once; if you no longer have them, connect again."
 msgstr ""
 
 #. translators: %s: name of the AI tool
-#: includes/wp/class-aitp-admin-agent.php:155
+#: includes/wp/class-aitp-admin-agent.php:159
 msgid "Now say \"go on\" to %s, too."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:156
+#: includes/wp/class-aitp-admin-agent.php:160
 msgid "It stopped and does not notice by itself that it may go on. If that conversation is closed, open a new one and say:"
 msgstr ""
 
 #. translators: %s: name of the AI tool
-#: includes/wp/class-aitp-admin-agent.php:166
+#: includes/wp/class-aitp-admin-agent.php:170
 msgid "%s is translating."
 msgstr ""
 
 #. translators: %s: how long ago ("2 mins")
-#: includes/wp/class-aitp-admin-agent.php:171
+#: includes/wp/class-aitp-admin-agent.php:175
 msgid "It last came for texts %s ago."
 msgstr ""
 
 #. translators: %s: language
-#: includes/wp/class-aitp-admin-agent.php:171
+#: includes/wp/class-aitp-admin-agent.php:175
 msgid "Now translating: %s."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:174
+#: includes/wp/class-aitp-admin-agent.php:178
 msgid "After the first %s texts it stops so that you can look at them. That happens only once."
 msgstr ""
 
 #. translators: 1: name of the AI tool, 2: a length of time ("40 mins")
-#: includes/wp/class-aitp-admin-agent.php:181
+#: includes/wp/class-aitp-admin-agent.php:185
 msgid "Stopped: %1$s has not come for texts for %2$s."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:183
+#: includes/wp/class-aitp-admin-agent.php:187
 msgid "Most likely your allowance is used up for now, or the conversation was closed. Nothing is lost: what is done is on the site already."
 msgstr ""
 
 #. translators: %s: name of the AI tool
-#: includes/wp/class-aitp-admin-agent.php:186
+#: includes/wp/class-aitp-admin-agent.php:190
 msgid "To go on, open a new conversation in %s when your allowance is back, and say:"
 msgstr ""
 
 #. translators: 1: name of the AI tool, 2: number of texts
-#: includes/wp/class-aitp-admin-agent.php:193
+#: includes/wp/class-aitp-admin-agent.php:197
 msgid "%1$s translated the first %2$s texts and stopped, so that you can look at them."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:194
+#: includes/wp/class-aitp-admin-agent.php:198
 msgid "All of them passed the automatic checks, and they are on the site already. If they look right, go on; it does not stop for this again."
 msgstr ""
 
 #. translators: 1: button, 2: page
-#: includes/wp/class-aitp-admin-agent.php:196
-#: includes/wp/class-aitp-admin-agent.php:203
-#: includes/wp/class-aitp-admin-agent.php:210
-#: includes/wp/class-aitp-admin-agent.php:225
+#: includes/wp/class-aitp-admin-agent.php:200
+#: includes/wp/class-aitp-admin-agent.php:207
+#: includes/wp/class-aitp-admin-agent.php:214
+#: includes/wp/class-aitp-admin-agent.php:229
 #: includes/wp/class-aitp-admin-audit.php:930
-#: includes/wp/class-aitp-agent.php:730
+#: includes/wp/class-aitp-agent.php:750
 msgid "Go on"
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:200
+#: includes/wp/class-aitp-admin-agent.php:204
 msgid "Paused after %s texts."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:207
+#: includes/wp/class-aitp-admin-agent.php:211
 msgid "Stopped: the %s texts you allowed for this time are done."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:214
+#: includes/wp/class-aitp-admin-agent.php:218
 msgid "Stopped: your site cannot save anything at the moment."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:215
+#: includes/wp/class-aitp-admin-agent.php:219
 msgid "Its database takes no new entries: it may be full or damaged. Please ask the company that hosts your site. Nothing that was done is lost. When it works again, just tell your AI to go on."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:220
+#: includes/wp/class-aitp-admin-agent.php:224
 msgid "Stopped: too many translations did not pass the checks."
 msgstr ""
 
 #. translators: %s: number of packs
-#: includes/wp/class-aitp-admin-agent.php:223
+#: includes/wp/class-aitp-admin-agent.php:227
 msgid "It happened %s times in a row, so it stopped to be safe. None of the refused translations was put on the site. Choose a stronger model in your AI tool, or let it think longer, then go on."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:229
+#: includes/wp/class-aitp-admin-agent.php:233
 msgid "Finished: %s texts are done, and there is nothing left to translate."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:231
+#: includes/wp/class-aitp-admin-agent.php:235
 msgid "No AI is connected now. %s texts were done."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:237
+#: includes/wp/class-aitp-admin-agent.php:241
 msgid "When new articles need translating, just tell your AI to start again."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:244
+#: includes/wp/class-aitp-admin-agent.php:248
 msgid "Putting the old translations back…"
 msgstr ""
 
 #. translators: 1: texts put back, 2: parts left
-#: includes/wp/class-aitp-admin-agent.php:247
+#: includes/wp/class-aitp-admin-agent.php:251
 msgid "%1$s texts are back so far; parts left: %2$s. It is fastest while this page is open. If you close it, it goes on by itself, only more slowly."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:252
+#: includes/wp/class-aitp-admin-agent.php:256
 msgid "TranslatePress is switched off at the moment. The rest is put back as soon as it is active again."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:252
+#: includes/wp/class-aitp-admin-agent.php:256
 msgid "The database of your site does not take the next texts at the moment. It is tried again by itself; you need not do anything."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:258
+#: includes/wp/class-aitp-admin-agent.php:262
 msgid "Undone: %s texts are as they were before."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:262
+#: includes/wp/class-aitp-admin-agent.php:266
 msgid "%s were left as they are, because somebody changed or approved them since."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:266
+#: includes/wp/class-aitp-admin-agent.php:270
 msgid "%s are not there any more: TranslatePress has removed them since."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:270
+#: includes/wp/class-aitp-admin-agent.php:274
 msgid "%s could not be put back: they are not in the translation table now, or the database did not take them. Their old translations are kept, and you can try again."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:270
+#: includes/wp/class-aitp-admin-agent.php:274
 msgid "Open the list of repairs"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:272
+#: includes/wp/class-aitp-admin-agent.php:276
 msgid "Start again"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:290
+#: includes/wp/class-aitp-admin-agent.php:295
 msgid "Let my own AI translate"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:290
+#: includes/wp/class-aitp-admin-agent.php:295
 msgid "uses your plan's allowance"
 msgstr ""
 
+#. translators: %s: number of texts
+#: includes/wp/class-aitp-admin-agent.php:313
+msgid "Your AI also looked at %s translations the check was not sure about and found them right. Nothing was changed there."
+msgstr ""
+
+#. translators: %s: number of texts
+#: includes/wp/class-aitp-admin-agent.php:313
+msgid "They are on the accepted list, where you can take that back."
+msgstr ""
+
+#. translators: %s: number of texts
+#: includes/wp/class-aitp-admin-agent.php:323
+msgid "Your AI also looks at the translations the check is not sure about (%s left): what is right stays as it is, only what is wrong is translated again."
+msgstr ""
+
+#: includes/wp/class-aitp-admin-agent.php:324
+msgid "Your AI also looks at the translations the check is not sure about (none at the moment): what is right stays as it is, only what is wrong is translated again."
+msgstr ""
+
+#: includes/wp/class-aitp-admin-agent.php:326
+msgid "Do not look at these any more"
+msgstr ""
+
+#. translators: %s: number of texts
+#: includes/wp/class-aitp-admin-agent.php:330
+msgid "The check is not sure about %s more translations (\"needs a person\" and \"for reference\"). Your AI can look at them one by one as well: what is right stays as it is, only what is wrong is translated again."
+msgstr ""
+
+#: includes/wp/class-aitp-admin-agent.php:331
+msgid "Let my AI look at these too"
+msgstr ""
+
 #. translators: %s: numbers ("12 wrong translations, 300 texts without a translation")
-#: includes/wp/class-aitp-admin-agent.php:304
+#: includes/wp/class-aitp-admin-agent.php:347
 msgid "It can do now: %s."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:306
+#: includes/wp/class-aitp-admin-agent.php:349
 msgid "Counting what there is to do…"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:308
+#: includes/wp/class-aitp-admin-agent.php:351
 msgid "There is nothing to translate or repair at the moment."
 msgstr ""
 
 #. translators: %s: rows checked
-#: includes/wp/class-aitp-admin-agent.php:312
+#: includes/wp/class-aitp-admin-agent.php:355
 msgid "Checking the old translations for mistakes: %s looked at."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:314
+#: includes/wp/class-aitp-admin-agent.php:357
 msgid "The translations the site already has were not checked for mistakes yet. The check only looks and changes nothing; it costs nothing."
 msgstr ""
 
 #. translators: 1: wrong translations replaced, 2: missing ones added
-#: includes/wp/class-aitp-admin-agent.php:333
+#: includes/wp/class-aitp-admin-agent.php:376
 #: includes/wp/class-aitp-admin-queue.php:217
 #: includes/wp/class-aitp-admin-queue.php:300
 msgid "Done"
 msgstr ""
 
 #. translators: 1: wrong translations replaced, 2: missing ones added
-#: includes/wp/class-aitp-admin-agent.php:333
+#: includes/wp/class-aitp-admin-agent.php:376
 msgid "%1$s repaired, %2$s new"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:334
+#: includes/wp/class-aitp-admin-agent.php:377
 msgid "Today"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:334
-#: includes/wp/class-aitp-admin-agent.php:336
+#: includes/wp/class-aitp-admin-agent.php:377
+#: includes/wp/class-aitp-admin-agent.php:379
 #: includes/wp/class-aitp-admin-home.php:937
 msgid "pieces of text"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:336
+#: includes/wp/class-aitp-admin-agent.php:379
 msgid "Left"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:336
+#: includes/wp/class-aitp-admin-agent.php:379
 msgid "still counting…"
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:340
+#: includes/wp/class-aitp-admin-agent.php:383
 msgid "%s times a translation did not pass the checks and was sent back to be done again."
 msgstr ""
 
 #. translators: %s: time zone, e.g. Europe/Paris
-#: includes/wp/class-aitp-admin-agent.php:354
+#: includes/wp/class-aitp-admin-agent.php:397
 #: includes/wp/class-aitp-admin-audit.php:223
 #: includes/wp/class-aitp-admin-audit.php:406
 #: includes/wp/class-aitp-admin-audit.php:437
@@ -342,71 +379,71 @@ msgstr ""
 #: includes/wp/class-aitp-admin.php:736
 #: includes/wp/class-aitp-admin.php:1003
 #: includes/wp/class-aitp-admin.php:1010
-#: includes/wp/class-aitp-agent.php:2733
+#: includes/wp/class-aitp-agent.php:2913
 msgid "Language"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:354
+#: includes/wp/class-aitp-admin-agent.php:397
 #: includes/wp/class-aitp-admin-audit.php:471
 #: includes/wp/class-aitp-admin.php:1003
 #: includes/wp/class-aitp-admin.php:1010
-#: includes/wp/class-aitp-agent.php:2733
+#: includes/wp/class-aitp-agent.php:2913
 msgid "Original"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:354
-#: includes/wp/class-aitp-agent.php:2733
+#: includes/wp/class-aitp-admin-agent.php:397
+#: includes/wp/class-aitp-agent.php:2913
 msgid "Before"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:354
-#: includes/wp/class-aitp-agent.php:2733
+#: includes/wp/class-aitp-admin-agent.php:397
+#: includes/wp/class-aitp-agent.php:2913
 msgid "Now"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:363
+#: includes/wp/class-aitp-admin-agent.php:406
 msgid "(none)"
 msgstr ""
 
 #. translators: %s: how long ago ("2 mins")
-#: includes/wp/class-aitp-admin-agent.php:381
+#: includes/wp/class-aitp-admin-agent.php:424
 msgid "An AI tool tried to connect %s ago with a key this site does not know (any more). Connect again and replace the old settings in the tool with the new ones."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:384
+#: includes/wp/class-aitp-admin-agent.php:427
 msgid "The site is repairing translations itself at the moment; your AI has to wait until that is finished."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:388
+#: includes/wp/class-aitp-admin-agent.php:431
 msgid "%s texts are left for you: after several tries there was no translation that passed the checks, or your AI found the old one right. Nothing was changed there; they are at the end of the list of changes."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:393
+#: includes/wp/class-aitp-admin-agent.php:436
 msgid "%s of the new ones took the translation this site already had for the same text, without any AI."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:397
+#: includes/wp/class-aitp-admin-agent.php:440
 msgid "%s more were repaired by a simple rule, without any AI."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:411
-#: includes/wp/class-aitp-admin-agent.php:486
-#: includes/wp/class-aitp-admin-agent.php:517
+#: includes/wp/class-aitp-admin-agent.php:454
+#: includes/wp/class-aitp-admin-agent.php:529
+#: includes/wp/class-aitp-admin-agent.php:560
 msgid "Connect my AI"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:411
+#: includes/wp/class-aitp-admin-agent.php:454
 msgid "This needs JavaScript in your browser."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:418
+#: includes/wp/class-aitp-admin-agent.php:461
 msgid "Check old translations"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:422
+#: includes/wp/class-aitp-admin-agent.php:465
 #: includes/wp/class-aitp-admin-home.php:963
 #: includes/wp/class-aitp-admin-home.php:966
 #: includes/wp/class-aitp-admin-home.php:970
@@ -415,69 +452,69 @@ msgstr ""
 msgid "Pause"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:426
+#: includes/wp/class-aitp-admin-agent.php:469
 msgid "Download all changes"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:430
+#: includes/wp/class-aitp-admin-agent.php:473
 msgid "Undo all of it"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:430
+#: includes/wp/class-aitp-admin-agent.php:473
 msgid "Put every text your AI changed back as it was before? What somebody changed or approved since then is kept."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:434
+#: includes/wp/class-aitp-admin-agent.php:477
 msgid "Connect again"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:437
+#: includes/wp/class-aitp-admin-agent.php:480
 #: includes/wp/class-aitp-admin-home.php:415
 #: includes/wp/class-aitp-admin-sitemap.php:278
 msgid "Cancel"
 msgstr ""
 
 #. translators: 1: button, 2: name of the AI tool
-#: includes/wp/class-aitp-admin-agent.php:442
+#: includes/wp/class-aitp-admin-agent.php:485
 msgid "After pressing \"%1$s\", also tell %2$s to go on."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:454
+#: includes/wp/class-aitp-admin-agent.php:497
 msgid "Connection and limit"
 msgstr ""
 
 #. translators: %s: how long ago ("2 mins")
-#: includes/wp/class-aitp-admin-agent.php:459
+#: includes/wp/class-aitp-admin-agent.php:502
 msgid "last seen %s ago"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:460
+#: includes/wp/class-aitp-admin-agent.php:503
 msgid "not connected yet"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:462
+#: includes/wp/class-aitp-admin-agent.php:505
 msgid "Disconnect"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:462
+#: includes/wp/class-aitp-admin-agent.php:505
 msgid "Disconnect this tool? What it translated stays. It can be connected again at any time."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:465
+#: includes/wp/class-aitp-admin-agent.php:508
 msgid "Connect another AI, or connect again"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:468
+#: includes/wp/class-aitp-admin-agent.php:511
 msgid "Stop after this many texts (empty: no limit)"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:468
+#: includes/wp/class-aitp-admin-agent.php:511
 #: includes/wp/class-aitp-admin-home.php:263
 #: includes/wp/class-aitp-admin-home.php:881
 msgid "Working…"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:468
+#: includes/wp/class-aitp-admin-agent.php:511
 #: includes/wp/class-aitp-admin-audit.php:333
 #: includes/wp/class-aitp-admin-audit.php:671
 #: includes/wp/class-aitp-admin-home.php:881
@@ -486,224 +523,232 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:474
+#: includes/wp/class-aitp-admin-agent.php:517
 msgid "New pages that visitors open are still translated at once by the service your site uses now; that does not change."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:476
+#: includes/wp/class-aitp-admin-agent.php:519
 msgid "Without an AI service set up above, new pages are not translated at once: they wait until your AI comes the next time."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:488
+#: includes/wp/class-aitp-admin-agent.php:531
 msgid "You get a text to copy. Send it to your AI, as it is: an AI helper that works on your computer, such as Codex (in the ChatGPT app) or Claude Code. It connects by itself and starts translating. There is nothing to set up."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:489
+#: includes/wp/class-aitp-admin-agent.php:532
 msgid "Good to know first"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:490
+#: includes/wp/class-aitp-admin-agent.php:533
 msgid "The texts of your pages are sent to the company of the AI you choose."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:491
+#: includes/wp/class-aitp-admin-agent.php:534
 msgid "If you bought extra credits there, they may be used once your plan's allowance is gone. You can switch that off in your account."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:492
+#: includes/wp/class-aitp-admin-agent.php:535
 msgid "The connection can only take texts and hand in translations. It cannot log in to your site or change anything else."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:494
+#: includes/wp/class-aitp-admin-agent.php:537
 msgid "This site has no secure address (https). Set that up first: the key could be read on the way."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:496
+#: includes/wp/class-aitp-admin-agent.php:539
 msgid "Make my text"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:496
+#: includes/wp/class-aitp-admin-agent.php:539
 msgid "Not now"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:498
+#: includes/wp/class-aitp-admin-agent.php:541
 msgid "I would rather enter the settings myself"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:499
+#: includes/wp/class-aitp-admin-agent.php:542
 msgid "1. Which tool do you use?"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:501
+#: includes/wp/class-aitp-admin-agent.php:544
 msgid "Codex (in the ChatGPT desktop app, or on its own)"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:502
+#: includes/wp/class-aitp-admin-agent.php:545
 msgid "Claude Code"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:503
+#: includes/wp/class-aitp-admin-agent.php:546
 msgid "Another AI tool that can connect to websites (MCP)"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:507
+#: includes/wp/class-aitp-admin-agent.php:550
 msgid "Show me the settings"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:519
+#: includes/wp/class-aitp-admin-agent.php:562
 msgid "Copy this text and send it to your AI"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:520
+#: includes/wp/class-aitp-admin-agent.php:563
 msgid "The text for your AI"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:520
+#: includes/wp/class-aitp-admin-agent.php:563
 msgid "Copy the text"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:521
+#: includes/wp/class-aitp-admin-agent.php:564
 msgid "Start a new conversation with your AI, paste the text and send it. That is all."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:521
+#: includes/wp/class-aitp-admin-agent.php:564
 msgid "It may ask whether it may reach the internet or run a command: allow it."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:521
+#: includes/wp/class-aitp-admin-agent.php:564
 msgid "The text holds the key of this site and is shown only now. Do not pass it on to anybody else."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:523
+#: includes/wp/class-aitp-admin-agent.php:566
 msgid "Waiting for your AI… This line changes by itself once it is here."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:524
+#: includes/wp/class-aitp-admin-agent.php:567
 msgid "Your AI is connected and has started. You can close this now; the card above shows how it goes."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:525
-#: includes/wp/class-aitp-admin-agent.php:547
+#: includes/wp/class-aitp-admin-agent.php:568
+#: includes/wp/class-aitp-admin-agent.php:590
 msgid "Done, close this"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:529
+#: includes/wp/class-aitp-admin-agent.php:572
 msgid "2. Paste this at the end of the settings file of Codex, and save"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:530
+#: includes/wp/class-aitp-admin-agent.php:573
 msgid "Settings for Codex"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:530
-#: includes/wp/class-aitp-admin-agent.php:535
-#: includes/wp/class-aitp-admin-agent.php:541
+#: includes/wp/class-aitp-admin-agent.php:573
+#: includes/wp/class-aitp-admin-agent.php:578
+#: includes/wp/class-aitp-admin-agent.php:584
 msgid "Copy"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:531
+#: includes/wp/class-aitp-admin-agent.php:574
 msgid "Mac: in the Finder choose Go → Go to Folder, enter ~/.codex and open the file config.toml with TextEdit."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:531
+#: includes/wp/class-aitp-admin-agent.php:574
 msgid "Windows: enter %USERPROFILE%\\.codex in the address bar of a folder window and open the file config.toml with Notepad."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:531
+#: includes/wp/class-aitp-admin-agent.php:574
 msgid "If you connected this site before, delete the old lines with the same name first."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:531
+#: includes/wp/class-aitp-admin-agent.php:574
 msgid "Cannot find the file? Send these lines to Codex in a conversation and ask it to add them to its settings file."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:532
+#: includes/wp/class-aitp-admin-agent.php:575
 msgid "3. Quit Codex (ChatGPT), open it again, start a new conversation and say"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:534
+#: includes/wp/class-aitp-admin-agent.php:577
 msgid "2. Paste this line into the Terminal and press Enter"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:535
+#: includes/wp/class-aitp-admin-agent.php:578
 msgid "Settings for Claude Code"
 msgstr ""
 
 #. translators: %s: a command
-#: includes/wp/class-aitp-admin-agent.php:537
+#: includes/wp/class-aitp-admin-agent.php:580
 msgid "Mac: the Terminal is in the folder Applications → Utilities. Windows: open PowerShell from the Start menu."
 msgstr ""
 
 #. translators: %s: a command
-#: includes/wp/class-aitp-admin-agent.php:537
+#: includes/wp/class-aitp-admin-agent.php:580
 msgid "It does not know the command \"claude\"? Then only the desktop app is installed: send this line to Claude Code in a conversation and ask it to add the connection for you."
 msgstr ""
 
 #. translators: %s: a command
-#: includes/wp/class-aitp-admin-agent.php:537
+#: includes/wp/class-aitp-admin-agent.php:580
 msgid "If you connected this site before, enter this first: %s"
 msgstr ""
 
 #. translators: %s: a command
-#: includes/wp/class-aitp-admin-agent.php:537
+#: includes/wp/class-aitp-admin-agent.php:580
 msgid "When Claude Code asks whether it may use the tool, choose \"Yes, and don't ask again\"."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:538
+#: includes/wp/class-aitp-admin-agent.php:581
 msgid "3. Start a new conversation in Claude Code and say"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:540
+#: includes/wp/class-aitp-admin-agent.php:583
 msgid "2. Add this to the settings of your tool (as an MCP server over HTTP)"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:541
+#: includes/wp/class-aitp-admin-agent.php:584
 msgid "Settings for your tool"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:542
+#: includes/wp/class-aitp-admin-agent.php:585
 msgid "3. Start a new conversation in your tool and say"
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:545
+#: includes/wp/class-aitp-admin-agent.php:588
 msgid "It says that it cannot find the tool? Wait a few seconds and say it again: right after the start the connection needs a moment."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:546
+#: includes/wp/class-aitp-admin-agent.php:589
 msgid "The key in these settings is shown only now. Do not pass it on."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:565
+#: includes/wp/class-aitp-admin-agent.php:608
 msgid "It may go on. Tell your AI to go on, too."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:571
+#: includes/wp/class-aitp-admin-agent.php:614
 msgid "Paused: your AI gets no more texts. What it has in hand can still be handed in."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:579
+#: includes/wp/class-aitp-admin-agent.php:622
 msgid "Saved: it stops after %s texts each time."
 msgstr ""
 
 #. translators: %s: number of texts
-#: includes/wp/class-aitp-admin-agent.php:579
+#: includes/wp/class-aitp-admin-agent.php:622
 msgid "Saved: no limit."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:585
+#: includes/wp/class-aitp-admin-agent.php:629
+msgid "Saved. Now tell your AI to start (or to go on): it will look at these as well."
+msgstr ""
+
+#: includes/wp/class-aitp-admin-agent.php:629
+msgid "Saved: your AI only does what is wrong for sure, and what has no translation."
+msgstr ""
+
+#: includes/wp/class-aitp-admin-agent.php:635
 msgid "Disconnected. What was translated stays. You can also delete the settings in the AI tool now."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:596
+#: includes/wp/class-aitp-admin-agent.php:646
 msgid "Your AI was just handing something in. Try again in a moment."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:613
+#: includes/wp/class-aitp-admin-agent.php:663
 msgid "Too many tools are connected. Disconnect one first."
 msgstr ""
 
-#: includes/wp/class-aitp-admin-agent.php:613
+#: includes/wp/class-aitp-admin-agent.php:663
 msgid "That did not work. Load the page again and try once more."
 msgstr ""
 
@@ -1306,7 +1351,7 @@ msgid "Characters"
 msgstr ""
 
 #: includes/wp/class-aitp-admin-audit.php:406
-#: includes/wp/class-aitp-agent.php:2733
+#: includes/wp/class-aitp-agent.php:2913
 msgid "Result"
 msgstr ""
 
@@ -1835,7 +1880,7 @@ msgstr ""
 #: includes/wp/class-aitp-admin-home.php:89
 #: includes/wp/class-aitp-admin.php:95
 #: includes/wp/class-aitp-admin.php:336
-#: includes/wp/class-aitp-agent.php:730
+#: includes/wp/class-aitp-agent.php:750
 msgid "AI Translator"
 msgstr ""
 
@@ -5623,72 +5668,77 @@ msgstr ""
 msgid "Failed strings will be retried on the next page view."
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:527
+#: includes/wp/class-aitp-agent.php:547
 msgid "Please translate my website for me. The website hands out the texts and checks your translations itself; you only fetch them, translate them yourself and hand them in. Nothing has to be installed."
 msgstr ""
 
 #. translators: %s: address of the website's interface
-#: includes/wp/class-aitp-agent.php:530
+#: includes/wp/class-aitp-agent.php:550
 msgid "Address: %s"
 msgstr ""
 
 #. translators: %s: the key
-#: includes/wp/class-aitp-agent.php:532
+#: includes/wp/class-aitp-agent.php:552
 msgid "Key: %s"
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:533
+#: includes/wp/class-aitp-agent.php:553
 msgid "(Send the key with every request in the header \"X-AITP-Key\". Do not show it and do not pass it on.)"
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:535
+#: includes/wp/class-aitp-agent.php:555
 msgid "How to work, from your terminal (JSON-RPC 2.0 over HTTP POST, header \"Content-Type: application/json\"):"
 msgstr ""
 
 #. translators: keep the JSON as it is
-#: includes/wp/class-aitp-agent.php:537
+#: includes/wp/class-aitp-agent.php:557
 msgid "1. Say hello with {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"<the name of the AI tool you are, for example Codex or Claude Code>\",\"version\":\"1\"}}} and read \"instructions\" in the answer: they say how the work goes."
 msgstr ""
 
 #. translators: keep the JSON as it is
-#: includes/wp/class-aitp-agent.php:539
+#: includes/wp/class-aitp-agent.php:559
 msgid "2. Ask for the tools with {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}. You call one with {\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"next\",\"arguments\":{}}}; its answer is the JSON in result.content[0].text."
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:540
+#: includes/wp/class-aitp-agent.php:560
 msgid "3. Go on, one pack after another, until the website says stop. Then tell me what it said."
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:542
+#: includes/wp/class-aitp-agent.php:562
 msgid "Make it easy for me: write one small helper that sends the request it finds in a file (so that quotes cannot break the command). Each time, first write the request into that file, then run the helper with a command of its own that is the same every time, so that I have to allow it only once. If you need my permission to reach the internet, ask me. The translating you do yourself, text by text. Use only this address; do not look around on my computer and do not change anything else."
 msgstr ""
 
 #. translators: %s: name of the connection, e.g. translate-example-com
-#: includes/wp/class-aitp-agent.php:545
+#: includes/wp/class-aitp-agent.php:565
 msgid "Only if you cannot send web requests at all: add the website to your own settings as an MCP server (over HTTP, name \"%s\", the same address and header), ask me to start you again, and then use its tools in the same way."
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:546
+#: includes/wp/class-aitp-agent.php:566
 msgid "Codex, at the end of ~/.codex/config.toml:"
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:548
+#: includes/wp/class-aitp-agent.php:568
 msgid "Claude Code, one command:"
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:2762
+#. translators: %s: date
+#: includes/wp/class-aitp-agent.php:2073
+msgid "Checked by my AI, %s"
+msgstr ""
+
+#: includes/wp/class-aitp-agent.php:2942
 msgid "translated"
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:2762
+#: includes/wp/class-aitp-agent.php:2942
 msgid "replaced"
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:2771
+#: includes/wp/class-aitp-agent.php:2951
 msgid "left for you:"
 msgstr ""
 
-#: includes/wp/class-aitp-agent.php:2771
+#: includes/wp/class-aitp-agent.php:2951
 msgid "last answer of the AI:"
 msgstr ""
 

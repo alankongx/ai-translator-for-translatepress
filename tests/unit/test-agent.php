@@ -498,3 +498,13 @@ test( 'agent: a translation taken for another spelling has only the entities a f
 	eq( 'R&D; &nosuchname; &', AITP_Agent_Logic::plain_entities( 'R&D; &nosuchname; &' ) );
 	eq( 'é ñ', AITP_Agent_Logic::plain_entities( '&eacute; &ntilde;' ) );
 } );
+
+test( 'agent 0.8.4: a translation handed in as it is means the AI found it right', function () {
+	eq( true, AITP_Agent_Logic::unchanged( 'Plastikdosen', 'Plastikdosen' ) );
+	eq( true, AITP_Agent_Logic::unchanged( "  Geschenk- und\n Saisonhandel ", 'Geschenk- und Saisonhandel' ), 'spaces do not count' );
+	eq( true, AITP_Agent_Logic::unchanged( 'Tom & Anna', 'Tom &amp; Anna' ), 'nor the way a character is stored' );
+	eq( false, AITP_Agent_Logic::unchanged( 'Kraftpapiertüten', 'Farbige Tannenzapfen entdecken' ) );
+	eq( false, AITP_Agent_Logic::unchanged( 'plastikdosen', 'Plastikdosen' ), 'a change of capitals is a change' );
+	eq( false, AITP_Agent_Logic::unchanged( '', '' ), 'nothing is not a translation' );
+	ok( strpos( AITP_Agent_Logic::RULES, '"current"' ) !== false, 'the tool is told what "current" is for' );
+} );

@@ -3713,6 +3713,81 @@ const S = {
 			key_in_use_stays: t3.success && o2.length === 2 && o2.some( ( k ) => k.client.indexOf( 'Codex' ) === 0 && k.used > 0 ),
 			rule_repairs_told_apart: split.fix === 3 && split.rule === 2 && /2/.test( split.with.replace( '3', '' ) ) && split.with.length > split.without.length,
 		} );
+		// 0.8.4: the owner lets the AI look at what the check is not sure about. Headings in a row, as on
+		// a real site: two hold the translation of another text, and the check has a doubt about one of them only.
+		{
+		ev( CLEAR );
+		const DE = T( 'de_DE' );
+		const put = ( rows, base ) => ev( `global $wpdb; $t = ${ DE }; $a = AITP_Schema::table("audit"); $b = $in[1] ? (int) $in[1] : (int) $wpdb->get_var("SELECT MAX(id) FROM $t") + 1000;
+			foreach ($in[0] as $r) {
+				$sev = isset($r[5]) ? "error" : "suspect";
+				$wpdb->insert($t, array("id" => $b + $r[0], "original" => $r[1], "translated" => $r[2], "status" => $r[4], "block_type" => 0));
+				if ($r[3] !== "") { $wpdb->insert($a, array("kind" => "dictionary", "lang" => "de_DE", "row_id" => $b + $r[0], "original_hash" => sha1($r[1]), "translated_hash" => sha1($r[2]), "severity" => $sev, "codes" => $r[3], "tier" => AITP_Audit_Logic::tier($sev, explode(",", $r[3])), "details" => "{}", "source" => "scan", "scan" => 1, "state" => isset($r[5]) ? $r[5] : "open", "updated_at" => current_time("mysql", true))); }
+			}
+			$s = (array) get_option("aitp_agent", array()); $s["trusted"] = 1; update_option("aitp_agent", $s, false); echo wp_json_encode(array("base" => $b));`, [ rows, base || 0 ] );
+		const rv = put( [
+			[ 0, 'Plastic Bag Sachets', 'Plastikbeutel-Sachets', '', 1 ],
+			[ 1, 'Kraft Paper Bags', 'Farbige Tannenzapfen entdecken', 'near_misaligned', 1 ],
+			[ 2, 'Shaker Bottles', 'Wachsfackeln entdecken', '', 1 ],
+			[ 3, 'Plastic Cans', 'Plastikdosen', 'near_misaligned', 1 ],
+			[ 4, 'Custom Labels', 'Etiketten nach Wunsch', '', 2 ],
+			[ 40, 'Gift and Seasonal Retail', 'Geschenk- und Saisonhandel', 'shared_translation', 1 ],
+		], 0 );
+		const B = rv.base;
+		const rk = ( await ajax( { do: 'agent_connect', tool: 'codex' } ) ).data.key;
+		const want = { language: 'de_DE', work: 'fix' };
+		const pOffSt = await tool( rk, 'status' );
+		const pOff = await tool( rk, 'next', want );
+		if ( pOff.pack ) await tool( rk, 'release', { pack: pOff.pack } );
+		const hOff = text( card( await page() ) );
+		const sw = await post( { do: 'agent_review', on: '1' } );
+		const hOn = text( card( await page() ) );
+		const cur = ( p ) => Object.fromEntries( ( p.items || [] ).map( ( i ) => [ 'r' + ( Number( i.id ) - B ), i.current === undefined ? null : i.current ] ) );
+		const answer = ( p, wrong ) => p.items.map( ( i ) => ( { id: i.id, text: wrong.includes( Number( i.id ) - B ) ? pseudo( i.text, p.language, p.keep || [] ) : Number( i.id ) - B === 40 ? '  ' + i.current + ' ' : i.current } ) );
+		const stOn = await tool( rk, 'status' );
+		const p1 = await tool( rk, 'next', want );
+		const r1 = await tool( rk, 'submit', { pack: p1.pack, translations: answer( p1, [ 1 ] ) } );
+		const p2 = r1.next || {};
+		const r2 = p2.pack ? await tool( rk, 'submit', { pack: p2.pack, translations: answer( p2, [ 2 ] ) } ) : {};
+		const p3 = r2.next || ( r2.stop ? r2 : await tool( rk, 'next', want ) );
+		const look = () => ev( `global $wpdb; $t = ${ DE }; $a = AITP_Schema::table("audit"); $b = (int) $in; $out = array("rows" => array(), "audit" => array());
+			foreach ($wpdb->get_results("SELECT id, translated FROM $t WHERE id >= $b ORDER BY id", ARRAY_A) as $r) { $out["rows"]["r" . ((int) $r["id"] - $b)] = $r["translated"]; }
+			foreach ($wpdb->get_results("SELECT row_id, state, codes FROM $a WHERE lang = 'de_DE' AND row_id >= $b ORDER BY row_id", ARRAY_A) as $r) { $out["audit"]["r" . ((int) $r["row_id"] - $b)] = $r["state"] . ":" . $r["codes"]; }
+			$out["lists"] = AITP_Audit::protected_lists(); $out["backups"] = array_map("intval", $wpdb->get_col("SELECT row_id - $b FROM " . AITP_Schema::table("repair") . " WHERE lang = 'de_DE' AND row_id >= $b ORDER BY row_id"));
+			$s = get_option("aitp_agent"); $out["s"] = array("seen" => (int) $s["seen"], "fixed" => (int) $s["fixed"], "review" => (int) $s["review"]); $out["todo"] = AITP_Agent::todo()["unsure"]; echo wp_json_encode($out);`, B );
+		const d1 = look();
+		const hDone = await page();
+		const taken = d1.lists[ 0 ] ? ev( 'echo wp_json_encode(array("n" => AITP_Audit::unprotect($in)));', d1.lists[ 0 ].label ).n : -1;
+		const d2 = look();
+		const sw2 = await post( { do: 'agent_review', on: '0' } );
+		const pEnd = await tool( rk, 'next', want );
+		if ( pEnd.pack ) await tool( rk, 'release', { pack: pEnd.pack } );
+		// The check itself: a heading with a whole sentence as its translation, and what stands beside a translation an AI replaced because of its length.
+		put( [
+			[ 60, 'Color Boxes', 'Farbboxen', 'too_long', 1, 'fixed' ],
+			[ 61, 'Kraft Packs', 'Veranstaltungen im Freien', '', 1 ],
+			[ 80, 'Sachets', 'und Formate für Verkaufsdisplays für Ihren Markt anpassen.', '', 1 ],
+			[ 81, 'Custom Tins', 'Dosen nach Wunsch', '', 1 ],
+		], B );
+		wp( 'aitp', 'audit', 'scan', '--minutes=5' );
+		const d3 = look().audit;
+		record( 'own AI: it also looks at what the check is not sure about (0.8.4)', { off: { items: ( pOff.items || [] ).length, say: pOff.say }, hOff: hOff.slice( 0, 400 ), hOn: hOn.slice( -500 ), p1: cur( p1 ), note: p1.items && p1.items[ 0 ].note, r1: { saved: r1.saved, right: r1.found_right }, p2: cur( p2 ), r2: { saved: r2.saved, right: r2.found_right }, p3: { stop: p3.stop, items: cur( p3 ) }, d1, taken, d2: d2.audit, end: cur( pEnd ), d3 }, {
+			off_by_default: ! ( pOff.items || [] ).some( ( i ) => 'current' in i ) && /让我的 AI 也看这些|Let my AI look at these too/.test( hOff ) && /\b3\b/.test( hOff.match( /(另有|not sure about)[^。.]*/ )[ 0 ] ),
+			the_tool_is_told_there_is_work: stOn.to_look_at && stOn.to_look_at.texts === 3 && ! ( 'to_look_at' in pOffSt ),
+			switch_on_the_card: sw.status === 302 && /不用看这些了|Do not look at these any more/.test( hOn ) && ! /让我的 AI 也看这些|Let my AI look at these too/.test( hOn ),
+			given_with_the_translation_it_has: JSON.stringify( cur( p1 ) ) === JSON.stringify( { r1: 'Farbige Tannenzapfen entdecken', r3: 'Plastikdosen', r40: 'Geschenk- und Saisonhandel' } ) && /not sure about "current"/.test( p1.items[ 0 ].note ),
+			right_stays_wrong_is_replaced: r1.saved === 1 && r1.found_right === 2 && d1.rows.r3 === 'Plastikdosen' && d1.rows.r40 === 'Geschenk- und Saisonhandel' && d1.rows.r1 !== 'Farbige Tannenzapfen entdecken',
+			the_neighbours_of_a_wrong_one_next: JSON.stringify( cur( p2 ) ) === JSON.stringify( { r0: 'Plastikbeutel-Sachets', r2: 'Wachsfackeln entdecken' } ) && r2.saved === 1 && r2.found_right === 1 && d1.rows.r2 !== 'Wachsfackeln entdecken' && d1.rows.r0 === 'Plastikbeutel-Sachets',
+			not_what_a_person_translated: d1.rows.r4 === 'Etiketten nach Wunsch' && ! ( 'r4' in d1.audit ),
+			stops_where_the_translations_are_right: ! Object.values( cur( p3 ) ).some( ( c ) => c !== null ) && d1.todo === 0,
+			backup_of_what_was_changed_only: d1.backups.join() === '1,2',
+			noted_and_told: d1.s.seen === 3 && d1.s.fixed === 2 && d1.audit.r1.startsWith( 'fixed:' ) && d1.audit.r2.startsWith( 'fixed:' ) && [ 'r0', 'r3', 'r40' ].every( ( r ) => d1.audit[ r ].startsWith( 'accepted:' ) ) && d1.lists.length === 1 && Number( d1.lists[ 0 ].n ) === 3 && /#aitp-accepted/.test( card( hDone ) ) && /看了 3 段|looked at 3 translations/.test( text( card( hDone ) ) ),
+			can_be_taken_back: taken === 3 && [ 'r0', 'r3', 'r40' ].every( ( r ) => d2.audit[ r ].startsWith( 'open:' ) ) && d2.todo === 3,
+			off_again: sw2.status === 302 && ! Object.values( cur( pEnd ) ).some( ( c ) => c !== null ),
+			the_check_marks_a_heading_with_a_sentence: d3.r80 === 'open:near_misaligned' && ! ( 'r81' in d3 ),
+			the_check_marks_what_stands_beside: d3.r61 === 'open:near_misaligned' && d3.r0 === 'open:near_misaligned' && d3.r3 === 'open:near_misaligned' && ! ( 'r4' in d3 ),
+		} );
+		}
 		ev( 'foreach (get_users(array("search" => "e2e_*")) as $u) { require_once ABSPATH . "wp-admin/includes/user.php"; wp_delete_user($u->ID); } echo "{}";' );
 		ev( CLEAR );
 		ev( 'update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); if ($in["onb"]) { update_option("aitp_onboarding", $in["onb"], false); } else { delete_option("aitp_onboarding"); } echo "{}";', keep );

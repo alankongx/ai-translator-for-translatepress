@@ -157,6 +157,9 @@ Updates come from the GitHub releases of this plugin. To turn update checks off:
 * Connecting your own AI is now one step. "Connect my AI" makes a text; you copy it and send it to your AI (Codex in the ChatGPT app, Claude Code or a tool like them), and it connects by itself and starts translating. No settings file, no Terminal, no restart. The panel says by itself when your AI is here. The settings to enter by hand, as before, are under "I would rather enter the settings myself".
 * A text that was made but never used stops working when you make a new one, so making it several times does not fill the list of connected tools.
 * The card says how many of the wrong translations only lost a number or a mark and are repaired by rule, without the AI, so the number your AI really has to translate is plain to see.
+* New: your own AI can also look at the translations the check is not sure about ("needs a person" and "for reference"). It is off until you press "Let my AI look at these too" on the card. Your AI gets the text together with the translation the site has: when that translation is right it stays as it is and is noted on the accepted list (under a name of its own, where you can take the whole list back); only when it is wrong is it translated again, with a backup as always.
+* When a translation turns out to have belonged to another text, the short texts right beside it (headings, labels, buttons) are looked at as well, and so on from one to the next, so a whole run of slipped headings is found from one end. It stops where the translations are right.
+* The check of old translations marks a word or two whose translation is a whole sentence as "for reference": until now such headings passed, because the length check began at 20 letters.
 * No change to the database tables. To go back, install 0.8.3.
 
 = 0.8.3 =

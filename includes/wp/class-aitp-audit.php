@@ -743,12 +743,25 @@ final class AITP_Audit {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$rows = (array) $wpdb->get_results( $wpdb->prepare( "SELECT row_id, codes FROM $audit WHERE kind = %s AND lang = %s AND scan = %d AND severity = 'error'", $t['kind'], $t['lang'], $scan ), ARRAY_A );
 		AITP_Db_Error::check();
-		$ids = array();
-		foreach ( $rows as $r ) {
-			if ( AITP_Audit_Logic::shift_like( explode( ',', $r['codes'] ) ) ) {
+		// 0.8.4: also those an AI has replaced since. Else the rows around them would lose their mark with the next check, right when the run got thinner.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$done = (array) $wpdb->get_results( $wpdb->prepare( "SELECT row_id, codes, tier FROM $audit WHERE kind = %s AND lang = %s AND state = 'fixed'", $t['kind'], $t['lang'] ), ARRAY_A );
+		AITP_Db_Error::check();
+		$ids  = array();
+		// Replaced since, and its length alone had given it away, or an AI found it wrong when it looked: the short texts
+		// beside it are marked one by one. Not beside what is still open: those are marked when it is replaced
+		// (AITP_Agent::look_beside()), else every such finding would add up to six "for reference" for nobody.
+		$by   = array();
+		foreach ( array_merge( $rows, $done ) as $r ) {
+			$codes = explode( ',', $r['codes'] );
+			if ( AITP_Audit_Logic::shift_like( $codes ) ) {
 				$ids[] = (int) $r['row_id'];
 			}
+			if ( isset( $r['tier'] ) && ( array_intersect( $codes, AITP_Audit_Logic::LENGTH_CODES ) || $r['tier'] !== AITP_Audit_Logic::TIER_A ) ) {
+				$by[] = (int) $r['row_id'];
+			}
 		}
+		self::flag_beside( $t, $by, $scan, true );
 		// A run must be at least four times as dense as such rows are in the whole table.
 		$density = $scanned > 0 ? 4 * count( $ids ) / $scanned : 0.0;
 		foreach ( AITP_Audit_Logic::neighbor_ranges( $ids, 5, 3, 2, $density ) as $range ) {
@@ -770,6 +783,44 @@ final class AITP_Audit {
 				);
 			}
 		}
+	}
+
+	/**
+	 * 0.8.4: short texts right beside a translation that belonged to another text are marked "for
+	 * reference": where one translation slipped, those next to it often did as well, and nothing in
+	 * a short text shows it. Only rows no check has anything on yet; what the owner accepted stays so.
+	 *
+	 * @param array    $t    Table entry.
+	 * @param int[]    $ids  Rows whose translation was that of another text.
+	 * @param int|null $scan Scan id (null: that of the last check).
+	 * @param bool     $sure See tables().
+	 * @return int Rows marked.
+	 * @throws AITP_Db_Error With $sure, when the database does not answer.
+	 */
+	public static function flag_beside( array $t, array $ids, $scan = null, $sure = false ) {
+		global $wpdb;
+		$near = AITP_Audit_Logic::beside( $ids );
+		if ( ! $near || $t['kind'] !== 'dictionary' ) {
+			return 0;
+		}
+		$audit = AITP_Schema::table( 'audit' );
+		$scan  = $scan === null ? (int) self::state()['scan'] : (int) $scan;
+		// Those marked like this by an earlier check are marked again: else the end of this check would take them for gone.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$has = (array) $wpdb->get_col( $wpdb->prepare( "SELECT row_id FROM $audit WHERE kind = %s AND lang = %s AND row_id IN (" . implode( ',', $near ) . ") AND NOT (state = 'open' AND codes = 'near_misaligned' AND scan <> %d)", $t['kind'], $t['lang'], $scan ) );
+		if ( $sure ) {
+			AITP_Db_Error::check();
+		}
+		$near = array_diff( $near, array_map( 'intval', $has ) );
+		$n    = 0;
+		foreach ( self::rows( $t, $near, $sure ) as $r ) {
+			if ( (int) $r['status'] !== 1 || ! AITP_Audit_Logic::short_text( $r ) || self::tp_kept( $r ) ) {
+				continue; // Not by a machine, or nothing an AI could compare.
+			}
+			self::record( $t, $r, array( 'severity' => AITP_Audit_Logic::SUSPECT, 'codes' => array( 'near_misaligned' ), 'details' => array( 'beside' => 1 ) ), 'scan', $scan, $sure );
+			$n++;
+		}
+		return $n;
 	}
 
 	/**
@@ -1272,6 +1323,32 @@ final class AITP_Audit {
 		self::sync_accepted();
 		( new AITP_WP_Log() )->log( 'notice', 'audit_unprotect', array( 'label' => $label, 'removed' => $n ) );
 		return $n;
+	}
+
+	/**
+	 * Translations the owner's AI looked at and found right (0.8.4): on the accepted list under a
+	 * name of their own, so that the owner sees them there and can take the whole list back; their
+	 * findings are closed. As with every entry of that list, it holds until the row changes.
+	 *
+	 * @param string  $lang  Language.
+	 * @param array[] $items row (TranslatePress row), f (finding id).
+	 * @param string  $label Name of the list.
+	 * @return int Findings closed.
+	 */
+	public static function accept_checked( $lang, array $items, $label ) {
+		global $wpdb;
+		$ids = array();
+		foreach ( $items as $i ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			$wpdb->query( $wpdb->prepare( 'INSERT IGNORE INTO ' . AITP_Schema::table( 'protect' ) . ' (kind, lang, row_id, original_hash, translated_hash, label, created_at) VALUES (%s, %s, %d, %s, %s, %s, %s)', 'dictionary', $lang, (int) $i['row']['id'], sha1( (string) $i['row']['original'] ), sha1( (string) $i['row']['translated'] ), substr( (string) $label, 0, 64 ), current_time( 'mysql', true ) ) );
+			$ids[] = (int) $i['f'];
+		}
+		$ids = array_values( array_filter( $ids ) );
+		if ( ! $ids ) {
+			return 0;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		return (int) $wpdb->query( 'UPDATE ' . AITP_Schema::table( 'audit' ) . " SET state = 'accepted' WHERE state = 'open' AND id IN (" . implode( ',', $ids ) . ')' );
 	}
 
 	/** @return array<int,array{label:string,n:int,created:string}> */

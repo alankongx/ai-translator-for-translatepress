@@ -207,3 +207,27 @@ test( 'audit: text that is already in the target language is not called untransl
 	$g = audit_row( 'Free shipping on all orders', 'Free shipping on all orders today', 'fr_FR' );
 	eq( $g, AITP_Audit_Logic::native_identical( $g, 'Free shipping on all orders', 'Free shipping on all orders today', false ) );
 } );
+
+test( 'audit 0.8.4: a word or two with a whole sentence as translation is marked for reference', function () {
+	$f = audit_row( 'Shaker Bottles', 'Benötigen Sie eine kundenspezifische Verpackung für Ihren Einzelhandel oder Großhandel?', 'de_DE' );
+	eq( array( 'near_misaligned' ), $f['codes'] );
+	eq( AITP_Audit_Logic::TIER_REF, AITP_Audit_Logic::tier( $f['severity'], $f['codes'] ), 'never repaired by itself' );
+	eq( array( 'near_misaligned' ), audit_row( 'Sachets', 'und Formate für Verkaufsdisplays für Ihren Markt anpassen.', 'de_DE' )['codes'] );
+	// What a short text may well become.
+	eq( null, audit_row( 'FAQ', 'Häufig gestellte Fragen', 'de_DE' ) );
+	eq( null, audit_row( 'Add to cart', 'In den Warenkorb legen', 'de_DE' ) );
+	eq( null, audit_row( 'Plastic Cans', 'Plastikdosen', 'de_DE' ) );
+	eq( null, audit_row( 'Kraft Paper Bags', 'Farbige Tannenzapfen entdecken', 'de_DE' ), 'the same length: no rule can tell, only somebody who reads both' );
+} );
+
+test( 'audit 0.8.4: the short texts beside a translation that belonged to another text', function () {
+	eq( array( 7, 8, 9, 11, 12, 13 ), AITP_Audit_Logic::beside( array( 10 ) ) );
+	eq( array( 1, 3, 4, 5 ), AITP_Audit_Logic::beside( array( 2 ) ), 'no row 0 or below' );
+	eq( array( 7, 8, 9, 12, 13, 14 ), AITP_Audit_Logic::beside( array( 10, 11 ) ), 'not the rows themselves' );
+	eq( 5, count( AITP_Audit_Logic::beside( range( 100, 400, 10 ), 5 ) ), 'never more than asked for' );
+	eq( array(), AITP_Audit_Logic::beside( array() ) );
+	eq( true, AITP_Audit_Logic::short_text( array( 'original' => '<strong>Kraft Paper Bags</strong>', 'translated' => 'Farbige Tannenzapfen entdecken' ) ) );
+	eq( false, AITP_Audit_Logic::short_text( array( 'original' => 'Kraft Paper Bags', 'translated' => '' ) ), 'nothing to compare' );
+	eq( false, AITP_Audit_Logic::short_text( array( 'original' => '2024-05', 'translated' => '2024-05' ) ), 'no words' );
+	eq( false, AITP_Audit_Logic::short_text( array( 'original' => str_repeat( 'A longer sentence of a paragraph. ', 4 ), 'translated' => 'x' ) ) );
+} );

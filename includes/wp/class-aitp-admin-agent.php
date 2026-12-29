@@ -100,6 +100,10 @@ final class AITP_Admin_Agent {
 			/* translators: %s: number of texts */
 			$p[] = sprintf( __( '%s texts without a translation', 'ai-translator-for-translatepress' ), number_format_i18n( $new ) );
 		}
+		if ( ! empty( $todo['review'] ) && ! empty( $todo['unsure'] ) ) {
+			/* translators: %s: number of texts */
+			$p[] = sprintf( __( '%s translations to look at', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $todo['unsure'] ) );
+		}
 		$t = implode( AITP_Admin_Home::list_separator(), $p );
 		/* translators: %s: numbers found so far */
 		return $t !== '' && $todo['counting'] ? sprintf( __( '%s (still counting…)', 'ai-translator-for-translatepress' ), $t ) : $t;
@@ -233,7 +237,10 @@ final class AITP_Admin_Agent {
 				if ( ! $s['trusted'] && $done ) {
 					self::samples();
 				}
-				if ( $keys && $s['phase'] === 'done' ) {
+				if ( $keys && $s['phase'] === 'done' && ! empty( $todo['review'] ) && ! empty( $todo['unsure'] ) ) {
+					// 0.8.4: switched on after the end. Nothing happens until the tool is told.
+					echo '<p><strong>' . esc_html__( 'Now tell your AI to start once more: it will look at the translations named below.', 'ai-translator-for-translatepress' ) . '</strong></p>';
+				} elseif ( $keys && $s['phase'] === 'done' ) {
 					echo '<p>' . esc_html__( 'When new articles need translating, just tell your AI to start again.', 'ai-translator-for-translatepress' ) . '</p>';
 				}
 				$b    = array( 'connect' => ! $keys, 'scan' => ! $keys && self::todo_line( $todo, $audit ), 'csv' => true, 'undo' => true );
@@ -274,6 +281,7 @@ final class AITP_Admin_Agent {
 				break;
 		}
 		self::notes( $s, $keys, $stage );
+		self::unsure( $s, $keys, $stage, $todo );
 		self::buttons( $b, $keys, $who, $s );
 		if ( $keys && ! in_array( $stage, array( 'undoing', 'waiting' ), true ) ) {
 			self::more( $s, $keys, $stage );
@@ -288,6 +296,44 @@ final class AITP_Admin_Agent {
 		// Whether the AI the text was made for is here: no key of that kind is unused (a new text gives up the unused ones).
 		$came = ! array_filter( $keys, function ( $k ) { return $k['tool'] === 'other' && ! (int) $k['used']; } );
 		echo '<div class="aitp-card aitp-agent" id="aitp-agent" data-stage="' . esc_attr( $shown ) . '" data-came="' . ( $came ? '1' : '0' ) . '" data-live="' . esc_attr( $live ? (string) $live : '' ) . '" data-say="' . esc_attr( $say ) . '"><h2>' . esc_html__( 'Let my own AI translate', 'ai-translator-for-translatepress' ) . ' <span class="aitp-tag aitp-tag-ok">' . esc_html__( 'uses your plan\'s allowance', 'ai-translator-for-translatepress' ) . '</span></h2>' . $body . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above.
+	}
+
+	/**
+	 * 0.8.4: the translations the check is not sure about. The owner says whether the AI looks at
+	 * them as well; what it found right is told, with the place where that can be taken back.
+	 *
+	 * @param array  $s     State.
+	 * @param array  $keys  Connected tools.
+	 * @param string $stage Stage shown.
+	 * @param array  $todo  Numbers.
+	 */
+	private static function unsure( array $s, array $keys, $stage, array $todo ) {
+		if ( in_array( $stage, array( 'undoing', 'undone' ), true ) ) {
+			return;
+		}
+		if ( (int) $s['seen'] ) {
+			/* translators: %s: number of texts */
+			echo '<p class="aitp-muted">' . esc_html( sprintf( __( 'Your AI also looked at %s translations the check was not sure about and found them right. Nothing was changed there.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['seen'] ) ) ) . ' <a href="' . esc_url( AITP_Admin::url( 'audit' ) . '#aitp-accepted' ) . '">' . esc_html__( 'They are on the accepted list, where you can take that back.', 'ai-translator-for-translatepress' ) . '</a></p>';
+		}
+		if ( ! $keys || $stage === 'waiting' ) {
+			return;
+		}
+		$n = (int) $todo['unsure'];
+		if ( ! empty( $s['review'] ) ) {
+			echo '<div class="aitp-agent-unsure"><p>' . esc_html(
+				$n
+					/* translators: %s: number of texts */
+					? sprintf( __( 'Your AI also looks at the translations the check is not sure about (%s left): what is right stays as it is, only what is wrong is translated again.', 'ai-translator-for-translatepress' ), number_format_i18n( $n ) )
+					: __( 'Your AI also looks at the translations the check is not sure about (none at the moment): what is right stays as it is, only what is wrong is translated again.', 'ai-translator-for-translatepress' )
+			) . '</p>';
+			AITP_Admin_Home::action_button( 'agent_review', __( 'Do not look at these any more', 'ai-translator-for-translatepress' ), 'button-link', array( 'on' => '0' ) );
+			echo '</div>';
+		} elseif ( $n ) {
+			/* translators: %s: number of texts */
+			echo '<div class="aitp-agent-unsure"><p>' . esc_html( sprintf( __( 'The check is not sure about %s more translations ("needs a person" and "for reference"). Your AI can look at them one by one as well: what is right stays as it is, only what is wrong is translated again.', 'ai-translator-for-translatepress' ), number_format_i18n( $n ) ) ) . '</p>';
+			AITP_Admin_Home::action_button( 'agent_review', __( 'Let my AI look at these too', 'ai-translator-for-translatepress' ), 'button', array( 'on' => '1' ) );
+			echo '</div>';
+		}
 	}
 
 	/**
@@ -332,7 +378,7 @@ final class AITP_Admin_Agent {
 		/* translators: 1: wrong translations replaced, 2: missing ones added */
 		$tile( __( 'Done', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['fixed'] + (int) $s['added'] ), sprintf( __( '%1$s repaired, %2$s new', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['fixed'] ), number_format_i18n( (int) $s['added'] ) ) );
 		$tile( __( 'Today', 'ai-translator-for-translatepress' ), number_format_i18n( $today ), __( 'pieces of text', 'ai-translator-for-translatepress' ) );
-		$left = array_sum( $todo['fix'] ) + array_sum( $todo['new'] );
+		$left = array_sum( $todo['fix'] ) + array_sum( $todo['new'] ) + ( ! empty( $todo['review'] ) ? (int) $todo['unsure'] : 0 );
 		$tile( __( 'Left', 'ai-translator-for-translatepress' ), ( $left || ! $todo['counting'] ? number_format_i18n( $left ) : '' ) . ( $todo['counting'] ? '…' : '' ), $todo['counting'] ? __( 'still counting…', 'ai-translator-for-translatepress' ) : __( 'pieces of text', 'ai-translator-for-translatepress' ) );
 		echo '</div>';
 		if ( (int) $s['back'] ) {
@@ -577,6 +623,13 @@ final class AITP_Admin_Agent {
 				if ( $ok ) {
 					/* translators: %s: number of texts */
 					AITP_Admin_Home::set_flash( 'success', $n ? sprintf( __( 'Saved: it stops after %s texts each time.', 'ai-translator-for-translatepress' ), number_format_i18n( $n ) ) : __( 'Saved: no limit.', 'ai-translator-for-translatepress' ) );
+				}
+				break;
+			case 'agent_review':
+				$on = ! empty( $_POST['on'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in AITP_Admin_Home::handle().
+				$ok = AITP_Agent::set_review( $on );
+				if ( $ok ) {
+					AITP_Admin_Home::set_flash( 'success', $on ? __( 'Saved. Now tell your AI to start (or to go on): it will look at these as well.', 'ai-translator-for-translatepress' ) : __( 'Saved: your AI only does what is wrong for sure, and what has no translation.', 'ai-translator-for-translatepress' ) );
 				}
 				break;
 			case 'agent_off':

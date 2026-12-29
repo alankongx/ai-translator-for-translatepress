@@ -163,6 +163,13 @@ final class AITP_Audit_Logic {
 		if ( in_array( AITP_Validator::CONFIRM_IDENTICAL, $res['soft'], true ) && preg_match_all( '~\p{L}{2,}~u', AITP_Rules::strip_codes( AITP_Markup::text_only( $src ) ) ) >= 3 ) {
 			return array( 'severity' => self::SUSPECT, 'codes' => array( 'identical' ), 'details' => array() );
 		}
+		// 0.8.4: a word or two whose translation is a whole sentence. The length check above begins
+		// at 20 letters, so a heading that holds the translation of the paragraph next to it passed.
+		// For reference only: an abbreviation may be written out in full.
+		$sl = AITP_Text::letter_count( AITP_Markup::text_only( $src ) );
+		if ( $sl >= 3 && $sl < 20 && AITP_Text::letter_count( AITP_Markup::text_only( $tgt ) ) > max( 40, 5 * $sl * ( $ti['factor'] / max( 0.1, $si['factor'] ) ) ) ) {
+			return array( 'severity' => self::SUSPECT, 'codes' => array( 'near_misaligned' ), 'details' => array( 'long' => 1 ) );
+		}
 		return null;
 	}
 
@@ -845,6 +852,43 @@ final class AITP_Audit_Logic {
 			$out[] = array( max( 1, $run[0] - $pad ), end( $run ) + $pad );
 		}
 		return $out;
+	}
+
+	/** 0.8.4: signs that a translation is that of another text, by its length alone. */
+	const LENGTH_CODES = array( 'too_short', 'too_long', 'sentences_missing' );
+
+	/** 0.8.4: how far (row ids) from such a translation short texts are looked at as well, and how long they may be. */
+	const BESIDE     = 3;
+	const BESIDE_LEN = 80;
+
+	/**
+	 * 0.8.4: the row ids next to rows whose translation belonged to another text.
+	 *
+	 * @param int[] $ids Those rows.
+	 * @param int   $max At most this many.
+	 * @return int[] Without the rows themselves.
+	 */
+	public static function beside( array $ids, $max = 600 ) {
+		$ids = array_unique( array_map( 'intval', $ids ) );
+		$out = array();
+		foreach ( $ids as $id ) {
+			for ( $n = max( 1, $id - self::BESIDE ); $n <= $id + self::BESIDE; $n++ ) {
+				$out[ $n ] = 1;
+			}
+		}
+		return array_slice( array_keys( array_diff_key( $out, array_flip( $ids ) ) ), 0, $max );
+	}
+
+	/**
+	 * 0.8.4: a short text (a heading, a label, a button) with a translation: such a one can hold the
+	 * translation of its neighbour without any check noticing, because the lengths fit.
+	 *
+	 * @param array $row TranslatePress row.
+	 * @return bool
+	 */
+	public static function short_text( array $row ) {
+		$o = trim( html_entity_decode( strip_tags( (string) $row['original'] ) ) );
+		return $o !== '' && trim( (string) $row['translated'] ) !== '' && ( function_exists( 'mb_strlen' ) ? mb_strlen( $o ) : strlen( $o ) ) <= self::BESIDE_LEN && preg_match( '~\pL{2}~u', $o );
 	}
 
 	/**

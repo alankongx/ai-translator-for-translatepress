@@ -162,6 +162,9 @@ final class AITP_Agent {
 			'cur'        => array(), // Language => [at: go on below this row id (0 = from the top), hit: texts found in this pass].
 			'fin'        => array(), // Language => when a whole pass found nothing.
 			'low'        => array(), // Language => wrong translations of rows from this one up were looked at (trial only).
+			'review'     => 0,       // 0.8.4, the owner's switch: the AI also looks at translations the check is not sure about.
+			'seen'       => 0,       // Of those: the AI found the translation right, nothing was changed.
+			'rlow'       => array(), // Language => such findings of rows from this one up were looked at.
 			'off'        => array(), // Language => texts taken off the list of those without a translation, ever.
 			'last'       => 0,       // When a tool last asked for or handed in texts (0: the card waits for a new one).
 			'act'        => 0,       // The same, of the tools connected before the new one.
@@ -374,11 +377,28 @@ final class AITP_Agent {
 		AITP_Tasks::clear( self::JOB );
 		AITP_Tasks::clear( self::JOB_NO );
 		delete_option( self::TODO ); // What was given up on counts again.
-		$keep = array_intersect_key( $s, array_flip( array( 'trusted', 'limit', 'off', 'last', 'act', 'tool', 'by', 'want', 'feed', 'dirty', 'purged' ) ) );
+		$keep = array_intersect_key( $s, array_flip( array( 'trusted', 'limit', 'review', 'off', 'last', 'act', 'tool', 'by', 'want', 'feed', 'dirty', 'purged' ) ) );
 		$n    = array_merge( self::fresh(), $keep );
 		$n['phase'] = $n['trusted'] ? 'rest' : 'trial';
 		$n['run']   = time();
 		return $n;
+	}
+
+	/**
+	 * 0.8.4: whether the AI also looks at translations the check is not sure about.
+	 *
+	 * @param bool $on The owner's choice.
+	 * @return bool Whether it was saved.
+	 */
+	public static function set_review( $on ) {
+		return true === self::locked(
+			function () use ( $on ) {
+				$s           = self::state();
+				$s['review'] = $on ? 1 : 0;
+				$s['rlow']   = array();
+				return self::save( $s );
+			}
+		);
 	}
 
 	/** @return int Rows changed in this run. */
@@ -744,6 +764,10 @@ final class AITP_Agent {
 			$langs[] = array( 'code' => $l, 'name' => AITP_Languages::info( $l )['name'], 'wrong' => isset( $todo['fix'][ $l ] ) ? $todo['fix'][ $l ] : 0, 'untranslated' => isset( $todo['new'][ $l ] ) ? $todo['new'][ $l ] : 0 );
 		}
 		$out = array( 'may_start' => $why === '', 'languages' => $langs, 'saved_so_far' => self::changed( $s ) );
+		if ( $todo['review'] && $todo['unsure'] ) {
+			// Else a tool that sees only zeros above tells the user there is nothing to do.
+			$out['to_look_at'] = array( 'texts' => (int) $todo['unsure'], 'say' => 'The user asked you to look at these translations as well: next brings them, each with the translation the website has in "current".' );
+		}
 		if ( $todo['counting'] ) {
 			$out['still_counting'] = true;
 		}
@@ -1031,7 +1055,12 @@ final class AITP_Agent {
 		$late   = false;
 		// What was sent back or left behind goes first, filled up with more of the same language.
 		list( $lang, $found ) = self::waiting( $s, $langs, $work, $room, false );
-		foreach ( $work === '' ? array( 'fix', 'new' ) : array( $work ) as $kind ) {
+		$kinds = $work === '' ? array( 'fix', 'new' ) : array( $work );
+		if ( ! empty( $s['review'] ) && $work !== 'new' && $rules ) {
+			// Last: what is wrong for sure comes first. Not among the first texts the owner is shown: those are changes.
+			$kinds[] = 'review';
+		}
+		foreach ( $kinds as $kind ) {
 			foreach ( $found ? array( $lang ) : $langs as $l ) {
 				if ( $found && $l !== $lang ) {
 					continue;
@@ -1040,7 +1069,11 @@ final class AITP_Agent {
 				if ( count( $found ) >= $room || ( $found && $bytes < 200 ) ) {
 					break 2;
 				}
-				$new = $kind === 'fix' ? self::take_fix( $s, $l, $room - count( $found ), $bytes, (bool) $found, $rules, $end, $late ) : self::take_new( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late, $rules );
+				if ( $kind === 'review' ) {
+					$new = self::take_review( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late );
+				} else {
+					$new = $kind === 'fix' ? self::take_fix( $s, $l, $room - count( $found ), $bytes, (bool) $found, $rules, $end, $late ) : self::take_new( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late, $rules );
+				}
 				if ( $new ) {
 					$lang  = $l;
 					$found = array_merge( array_values( $found ), $new );
@@ -1095,6 +1128,7 @@ final class AITP_Agent {
 		$s['cur'] = array();
 		$s['fin'] = array();
 		$s['low'] = array();
+		$s['rlow'] = array();
 	}
 
 	/**
@@ -1180,7 +1214,7 @@ final class AITP_Agent {
 			return array( 'wait' => true, 'say' => 'The website is still looking for texts to translate. Call next again now.' );
 		}
 		if ( $part ) {
-			foreach ( array( 'cur', 'fin', 'low' ) as $x ) {
+			foreach ( array( 'cur', 'fin', 'low', 'rlow' ) as $x ) {
 				$s[ $x ] = array_diff_key( $s[ $x ], array_flip( $part ) ); // From the top the next time: there may be new texts by then.
 			}
 			if ( self::claims() || self::any( $s, $end ) ) {
@@ -1229,6 +1263,9 @@ final class AITP_Agent {
 		$late = false;
 		foreach ( AITP_Queue::tp_languages() as $l ) {
 			if ( self::take_fix( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, false, $end, $late ) || $late || self::take_new( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, $end, $late, false ) || $late ) {
+				return true;
+			}
+			if ( ! empty( $s['review'] ) && $s['phase'] !== 'trial' && ( self::take_review( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, $end, $late ) || $late ) ) {
 				return true;
 			}
 		}
@@ -1440,6 +1477,92 @@ final class AITP_Agent {
 			$s['low'][ $lang ] = $at;
 		}
 		return $s['phase'] === 'stopped' ? array() : $out;
+	}
+
+	/**
+	 * 0.8.4, when the owner switched it on: translations the check is not sure about ("needs a
+	 * person", "for reference"), newest texts first. The AI gets the translation the site has along
+	 * with the text and either hands it in unchanged (right: submit() notes that) or translates anew.
+	 * What is no work for an AI is passed over and stays for a person.
+	 *
+	 * @param array  $s     State.
+	 * @param string $lang  Language.
+	 * @param int    $room  Texts at most.
+	 * @param int    $bytes Bytes at most.
+	 * @param bool   $begun The pack has texts already.
+	 * @param float  $end   When the time is up.
+	 * @param bool   $late  Set when it was.
+	 * @return array[] Items: c (with v = 1), row, text.
+	 */
+	private static function take_review( array &$s, $lang, $room, $bytes, $begun, $end, &$late ) {
+		global $wpdb;
+		$t = AITP_Audit::table_for( 'dictionary', $lang );
+		if ( ! $t || $room < 1 ) {
+			return array();
+		}
+		$audit = AITP_Schema::table( 'audit' );
+		$v     = AITP_Audit::rules_validator();
+		$si    = AITP_Audit::source_info( 'dictionary' );
+		$ti    = AITP_Languages::info( $lang );
+		$out   = array();
+		$sum   = 0;
+		$at    = isset( $s['rlow'][ $lang ] ) ? (int) $s['rlow'][ $lang ] : PHP_INT_MAX;
+		$begin = true;
+		do {
+			if ( ! $begin && microtime( true ) > $end ) {
+				$late = ! $out;
+				break;
+			}
+			$begin = false;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$list = (array) $wpdb->get_results( $wpdb->prepare( "SELECT a.* FROM $audit a WHERE " . self::review_sql() . ' AND a.lang = %s AND a.row_id < %d ORDER BY a.row_id DESC LIMIT 60', $lang, $at ), ARRAY_A );
+			AITP_Db_Error::check();
+			$ids  = wp_list_pluck( $list, 'row_id' );
+			$rows = AITP_Audit::rows( $t, $ids, true );
+			$acc  = AITP_Audit::accepted( 'dictionary', $lang, $ids, true );
+			foreach ( $list as $f ) {
+				$at    = (int) $f['row_id'];
+				$fid   = (int) $f['id'];
+				$r     = isset( $rows[ $at ] ) ? $rows[ $at ] : null;
+				$block = AITP_Audit_Logic::reset_block( $f, $r, isset( $acc[ $at ] ) ? $acc[ $at ] : array() );
+				if ( $block !== '' ) {
+					$wpdb->update( $audit, array( 'state' => $block === 'accepted' ? 'accepted' : 'changed' ), array( 'id' => $fid ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					continue;
+				}
+				if ( AITP_Audit::tp_kept( $r ) ) {
+					$wpdb->delete( $audit, array( 'id' => $fid ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+					continue;
+				}
+				$now = AITP_Audit_Logic::again( explode( ',', (string) $f['codes'] ), AITP_Audit_Logic::check_row( $v, (string) $r['original'], $r['translated'], $si, $ti ) );
+				if ( ! $now || AITP_Audit_Logic::tier( $now['severity'], $now['codes'] ) === AITP_Audit_Logic::TIER_A ) {
+					AITP_Audit::set_finding( $fid, $now ); // Nothing to doubt any more, or wrong for sure by now: then it is among the repairs.
+					continue;
+				}
+				$text = html_entity_decode( (string) $r['original'] );
+				if ( self::unfit( (string) $r['original'], $text, $ti ) !== '' ) {
+					continue;
+				}
+				$size = strlen( $text ) + strlen( (string) $r['translated'] );
+				if ( ( $out || $begun ) && $sum + $size > $bytes ) {
+					$at++; // This one comes first the next time.
+					break 2;
+				}
+				$c      = self::claim( $lang, $r, $fid, array_intersect( $now['codes'], array( 'near_misaligned', 'shared_translation', 'ai_mismatch' ) ) ? 'The website is not sure about "current": it may be the translation of another text.' : 'The website is not sure about "current".' );
+				$c['v'] = 1;
+				$out[]  = array( 'c' => $c, 'row' => $r, 'text' => $text );
+				$sum   += $size;
+				if ( count( $out ) >= $room ) {
+					break 2;
+				}
+			}
+		} while ( count( $list ) === 60 );
+		$s['rlow'][ $lang ] = $at;
+		return $s['phase'] === 'stopped' ? array() : $out;
+	}
+
+	/** @return string SQL: findings (alias a) the check is not sure about, not handed out and not given up on. */
+	private static function review_sql() {
+		return "a.state = 'open' AND a.tier IN ('" . AITP_Audit_Logic::TIER_B . "','" . AITP_Audit_Logic::TIER_REF . "') AND a.kind = 'dictionary' AND " . self::not_in( 'a', array( self::JOB, self::JOB_NO ) );
 	}
 
 	/** @return string SQL: findings (alias a) for the AI, not handed out and not given up on. */
@@ -1814,6 +1937,9 @@ final class AITP_Agent {
 			if ( (string) $i['c']['w'] !== '' ) {
 				$e['note'] = $i['c']['w'];
 			}
+			if ( ! empty( $i['c']['v'] ) ) {
+				$e['current'] = html_entity_decode( (string) $i['row']['translated'] ); // To look at: see RULES.
+			}
 			if ( ! empty( $near[ $i['c']['r'] ] ) ) {
 				$e['near'] = $near[ $i['c']['r'] ];
 			}
@@ -1909,17 +2035,25 @@ final class AITP_Agent {
 		$lang  = reset( $list )['l'];
 		$items = self::reread( $s, $lang, $list );
 		$taken = count( $list ) - count( $items );
-		$ask = array();
+		$ask  = array();
+		$seen = array(); // Given to look at, and handed in as it is: the AI finds the translation right. Not judged, not written.
 		foreach ( $items as $id => $i ) {
+			if ( ! empty( $i['c']['v'] ) && isset( $e['given'][ (string) $id ] ) && AITP_Agent_Logic::unchanged( (string) $e['given'][ (string) $id ], (string) $i['row']['translated'] ) ) {
+				$seen[ $id ] = $i;
+				continue;
+			}
 			$ask[ (string) $id ] = array( 'text' => $i['text'], 'original' => (string) $i['row']['original'], 'tried' => (int) $i['c']['n'], 'asked' => (string) $i['c']['a'] );
 		}
+		$items = array_diff_key( $items, $seen );
 		$ti = AITP_Languages::info( $lang );
 		$j  = AITP_Agent_Logic::judge( AITP_Audit::rules_validator(), $ask, $e['given'], AITP_Audit::source_info( 'dictionary' ), $ti, array( __CLASS__, 'clean' ) );
 		$ok = array();
 		$hold = array();
 		foreach ( $items as $id => $i ) {
 			$r = $j['rows'][ (string) $id ];
-			if ( $r['state'] === 'ok' && (int) $i['c']['f'] && $r['text'] === (string) $i['row']['translated'] ) {
+			if ( $r['state'] === 'ok' && ! empty( $i['c']['v'] ) && $r['text'] === (string) $i['row']['translated'] ) {
+				$seen[ $id ] = $i; // As above, once the text is cleaned.
+			} elseif ( $r['state'] === 'ok' && (int) $i['c']['f'] && $r['text'] === (string) $i['row']['translated'] ) {
 				// The AI finds the old translation right (only the check by an AI had called it wrong): a person decides.
 				$j['rows'][ (string) $id ] = array( 'state' => 'no', 'codes' => array( 'kept_old' ) ) + $r;
 			} elseif ( $r['state'] === 'ok' && $r['flags'] && AITP_Settings::get()['soft_policy'] === 'strict' ) {
@@ -1938,6 +2072,14 @@ final class AITP_Agent {
 		$no   = array();
 		$sent = 0;
 		$left = 0;
+		if ( $seen ) {
+			/* translators: %s: date */
+			AITP_Audit::accept_checked( $lang, array_map( function ( $i ) { return array( 'row' => $i['row'], 'f' => (int) $i['c']['f'] ); }, $seen ), sprintf( __( 'Checked by my AI, %s', 'ai-translator-for-translatepress' ), wp_date( 'Y-m-d', (int) $s['run'] ) ) );
+			foreach ( $seen as $i ) {
+				$free[ $i['task'] ] = $i['c'];
+			}
+			$s['seen'] += count( $seen );
+		}
 		$drop = function ( array $i, array $r, array $codes ) use ( &$no, &$left ) {
 			$no[ $i['task'] ] = array( 'x' => AITP_Translator::excerpt( $r['text'], 500 ), 'c' => implode( ',', $codes ), 'tried' => 1 ) + $i['c'];
 			$left++;
@@ -1984,8 +2126,11 @@ final class AITP_Agent {
 		AITP_Tasks::remove( array_keys( $free ) );
 		self::off( $s, $free );
 		self::give_up( $s, $no );
+		if ( ! empty( $s['review'] ) && $w['done'] && self::look_beside( $lang, array_intersect_key( $items, array_flip( $w['done'] ) ) ) ) {
+			unset( $s['rlow'][ $lang ] ); // Some of them are above where the looking has come to.
+		}
 		$n = count( $w['done'] );
-		self::did( $s, $n );
+		self::did( $s, $n + count( $seen ) ); // Looked at counts towards the limit like translated: both use the AI.
 		self::tally( $s, $j );
 		self::stops( $s );
 		if ( ! in_array( $s['phase'], array( 'trial', 'rest' ), true ) ) {
@@ -1994,6 +2139,9 @@ final class AITP_Agent {
 		( new AITP_WP_Log() )->log( 'info', 'agent_pack', array( 'target' => $lang, 'tool' => $k['tool'], 'texts' => count( $list ), 'saved' => $n, 'sent_back' => $sent, 'left' => $left, 'others' => $taken + $w['taken'], 'codes' => array_count_values( array_merge( array(), ...array_values( wp_list_pluck( $j['rows'], 'codes' ) ) ) ) ) );
 
 		$out = array( 'saved' => $n );
+		if ( $seen ) {
+			$out['found_right'] = count( $seen );
+		}
 		if ( $sent ) {
 			$out['sent_back'] = $sent;
 		}
@@ -2016,6 +2164,39 @@ final class AITP_Agent {
 			$s['recent'][ $pack ]['next'] = $next['next']['pack'];
 		}
 		return $out + $next;
+	}
+
+	/**
+	 * 0.8.4, with the owner's switch on: a translation that belonged to another text was replaced
+	 * just now. Short texts right beside it are marked for the AI to look at as well. One it finds
+	 * wrong draws a look at its own neighbours, so a whole run of slipped translations is found from
+	 * one end, and the looking stops where the translations are right.
+	 *
+	 * @param string  $lang  Language.
+	 * @param array[] $items Row id => item (c, row) saved just now.
+	 * @return int Texts marked.
+	 */
+	private static function look_beside( $lang, array $items ) {
+		global $wpdb;
+		$t   = AITP_Audit::table_for( 'dictionary', $lang );
+		$ids = array();
+		$ask = array();
+		foreach ( $items as $id => $i ) {
+			if ( ! empty( $i['c']['v'] ) ) {
+				$ids[] = (int) $id; // Looked at, and found wrong.
+			} elseif ( (int) $i['c']['f'] ) {
+				$ask[ (int) $i['c']['f'] ] = (int) $id;
+			}
+		}
+		if ( $ask ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			foreach ( (array) $wpdb->get_results( 'SELECT id, codes FROM ' . AITP_Schema::table( 'audit' ) . ' WHERE id IN (' . implode( ',', array_keys( $ask ) ) . ')', ARRAY_A ) as $f ) {
+				if ( array_intersect( explode( ',', (string) $f['codes'] ), AITP_Audit_Logic::LENGTH_CODES ) ) {
+					$ids[] = $ask[ (int) $f['id'] ];
+				}
+			}
+		}
+		return $t && $ids ? AITP_Audit::flag_beside( $t, $ids ) : 0;
 	}
 
 	/**
@@ -2539,7 +2720,7 @@ final class AITP_Agent {
 	public static function todo( $s = null ) {
 		global $wpdb;
 		$s   = $s ? $s : self::state();
-		$out = array( 'fix' => array(), 'new' => array(), 'rule' => 0, 'counting' => true );
+		$out = array( 'fix' => array(), 'new' => array(), 'rule' => 0, 'unsure' => 0, 'review' => ! empty( $s['review'] ), 'counting' => true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
 		$rows = (array) $wpdb->get_results( 'SELECT a.lang, COUNT(*) AS n, SUM(CASE WHEN ' . AITP_Audit_Logic::quick_only_sql( 'a.codes' ) . ' THEN 1 ELSE 0 END) AS q FROM ' . AITP_Schema::table( 'audit' ) . " a WHERE a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND " . self::not_in( 'a', array( self::JOB_NO ) ) . ' GROUP BY a.lang', ARRAY_A );
 		if ( self::$sure ) {
@@ -2549,6 +2730,9 @@ final class AITP_Agent {
 			$out['fix'][ (string) $r['lang'] ] = (int) $r['n'];
 			$out['rule']                      += (int) $r['q']; // Repaired by rule, without the AI (0.8.4: the card says so).
 		}
+		// 0.8.4: what the check is not sure about. The AI looks at these only when the owner said so.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$out['unsure'] = (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . AITP_Schema::table( 'audit' ) . " a WHERE a.state = 'open' AND a.tier IN ('" . AITP_Audit_Logic::TIER_B . "','" . AITP_Audit_Logic::TIER_REF . "') AND a.kind = 'dictionary' AND " . self::not_in( 'a', array( self::JOB_NO ) ) );
 		$c = self::counted();
 		if ( isset( $c['n'], $c['base'] ) ) {
 			$out['counting'] = empty( $c['done'] );

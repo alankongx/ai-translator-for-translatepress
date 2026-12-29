@@ -630,7 +630,7 @@ final class AITP_Admin_Audit {
 		AITP_Admin::nonce_field( 'aitp_audit' );
 		echo '<input type="file" name="list" aria-label="' . esc_attr__( 'List file (JSON or CSV)', 'ai-translator-for-translatepress' ) . '" accept=".json,.csv,application/json,text/csv"> <button class="button">' . esc_html__( 'Import', 'ai-translator-for-translatepress' ) . '</button></form>';
 
-		echo '<h2>' . esc_html__( 'Accepted list', 'ai-translator-for-translatepress' ) . '</h2>';
+		echo '<h2 id="aitp-accepted">' . esc_html__( 'Accepted list', 'ai-translator-for-translatepress' ) . '</h2>';
 		echo '<p class="description" style="max-width:860px;">' . esc_html__( 'Translations people have already reviewed (for example rows corrected by hand or by an earlier repair). The check still lists them, but they never count as open and can never be repaired. JSON or CSV with the columns language, id, original and translated (or new); optional table = gettext. An entry is kept only when it matches the current row exactly; when the row changes later, the protection no longer applies.', 'ai-translator-for-translatepress' ) . '</p>';
 		$lists = AITP_Audit::protected_lists();
 		if ( $lists ) {
