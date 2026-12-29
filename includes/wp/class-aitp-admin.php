@@ -892,6 +892,7 @@ final class AITP_Admin {
 			'not_saved'                 => __( 'the database did not take it', 'ai-translator-for-translatepress' ),
 			'repeated_output'           => __( 'same translation as another text', 'ai-translator-for-translatepress' ),
 			'extra_period'              => __( 'one full stop too many at the end', 'ai-translator-for-translatepress' ),
+			'date_changed'              => __( 'a date for feed readers was translated', 'ai-translator-for-translatepress' ),
 			'size_changed'              => __( 'size label changed', 'ai-translator-for-translatepress' ),
 			'foreign_script'            => __( 'characters of another language', 'ai-translator-for-translatepress' ),
 			'source_residue'            => __( 'source characters left in translation', 'ai-translator-for-translatepress' ),

@@ -664,7 +664,7 @@ final class AITP_Audit {
 	 * @return array[] Rows.
 	 * @throws AITP_Db_Error When the database does not answer whatever the text is.
 	 */
-	private static function by_text( $select, array $texts ) {
+	public static function by_text( $select, array $texts ) {
 		global $wpdb;
 		$ask = function ( array $list ) use ( $wpdb, $select ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare

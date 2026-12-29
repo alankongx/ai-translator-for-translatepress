@@ -550,3 +550,19 @@ test( 'A15: "1亿" and "100 million" are one number', function () {
 	eq( '100000000 pairs and 1500000 units', AITP_Text::expand_number_words( '100 million pairs and 1,5 Millionen units' ) );
 	eq( 'a million reasons', AITP_Text::expand_number_words( 'a million reasons' ) );
 } );
+
+test( 'rule repair: a date for programs that was put into words goes back', function () {
+	$src = 'Thu, 23 Jul 2026 12:29:41 +0000';
+	eq( 'a:date_changed', stored( $src, 'jue, 23 jul 2026 12:29:41 +0000', 'es_MX' ) );
+	eq( 'a:date_changed', stored( $src, '2026年7月23日（木）12:29:41 +0000', 'ja' ) );
+	eq( 'a:date_changed', stored( $src, 'Thu, 23 Jul 2026 12:29:41', 'es_MX' ), 'the time zone is part of it' );
+	eq( '', stored( $src, $src, 'es_MX' ), 'left as it was: right, and no "untranslated"' );
+	eq( '', stored( $src, ' ' . $src . ' ', 'es_MX' ) );
+	eq( $src . ' [date_changed]', quick( $src, 'jue, 23 jul 2026 12:29:41 +0000', 'es_MX' ) );
+	eq( null, quick( $src, $src, 'es_MX' ) );
+	eq( '2026-07-23T12:29:41+00:00 [date_changed]', quick( '2026-07-23T12:29:41+00:00', '23 de julio de 2026', 'es_MX' ) );
+	// A date for readers is none of this.
+	eq( '', stored( 'July 23, 2026', '23 de julio de 2026', 'es_MX' ) );
+	ok( strpos( AITP_Audit_Logic::tier_sql(), "'date_changed'" ) !== false );
+	ok( strpos( AITP_Audit_Logic::quick_only_sql(), "'date_changed'" ) !== false );
+} );

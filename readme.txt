@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.8.1
+Stable tag: 0.8.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -152,6 +152,12 @@ Yes, for what is already on the site: "Let my own AI translate" on the home page
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.8.2 =
+* "Let my own AI translate" uses less of your AI's allowance. WordPress writes one sentence into a page in several ways ("Kids' frames" in the title, "Kids&#039; frames" in a meta tag, "Kids&#8217; frames" in a feed), and TranslatePress keeps each as a text of its own. A text the site already has a good translation of in another spelling now takes that translation (with a backup, and undone with the rest) instead of going to the AI; of several spellings without one, one goes to the AI and the others take its translation. On one real site this was 29% of the texts without a translation. The card says how many. Not during the first 50 texts.
+* Dates written for programs (the pubDate of a feed, "Tue, 29 Dec 2026 07:00:00 +0000", and ISO 8601 dates) are no longer translated, by no engine and no AI: a feed reader cannot read "mar, 29 dic 2026 07:00:00 +0000". The check finds those that were translated before ("a date for feed readers was translated"), and the repair by rule puts the original back.
+* The AI is told to keep the mark of a cut-off text (…) at the end of its translation. Without this, one excerpt in ten had it in the middle of the sentence.
+* No change to the database tables. A check that was finished is done once more by itself after the update, in the background and without any AI, so that translated dates are found. To go back, install 0.8.1.
 
 = 0.8.1 =
 * "Let my own AI translate": page titles left behind by a Chinese title template of Yoast SEO that is no longer in use ("Kids eyewear归档 - Page 2 of 9") are no longer handed out and no longer counted. No page shows them any more; on one real site they were 10,000 of 38,000 texts without a translation. Titles of a template still in use, and any other text with Chinese or Japanese in it, are translated as before. Nothing is deleted.

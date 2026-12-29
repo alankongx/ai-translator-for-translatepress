@@ -25,7 +25,7 @@ final class AITP_Agent {
 	const KEYS   = 'aitp_agent_keys';  // Connected tools (hashes of their keys).
 	const OLD    = 'aitp_agent_old';   // Hashes of keys that were valid once.
 	const TODO   = 'aitp_agent_todo';  // Count of texts without a translation.
-	const TODO_V = 2;                  // Counted anew when what counts has changed (2: without old Chinese page titles).
+	const TODO_V = 3;                  // Counted anew when what counts has changed (2: without old Chinese page titles; 3: without dates written for programs).
 	const BADKEY = 'aitp_agent_badkey'; // Transient: when a tool last came with a key that is not valid any more.
 	const LOCK   = 'aitp_agent_lock';
 	const COUNT  = 'aitp_agent_count'; // Lock of the counting.
@@ -145,7 +145,9 @@ final class AITP_Agent {
 			'fixed'      => 0,       // Wrong translations replaced.
 			'added'      => 0,       // Texts translated that had no translation.
 			'rule'       => 0,       // Repaired by rule, without the AI.
-			'of'         => array(), // Batch => how much of these three it holds (add()).
+			'copied'     => 0,       // Of "added": those that took the translation of the same text in another spelling, without the AI.
+			'copy_again' => 0,       // Times in a row such a translation did not get into the table.
+			'of'         => array(), // Batch => how much of these it holds (add()).
 			'back'       => 0,       // Times a translation was sent back.
 			'gave_up'    => 0,       // Texts left for a person.
 			'bad'        => 0,       // Packs in a row with too many refused texts.
@@ -321,7 +323,8 @@ final class AITP_Agent {
 		$less = false;
 		foreach ( $s['of'] as $batch => $has ) {
 			foreach ( $has as $what => $n ) {
-				$now = isset( $left[ (int) $batch ] ) ? (int) $left[ (int) $batch ][ $what === 'added' ? 'added' : 'found' ] : 0;
+				// "copied" is part of "added": no more of them than are left of those.
+				$now = isset( $left[ (int) $batch ] ) ? (int) $left[ (int) $batch ][ $what === 'added' || $what === 'copied' ? 'added' : 'found' ] : 0;
 				if ( $now < $n ) {
 					self::add( $s, $what, $now - $n, (int) $batch );
 					$less = true;
@@ -613,7 +616,8 @@ final class AITP_Agent {
 		}
 		$out = self::locked(
 			function () use ( $tool, $args, $k ) {
-				$s = self::state();
+				self::$held = false;
+				$s          = self::state();
 				self::settle( $s );
 				self::seen( $k['id'] );
 				if ( $s['phase'] === 'stopped' && $s['halt'] !== '' && AITP_Audit::backup_error( 0, 1000 ) === '' ) {
@@ -997,7 +1001,7 @@ final class AITP_Agent {
 				if ( count( $found ) >= $room || ( $found && $bytes < 200 ) ) {
 					break 2;
 				}
-				$new = $kind === 'fix' ? self::take_fix( $s, $l, $room - count( $found ), $bytes, (bool) $found, $rules, $end, $late ) : self::take_new( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late );
+				$new = $kind === 'fix' ? self::take_fix( $s, $l, $room - count( $found ), $bytes, (bool) $found, $rules, $end, $late ) : self::take_new( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late, $rules );
 				if ( $new ) {
 					$lang  = $l;
 					$found = array_merge( array_values( $found ), $new );
@@ -1163,6 +1167,10 @@ final class AITP_Agent {
 		if ( $s['phase'] === 'stopped' ) {
 			return array( 'stop' => true, 'say' => AITP_Agent_Logic::say( self::gate( $s ) ) );
 		}
+		if ( self::$held && ! self::claims() ) {
+			// What a text waited for was let go meanwhile (somebody else translated it): the text is looked at again.
+			return array( 'wait' => true, 'say' => 'The website is still looking for texts to translate. Call next again now.' );
+		}
 		$s['phase'] = 'done';
 		$s['ended'] = time();
 		self::close_batch( $s );
@@ -1181,7 +1189,7 @@ final class AITP_Agent {
 		self::from_the_top( $s );
 		$late = false;
 		foreach ( AITP_Queue::tp_languages() as $l ) {
-			if ( self::take_fix( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, false, $end, $late ) || $late || self::take_new( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, $end, $late ) || $late ) {
+			if ( self::take_fix( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, false, $end, $late ) || $late || self::take_new( $s, $l, 1, AITP_Agent_Logic::PACK_BYTES, false, $end, $late, false ) || $late ) {
 				return true;
 			}
 		}
@@ -1409,12 +1417,18 @@ final class AITP_Agent {
 		return 'NOT EXISTS (SELECT 1 FROM ' . AITP_Schema::table( 'tasks' ) . " k WHERE k.job IN ('" . implode( "','", $jobs ) . "') AND k.ukey = SHA1(CONCAT($a.lang, '|', $a.row_id)))";
 	}
 
+	/** A text waited in this request because its other spelling was with an AI (take_new()). */
+	private static $held = false;
+
 	/** SQL: rows without a translation. Type 2: parts of a translation block that was taken apart, shown nowhere. */
 	const NEW_SQL = "status = 0 AND (translated IS NULL OR translated = '') AND (block_type IS NULL OR block_type <> 2)";
 
 	/**
 	 * Texts without a translation, newest first. Goes on where the last call stopped; a language is
 	 * finished when a whole pass from the top finds nothing.
+	 *
+	 * A text the site has a translation of in another spelling (twins()) takes that one here and
+	 * now, with a backup like any other: it is not handed out.
 	 *
 	 * @param array  $s     State.
 	 * @param string $lang  Language.
@@ -1423,9 +1437,10 @@ final class AITP_Agent {
 	 * @param bool   $begun The pack has texts already.
 	 * @param float  $end   When the time is up.
 	 * @param bool   $late  Set when it was.
+	 * @param bool   $copy  Also save what needs no AI. Not during the trial, and not when only looking (any()).
 	 * @return array[] Items: c, row, text.
 	 */
-	private static function take_new( array &$s, $lang, $room, $bytes, $begun, $end, &$late ) {
+	private static function take_new( array &$s, $lang, $room, $bytes, $begun, $end, &$late, $copy = false ) {
 		global $wpdb;
 		$t = AITP_Audit::table_for( 'dictionary', $lang );
 		if ( ! $t || ! empty( $s['fin'][ $lang ] ) ) {
@@ -1438,6 +1453,7 @@ final class AITP_Agent {
 		$top = false; // Went back to the top in this call.
 		$si  = AITP_Audit::source_info( 'dictionary' );
 		$tpl = self::title_templates();
+		$sent = array(); // Texts of this pack, by spell_key().
 		while ( true ) {
 			if ( microtime( true ) > $end ) {
 				$late = true;
@@ -1478,20 +1494,73 @@ final class AITP_Agent {
 				}
 			}
 			$spare = self::spare( $t, array_keys( $fit ) );
+			$twin  = $copy ? self::twins( $t, $lang, array_diff_key( $by, $spare ) ) : array();
+			$own   = array();
+			$full  = false;
 			foreach ( $fit as $id => $text ) {
 				if ( isset( $spare[ $id ] ) ) {
+					continue;
+				}
+				if ( isset( $twin[ $id ] ) && $twin[ $id ] !== true ) {
+					$own[] = array( 'c' => self::claim( $lang, $by[ $id ], 0 ), 'row' => $by[ $id ], 'text' => $text, 'new' => $twin[ $id ], 'flags' => array() );
+					continue;
+				}
+				$key = $copy ? AITP_Agent_Logic::spell_key( (string) $by[ $id ]['original'] ) : '';
+				if ( isset( $twin[ $id ] ) || ( $key !== '' && isset( $sent[ $key ] ) ) ) {
+					$c['hit']   = 1; // Its other spelling is with an AI: one translation for both, the next time round.
+					self::$held = self::$held || isset( $twin[ $id ] );
 					continue;
 				}
 				$size = strlen( $text );
 				if ( ( $out || $begun ) && $sum + $size > $bytes ) {
 					$c['at'] = $id + 1; // This one comes first the next time.
-					break 2;
+					$full    = true;
+					break;
 				}
 				$out[]    = array( 'c' => self::claim( $lang, $by[ $id ], 0 ), 'row' => $by[ $id ], 'text' => $text );
 				$sum     += $size;
 				$c['hit'] = 1;
+				if ( $key !== '' ) {
+					$sent[ $key ] = true;
+				}
 			}
-			if ( count( $out ) >= $room ) {
+			if ( $own ) {
+				$w = self::write( $s, $lang, $own );
+				if ( $w ) {
+					$done = array();
+					foreach ( $own as $i ) {
+						if ( in_array( (int) $i['row']['id'], $w['done'], true ) ) {
+							$done[] = $i['c'];
+						}
+					}
+					// (A request that dies before this is noted: settle() counts them as the AI's. Too few to matter.)
+					self::add( $s, 'added', count( $done ), $w['batch'] );
+					self::add( $s, 'copied', count( $done ), $w['batch'] );
+					self::off( $s, $done );
+					// What the table did not take just now is tried a few times; then, like what it cannot hold, it is left for a person.
+					$s['copy_again'] = $w['again'] ? (int) $s['copy_again'] + 1 : 0;
+					$no              = array();
+					foreach ( $own as $i ) {
+						$id = (int) $i['row']['id'];
+						if ( in_array( $id, $w['failed'], true ) || ( $s['copy_again'] > self::TRY_ITEMS && in_array( $id, $w['again'], true ) ) ) {
+							$no[] = array( 'x' => AITP_Translator::excerpt( $i['new'], 500 ), 'c' => 'not_saved', 'tried' => 1 ) + $i['c'];
+						}
+					}
+					if ( $no ) {
+						AITP_Tasks::add( self::JOB_NO, $no, array( __CLASS__, 'task_key' ) );
+						$s['gave_up']   += count( $no );
+						$s['copy_again'] = 0;
+						self::off( $s, $no );
+					}
+					self::save( $s ); // Noted in small parts: a request may end at any time.
+				}
+				if ( $s['phase'] === 'stopped' || $w === null || ( $w['again'] && $s['copy_again'] ) ) {
+					$c['hit'] = 1;    // Null: something else is changing translations. They are still there the next time round.
+					$late     = ! $out;
+					break;
+				}
+			}
+			if ( $full || count( $out ) >= $room ) {
 				break;
 			}
 		}
@@ -1521,6 +1590,85 @@ final class AITP_Agent {
 		$list = (array) $wpdb->get_col( "SELECT DISTINCT r.id FROM `{$t['table']}` r JOIN `{$t['table']}` o ON o.original = r.original AND o.id <> r.id WHERE r.id IN (" . implode( ',', array_map( 'intval', $ids ) ) . ") AND BINARY o.original = BINARY r.original AND ($other)" );
 		AITP_Db_Error::check();
 		return array_fill_keys( array_map( 'intval', $list ), true );
+	}
+
+	/**
+	 * Texts that need no AI: the site has a translation of the same text in another spelling
+	 * (AITP_Agent_Logic::spell_key(): a title, and the same title in a meta tag or a feed). And
+	 * texts that wait, because their other spelling is with an AI at the moment.
+	 *
+	 * A translation is taken only when it passes the checks for this text and nothing is known
+	 * against it; that of a person before that of a machine, then the newest.
+	 *
+	 * @param array  $t    Dictionary table entry.
+	 * @param string $lang Language.
+	 * @param array  $rows Rows without a translation, by id.
+	 * @return array<int,string|true> Row id => the translation to take; true = not now.
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	private static function twins( array $t, $lang, array $rows ) {
+		global $wpdb;
+		$key = array(); // Row id => key.
+		$ask = array();
+		foreach ( $rows as $id => $r ) {
+			$all = AITP_Agent_Logic::spellings( (string) $r['original'] );
+			if ( $all ) {
+				$key[ (int) $id ] = AITP_Agent_Logic::spell_key( (string) $r['original'] );
+				$ask             += array_fill_keys( $all, true );
+			}
+		}
+		$has = array(); // Key => rows in other spellings: with a translation, and without.
+		foreach ( array_chunk( array_map( 'strval', array_keys( $ask ) ), 300 ) as $part ) {
+			// A spelling the table cannot hold (an emoji written out, in a table in the old "utf8") is not there: by_text().
+			foreach ( AITP_Audit::by_text( "SELECT id, original, translated, status, block_type FROM `{$t['table']}` WHERE original", $part ) as $o ) {
+				$k    = AITP_Agent_Logic::spell_key( (string) $o['original'] ); // The database compares more loosely than this.
+				$done = (int) $o['status'] !== 0 && (string) $o['translated'] !== '';
+				if ( $k !== '' && ( $done || ( (int) $o['status'] === 0 && (string) $o['translated'] === '' && (int) $o['block_type'] !== 2 ) ) ) { // The second: NEW_SQL.
+					$has[ $k ][ $done ? 'done' : 'open' ][ (int) $o['id'] ] = $o;
+				}
+			}
+		}
+		$out = array();
+		if ( ! $has ) {
+			return $out;
+		}
+		$done = array();
+		$open = array();
+		foreach ( $has as $h ) {
+			$done += isset( $h['done'] ) ? $h['done'] : array();
+			$open += isset( $h['open'] ) ? $h['open'] : array();
+		}
+		$bad = array();
+		if ( $done ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			$bad = array_fill_keys( array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT row_id FROM ' . AITP_Schema::table( 'audit' ) . " WHERE kind = 'dictionary' AND lang = %s AND state = 'open' AND row_id IN (" . implode( ',', array_keys( $done ) ) . ')', (string) $lang ) ) ), true );
+			AITP_Db_Error::check();
+		}
+		$out_now = $open ? array_keys( self::known( $lang, array_keys( $open ) ), self::JOB, true ) : array();
+		$v       = AITP_Audit::rules_validator();
+		$si      = AITP_Audit::source_info( 'dictionary' );
+		$ti      = AITP_Languages::info( $lang );
+		foreach ( $key as $id => $k ) {
+			if ( $k === '' || ! isset( $has[ $k ] ) ) {
+				continue;
+			}
+			$list = isset( $has[ $k ]['done'] ) ? array_diff_key( $has[ $k ]['done'], $bad ) : array();
+			uasort( $list, function ( $a, $b ) { return ( (int) $b['status'] === 2 ) - ( (int) $a['status'] === 2 ) ?: (int) $b['id'] - (int) $a['id']; } );
+			foreach ( $list as $o ) {
+				// Named entities become characters: this spelling may be the one of a feed, and XML knows five of them only.
+				$new = self::clean( AITP_Agent_Logic::plain_entities( (string) $o['translated'] ) );
+				$src = (string) $rows[ $id ]['original'];
+				$f   = $new === '' ? null : AITP_Audit_Logic::check_row( $v, $src, $new, $si, $ti );
+				if ( $new !== '' && ! $f && ! AITP_Text::addresses_not_in( $new, $ti, html_entity_decode( $src ), $si ) ) { // The last: as for what an AI hands in.
+					$out[ $id ] = $new;
+					break;
+				}
+			}
+			if ( ! isset( $out[ $id ] ) && isset( $has[ $k ]['open'] ) && array_intersect( array_keys( array_diff_key( $has[ $k ]['open'], array( $id => 1 ) ) ), $out_now ) ) {
+				$out[ $id ] = true;
+			}
+		}
+		return $out;
 	}
 
 	/**

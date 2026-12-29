@@ -79,6 +79,28 @@ final class AITP_Text {
 	}
 
 	/**
+	 * Whether a string is a date and time written for programs, not for readers: that of a feed
+	 * ("Tue, 29 Dec 2026 07:00:00 +0000") or ISO 8601 ("2026-12-29T07:00:00+00:00"). TranslatePress
+	 * finds them in feeds and in page code; a feed reader cannot read "mar, 29 dic 2026 07:00:00 +0000".
+	 * With a time zone in letters only when it is written out in full, day of the week and seconds:
+	 * "15 Jan 2027 10:00 GMT" may be the time of a webinar, for readers.
+	 *
+	 * @param string $s Input.
+	 * @return bool
+	 */
+	public static function is_machine_date( $s ) {
+		$s = trim( (string) $s );
+		if ( strlen( $s ) < 16 || strlen( $s ) > 40 ) {
+			return false;
+		}
+		$day  = '(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), ';
+		$date = '\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}';
+		return (bool) preg_match( '~^(?:' . $day . ')?' . $date . '(?::\d{2})? [+-]\d{4}$~', $s )
+			|| (bool) preg_match( '~^' . $day . $date . ':\d{2} (?:GMT|UTC?|Z|[ECMP][SD]T)$~', $s )
+			|| (bool) preg_match( '~^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:?\d{2})?$~', $s );
+	}
+
+	/**
 	 * Whether a string is a PHP date/time format ("F j, Y", "Y-m-d", "g:i a", "jS F Y").
 	 * Such strings come from themes' __( 'F j, Y' ) and must not be translated into words.
 	 *

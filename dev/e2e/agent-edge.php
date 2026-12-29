@@ -1405,6 +1405,147 @@ $cases = array(
 
 	// One request each, while the scenario switches TranslatePress off or takes the language off the site:
 	// 40 texts the AI translated stay on the site, then they are put back.
+	// One text in the spellings WordPress gives it (a title, the same title in a meta tag, in a feed): what the
+	// site has a translation of is not handed out, and three spellings without one get one translation.
+	'spellings' => function () use ( $fresh, $plant, $src, $dst, $connect, $trust, $undo, $sums, $refuse, $dict, $wpdb, $admin ) {
+		$o    = function ( $n ) { return "Our team's checks cover every kids' frame & lens with number $n before the parcel leaves the warehouse."; };
+		$fr   = function ( $n ) { return "Les contrôles de notre équipe couvrent chaque monture et chaque verre pour enfants portant le numéro $n avant que le colis ne quitte l’entrepôt."; };
+		$attr = function ( $s ) { return str_replace( array( '&', "'" ), array( '&amp;', '&#039;' ), $s ); };
+		$tex  = function ( $s ) { return str_replace( array( '&', "'" ), array( '&#038;', '’' ), $s ); };
+		$n39  = function ( $s ) { return str_replace( array( '&', "'" ), array( '&amp;', '&#39;' ), $s ); };
+		$tr   = function ( array $p ) use ( $fr, $dst ) {
+			return array_map( function ( $i ) use ( $fr, $dst ) { preg_match( '~number (\d+)~', $i['text'], $m ); return array( 'id' => $i['id'], 'text' => strpos( $i['text'], 'Our team checks' ) === 0 ? $dst( (int) $m[1], 'fr_FR' ) : $fr( (int) $m[1] ) ); }, $p['items'] );
+		};
+		$person = 'Une phrase que quelqu’un a écrite avec soin pour le numéro 2, montures et verres pour enfants compris.';
+		$seed   = function () use ( $fresh, $plant, $o, $fr, $attr, $tex, $n39, $src, $person ) {
+			$fresh();
+			$id      = array();
+			$plant( 'fr_FR', $o( 1 ), $fr( 1 ), 1 );
+			$id[1]   = $plant( 'fr_FR', $attr( $o( 1 ) ), null, 0 );  // The site has it.
+			$plant( 'fr_FR', $tex( $o( 2 ) ), $person, 2 );
+			$plant( 'fr_FR', $o( 2 ), $fr( 2 ), 1 );
+			$id[2]   = $plant( 'fr_FR', $attr( $o( 2 ) ), '', 0 );    // Twice: a person's goes first.
+			$id['3a'] = $plant( 'fr_FR', $o( 3 ), null, 0 );          // Three spellings, no translation.
+			$id['3b'] = $plant( 'fr_FR', $attr( $o( 3 ) ), null, 0 );
+			$id['3c'] = $plant( 'fr_FR', $n39( $o( 3 ) ), null, 0 );
+			$plant( 'fr_FR', $o( 4 ), $o( 4 ), 1 );                   // Left in English: nothing to take.
+			$id[4]   = $plant( 'fr_FR', $attr( $o( 4 ) ), null, 0 );
+			$id[5]   = $plant( 'fr_FR', $src( 5 ), null, 0 );         // Nothing in it is written in two ways.
+			$plant( 'fr_FR', 'Our <b>kids&#039;</b> frames', 'Nos montures <b>pour enfants</b>', 1 );
+			return $id;
+		};
+		$row = function ( $id ) use ( $wpdb, $dict ) { return $wpdb->get_row( $wpdb->prepare( 'SELECT translated, status FROM ' . $dict( 'fr_FR' ) . ' WHERE id = %d', $id ), ARRAY_A ); };
+		$run = function ( $key, &$texts ) use ( $tr ) {
+			$p = AITP_Agent::call( 'next', array(), $key );
+			for ( $n = 0; $n < 20 && ( isset( $p['pack'] ) || ! empty( $p['wait'] ) ); $n++ ) {
+				if ( ! isset( $p['pack'] ) ) {
+					$p = AITP_Agent::call( 'next', array(), $key );
+					continue;
+				}
+				$texts = array_merge( $texts, wp_list_pluck( $p['items'], 'text' ) );
+				$r     = AITP_Agent::call( 'submit', array( 'pack' => $p['pack'], 'translations' => $tr( $p ) ), $key );
+				$p     = isset( $r['next'] ) ? $r['next'] : ( isset( $r['wait'] ) ? $r : array() );
+			}
+		};
+		$out = array();
+		// The owner has looked at the first texts.
+		$id  = $seed();
+		$was = $sums();
+		while ( ! AITP_Agent::count_step( 5 ) ) {
+			continue;
+		}
+		$out['counted'] = array_sum( AITP_Agent::todo()['new'] );
+		$key = $connect();
+		$trust();
+		$texts = array();
+		$run( $key, $texts );
+		$s   = AITP_Agent::state();
+		$out['handed_out'] = count( $texts );
+		$out['of_3']       = count( array_filter( $texts, function ( $t ) { return strpos( $t, 'number 3 ' ) !== false; } ) );
+		$out['state']      = array( 'phase' => $s['phase'], 'added' => $s['added'], 'copied' => $s['copied'], 'ai' => $s['leg'], 'left' => array_sum( AITP_Agent::todo()['new'] ) );
+		$out['took']       = array( 1 => $row( $id[1] ), 2 => $row( $id[2] ), 4 => $row( $id[4] ) );
+		$out['took_right'] = $out['took'][1] === array( 'translated' => $fr( 1 ), 'status' => '1' ) && $out['took'][2] === array( 'translated' => $person, 'status' => '1' ) && $out['took'][4]['translated'] === $fr( 4 );
+		$three             = array_unique( array( $row( $id['3a'] )['translated'], $row( $id['3b'] )['translated'], $row( $id['3c'] )['translated'] ) );
+		$out['one_for_3']  = $three === array( $fr( 3 ) );
+		AITP_Admin::owner_language( $admin );
+		ob_start();
+		AITP_Admin_Agent::card();
+		$out['card'] = (bool) preg_match( '~(?<!\d)4 条，网站里同一句话已经有译文|4 of the new ones took the translation~u', wp_strip_all_tags( (string) ob_get_clean() ) );
+		$u           = $undo();
+		$out['undo'] = array( 'restored' => $u['restored'], 'as_before' => $sums() === $was, 'added' => AITP_Agent::state()['added'] );
+		// During the trial nothing is changed that the owner is not shown.
+		$seed();
+		$key   = $connect();
+		$p     = AITP_Agent::call( 'next', array(), $key );
+		$out['trial'] = array( 'handed_out' => count( $p['items'] ), 'copied' => AITP_Agent::state()['copied'], 'changed' => $sums() !== $was );
+		// Its other spelling is with another tool: it waits for that, and takes its translation then.
+		$id  = $seed();
+		$one = $connect( 'claude' );
+		$trust();
+		$p   = AITP_Agent::call( 'next', array(), $one );
+		$two = $connect( 'codex' );
+		$q   = AITP_Agent::call( 'next', array(), $two );
+		$out['other_tool'] = array( 'first_has_3' => count( array_filter( wp_list_pluck( $p['items'], 'text' ), function ( $t ) { return strpos( $t, 'number 3 ' ) !== false; } ) ), 'second_got' => isset( $q['items'] ) ? count( $q['items'] ) : 0 );
+		AITP_Agent::call( 'submit', array( 'pack' => $p['pack'], 'translations' => $tr( $p ) ), $one );
+		$texts = array();
+		$run( $one, $texts );
+		$out['other_tool'] += array( 'more_handed_out' => count( $texts ), 'one_for_3' => array_unique( array( $row( $id['3a'] )['translated'], $row( $id['3b'] )['translated'], $row( $id['3c'] )['translated'] ) ) === array( $fr( 3 ) ), 'phase' => AITP_Agent::state()['phase'], 'copied' => AITP_Agent::state()['copied'] );
+		// The table does not take one of them: for a moment, and for good.
+		foreach ( array( 'once' => 1, 'never' => 99 ) as $how => $times ) {
+			$id   = $seed();
+			$key  = $connect();
+			$trust();
+			$n    = 0;
+			$stop = $refuse( function ( $q ) use ( $dict, $id, $times, &$n ) { return strpos( $q, 'UPDATE `' . $dict( 'fr_FR' ) ) === 0 && strpos( $q, 'WHERE id = ' . $id[1] . ' AND' ) !== false && $n++ < 2 * $times; } );
+			$texts = array();
+			$run( $key, $texts );
+			$stop();
+			$s           = AITP_Agent::state();
+			$out[ $how ] = array( 'phase' => $s['phase'], 'copied' => $s['copied'], 'added' => $s['added'], 'gave_up' => $s['gave_up'], 'handed_out' => count( $texts ), 'row' => $row( $id[1] )['status'], 'left' => wp_list_pluck( AITP_Agent::given_up(), 'c' ), 'refused' => $n );
+		}
+		// A table in the old "utf8", and an emoji written out in a text: the database is not asked for what it cannot hold.
+		$id  = $seed();
+		$e   = $plant( 'fr_FR', 'Kids&#039; glasses &#x1f576; with number 8 for every team', null, 0 );
+		$old = function ( $set, $table ) use ( $dict ) { return strtolower( trim( $table, '`' ) ) === $dict( 'fr_FR' ) ? 'utf8' : $set; };
+		add_filter( 'pre_get_table_charset', $old, 10, 2 );
+		$key = $connect();
+		$trust();
+		$texts = array();
+		$run( $key, $texts );
+		remove_filter( 'pre_get_table_charset', $old, 10 );
+		$s = AITP_Agent::state();
+		$out['old_utf8'] = array( 'phase' => $s['phase'], 'copied' => $s['copied'], 'added' => $s['added'], 'handed_out' => count( $texts ), 'took' => $row( $id[1] )['status'] );
+		return $out;
+	},
+
+	// The pubDate of a feed is for programs: never handed out, and one that was translated goes back by rule.
+	'feed_dates' => function () use ( $fresh, $plain, $plant, $scan, $connect, $trust, $work, $undo, $dict, $wpdb, $audit ) {
+		$fresh();
+		$plain( 'fr_FR', 1000, 3 );
+		$new  = $plant( 'fr_FR', 'Tue, 29 Dec 2026 07:00:00 +0000', null, 0 );
+		$iso  = $plant( 'fr_FR', '2026-12-29T07:00:00+00:00', null, 0 );
+		$bad  = $plant( 'fr_FR', 'Thu, 23 Jul 2026 12:29:41 +0000', 'jeu., 23 juil. 2026 12:29:41 +0000', 1 );
+		$kept = $plant( 'fr_FR', 'Wed, 22 Jul 2026 12:29:41 +0000', 'Wed, 22 Jul 2026 12:29:41 +0000', 1 );
+		$plant( 'fr_FR', 'July 23, 2026', '23 juillet 2026', 1 ); // A date for readers.
+		$row  = function ( $id ) use ( $wpdb, $dict ) { return $wpdb->get_row( $wpdb->prepare( 'SELECT translated, status FROM ' . $dict( 'fr_FR' ) . ' WHERE id = %d', $id ), ARRAY_A ); };
+		$scan();
+		$out  = array( 'found' => $wpdb->get_col( "SELECT CONCAT(row_id, ':', tier, ':', codes) FROM $audit WHERE state = 'open' AND kind = 'dictionary' ORDER BY row_id" ), 'bad' => $bad );
+		while ( ! AITP_Agent::count_step( 5 ) ) {
+			continue;
+		}
+		$out['counted'] = array_sum( AITP_Agent::todo()['new'] );
+		$key  = $connect();
+		$trust();
+		$seen = array();
+		$work( $key, $seen );
+		$s    = AITP_Agent::state();
+		$out += array( 'handed_out' => count( $seen ), 'phase' => $s['phase'], 'added' => $s['added'], 'rule' => $s['rule'], 'not_touched' => $row( $new ) === array( 'translated' => null, 'status' => '0' ) && $row( $iso ) === array( 'translated' => null, 'status' => '0' ) && $row( $kept )['translated'] === 'Wed, 22 Jul 2026 12:29:41 +0000', 'put_back' => $row( $bad ) );
+		$out['still_open'] = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $audit WHERE state = 'open' AND kind = 'dictionary'" );
+		$undo();
+		$out['undone'] = $row( $bad )['translated'];
+		return $out;
+	},
+
 	'_leave'    => function () use ( $fresh, $plain, $connect, $trust, $work, $wpdb, $dict, $done ) {
 		$fresh();
 		$plain( 'fr_FR', 1000, 40 );

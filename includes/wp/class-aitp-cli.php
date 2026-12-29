@@ -727,7 +727,7 @@ final class AITP_CLI {
 					usleep( 200000 );
 				}
 				$s   = AITP_Agent::state();
-				$out = array_intersect_key( $s, array_flip( array( 'phase', 'halt', 'trusted', 'limit', 'leg', 'fixed', 'added', 'rule', 'back', 'gave_up', 'bad', 'batches', 'lang', 'last', 'undo' ) ) );
+				$out = array_intersect_key( $s, array_flip( array( 'phase', 'halt', 'trusted', 'limit', 'leg', 'fixed', 'added', 'copied', 'rule', 'back', 'gave_up', 'bad', 'batches', 'lang', 'last', 'undo' ) ) );
 				$out = array( 'allowed' => AITP_Agent::enabled(), 'stage' => AITP_Agent::stage() ) + $out + array(
 					'todo'  => AITP_Agent::todo( $s ),
 					'tools' => array_map( function ( $k ) { return array_intersect_key( $k, array_flip( array( 'id', 'tool', 'client', 'made', 'used', 'by' ) ) ); }, AITP_Agent::keys() ),

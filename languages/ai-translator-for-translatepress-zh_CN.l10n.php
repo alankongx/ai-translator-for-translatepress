@@ -1366,5 +1366,7 @@ return array (
     'Nothing was changed: the database of the website did not answer. Try again in a minute; nothing is lost.' => '这次没有做任何修改：网站的数据库没有响应。过一分钟再试，什么都没丢。',
     'The database did not take %s more: roll this batch back once more.' => '还有 %s 段数据库没存进去：请把这一批再回滚一次。',
     'the database did not answer; it is tried again' => '数据库没有响应，会再试',
+    '%s of the new ones took the translation this site already had for the same text, without any AI.' => '新补上的里面有 %s 条，网站里同一句话已经有译文，直接用了，没用 AI。',
+    'a date for feed readers was translated' => '给订阅工具看的时间被翻译了',
   ),
 );

@@ -11,10 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class AITP_Schema {
 
-	const VERSION = '12';
+	const VERSION = '13';
 
 	/** The last version with other rules of the check: a check finished by an older one is done again. */
-	const RULES = '12';
+	const RULES = '13';
 
 	/**
 	 * @param string $name Short name: cache, failures, review, log, queue, audit, repair.
@@ -118,6 +118,9 @@ final class AITP_Schema {
 	 *
 	 * Again for 0.8.0 (schema 12, no table changed): a web address with Chinese, Japanese, Korean or
 	 * Thai text right behind it, and tags TranslatePress wrote in its own way, are not wrong.
+	 *
+	 * Again for 0.8.2 (schema 13, no table changed): a date written for programs (the pubDate of a
+	 * feed) that was translated is wrong for sure, and repaired by rule.
 	 */
 	private static function recheck_new_rules() {
 		AITP_Audit::recheck();

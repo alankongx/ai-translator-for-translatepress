@@ -4547,3 +4547,9 @@ msgstr "还有 %s 段数据库没存进去：请把这一批再回滚一次。"
 
 msgid "the database did not answer; it is tried again"
 msgstr "数据库没有响应，会再试"
+
+msgid "%s of the new ones took the translation this site already had for the same text, without any AI."
+msgstr "新补上的里面有 %s 条，网站里同一句话已经有译文，直接用了，没用 AI。"
+
+msgid "a date for feed readers was translated"
+msgstr "给订阅工具看的时间被翻译了"

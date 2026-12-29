@@ -371,6 +371,11 @@ final class AITP_Admin_Agent {
 			/* translators: %s: number of texts */
 			echo '<p>' . esc_html( sprintf( __( '%s texts are left for you: after several tries there was no translation that passed the checks, or your AI found the old one right. Nothing was changed there; they are at the end of the list of changes.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['gave_up'] ) ) ) . '</p>';
 		}
+		$copied = min( (int) $s['copied'], (int) $s['added'] );
+		if ( $copied && ! in_array( $stage, array( 'undone', 'undoing' ), true ) ) {
+			/* translators: %s: number of texts */
+			echo '<p class="aitp-muted">' . esc_html( sprintf( __( '%s of the new ones took the translation this site already had for the same text, without any AI.', 'ai-translator-for-translatepress' ), number_format_i18n( $copied ) ) ) . '</p>';
+		}
 		if ( (int) $s['rule'] && ! in_array( $stage, array( 'undone', 'undoing' ), true ) ) {
 			/* translators: %s: number of texts */
 			echo '<p class="aitp-muted">' . esc_html( sprintf( __( '%s more were repaired by a simple rule, without any AI.', 'ai-translator-for-translatepress' ), number_format_i18n( (int) $s['rule'] ) ) ) . '</p>';

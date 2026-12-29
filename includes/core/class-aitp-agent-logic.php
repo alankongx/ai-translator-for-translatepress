@@ -62,6 +62,7 @@ Rules for the translations:
 - Keep every HTML tag and attribute as it is; translate only the text between tags. Add no tags and no links.
 - Copy unchanged: URLs, e-mail addresses, placeholders such as %s, {name}, [shortcode], all numbers (with digits), model numbers, material and size codes, standards such as EN ISO 12312-1. A number at the start of a text stays at the start.
 - "keep" lists names that must appear exactly as written. Follow "glossary": use the "use" forms, never the "avoid" forms.
+- A text that ends in a mark showing it was cut off (… or ... or […]) is an excerpt: the translation ends with the same mark, never with the mark in the middle of the sentence.
 - A text that is only a name, brand or code, or already in the target language, is returned unchanged.
 - "near" lists neighbouring texts of the same page, only to show what a short text belongs to. Never hand them in.
 - "site" says what the website is about.
@@ -350,6 +351,123 @@ TXT;
 		return false;
 	}
 
+	/** The longest text whose other spellings are looked up (longer ones go to the AI as before). */
+	const SPELL_BYTES = 1000;
+
+	/** What WordPress makes of plain punctuation in titles and content (wptexturize), and back. */
+	const TYPOGRAPHY = array( "\u{2019}" => "'", "\u{2018}" => "'", "\u{201C}" => '"', "\u{201D}" => '"', "\u{2013}" => '-', "\u{2014}" => '-', "\u{2026}" => '...', "\u{00A0}" => ' ' );
+
+	/**
+	 * One text, however WordPress wrote it into the page: "Kids' frames", "Kids&#039; frames",
+	 * "Kids&#39; frames", "Kids’ frames" and "Kids&#8217; frames" are five texts to TranslatePress,
+	 * each with a translation of its own (a title, the same title in a meta tag, in a feed, …).
+	 * Two texts with the same key are the same sentence.
+	 *
+	 * @param string $original Text as stored.
+	 * @return string '' when it is not told: tags, or code shown as text ("&lt;b&gt;"), where the spelling is part of the text.
+	 */
+	public static function spell_key( $original ) {
+		$original = (string) $original;
+		if ( strlen( $original ) > self::SPELL_BYTES || strpos( $original, '<' ) !== false || strpos( $original, '>' ) !== false ) {
+			return '';
+		}
+		$d = html_entity_decode( $original, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		if ( strpos( $d, '<' ) !== false || strpos( $d, '>' ) !== false || ( strpos( $d, '&' ) !== false && html_entity_decode( $d, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) !== $d ) ) {
+			return ''; // The second: "&amp;amp;", an entity written out for the reader.
+		}
+		return trim( strtr( $d, self::TYPOGRAPHY ) );
+	}
+
+	/**
+	 * A translation with its named entities as characters ("&nbsp;", "&hellip;"), but for the five
+	 * XML knows as well. The same text to a browser; a feed with "&nbsp;" in it cannot be read.
+	 *
+	 * @param string $s Translation.
+	 * @return string
+	 */
+	public static function plain_entities( $s ) {
+		return (string) preg_replace_callback(
+			'~&([A-Za-z][A-Za-z0-9]{1,30});~',
+			function ( $m ) {
+				return in_array( $m[1], array( 'amp', 'lt', 'gt', 'quot', 'apos' ), true ) ? $m[0] : html_entity_decode( $m[0], ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			},
+			(string) $s
+		);
+	}
+
+	/** Spellings asked for per text at most: the rarer marks are then left as they are. */
+	const SPELLINGS = 48;
+
+	/**
+	 * The other ways a text may be stored: what the database is asked for. Each kind of mark is
+	 * written in one way throughout a text, but the kinds differ on their own ("Kids' frames […]" has
+	 * a plain apostrophe and &hellip;). More than spell_key() tells apart does no harm; fewer means
+	 * a text goes to the AI that had a translation.
+	 *
+	 * @param string $original Text as stored.
+	 * @return string[] Without the text itself. None when the text has nothing that is written in two ways.
+	 */
+	public static function spellings( $original ) {
+		$original = (string) $original;
+		if ( self::spell_key( $original ) === '' ) {
+			return array();
+		}
+		$d    = html_entity_decode( $original, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$has  = function ( $re ) use ( $d ) {
+			return (bool) preg_match( $re, $d );
+		};
+		$sets = array(); // In the order they are given up when there are too many. The first: "&" before anything else puts one in.
+		if ( $has( '~&~' ) ) {
+			$sets[] = array( array(), array( '&' => '&amp;' ), array( '&' => '&#038;' ) );
+		}
+		if ( $has( "~'~" ) ) {
+			$sets[] = array( array(), array( "'" => '&#039;' ), array( "'" => '&#39;' ), array( "'" => "\u{2019}" ), array( "'" => '&#8217;' ) );
+		}
+		if ( $has( '~[\x{2019}\x{2018}]~u' ) ) {
+			$sets[] = array( array(), array( "\u{2019}" => '&#8217;', "\u{2018}" => '&#8216;' ), array( "\u{2019}" => "'", "\u{2018}" => "'" ), array( "\u{2019}" => '&#039;', "\u{2018}" => '&#039;' ), array( "\u{2019}" => '&#39;', "\u{2018}" => '&#39;' ) );
+		}
+		if ( $has( '~\x{2026}~u' ) ) {
+			$sets[] = array( array(), array( "\u{2026}" => '&hellip;' ), array( "\u{2026}" => '&#8230;' ), array( "\u{2026}" => '...' ) );
+		} elseif ( $has( '~\.\.\.~' ) ) {
+			$sets[] = array( array(), array( '...' => "\u{2026}" ), array( '...' => '&hellip;' ), array( '...' => '&#8230;' ) );
+		}
+		if ( $has( '~"~' ) ) {
+			$sets[] = array( array(), array( '"' => '&quot;' ) );
+		}
+		if ( $has( '~[\x{201C}\x{201D}]~u' ) ) {
+			$sets[] = array( array(), array( "\u{201C}" => '&#8220;', "\u{201D}" => '&#8221;' ), array( "\u{201C}" => '"', "\u{201D}" => '"' ), array( "\u{201C}" => '&quot;', "\u{201D}" => '&quot;' ) );
+		}
+		if ( $has( '~[\x{2013}\x{2014}]~u' ) ) {
+			$sets[] = array( array(), array( "\u{2013}" => '&#8211;', "\u{2014}" => '&#8212;' ), array( "\u{2013}" => '-', "\u{2014}" => '-' ) );
+		}
+		if ( $has( '~\x{00A0}~u' ) ) {
+			$sets[] = array( array(), array( "\u{00A0}" => '&nbsp;' ), array( "\u{00A0}" => ' ' ) );
+		}
+		if ( ! $sets ) {
+			return array();
+		}
+		$size = function () use ( &$sets ) {
+			return array_product( array_map( 'count', $sets ) );
+		};
+		for ( $i = count( $sets ) - 1; $i > 0 && $size() > self::SPELLINGS; $i-- ) {
+			$sets[ $i ] = array_slice( $sets[ $i ], 0, 2 );
+		}
+		for ( $i = count( $sets ) - 1; $i > 0 && $size() > self::SPELLINGS; $i-- ) {
+			$sets[ $i ] = array_slice( $sets[ $i ], 0, 1 );
+		}
+		$forms = array( $d );
+		foreach ( $sets as $maps ) {
+			$next = array();
+			foreach ( $forms as $f ) {
+				foreach ( $maps as $m ) {
+					$next[] = $m ? strtr( $f, $m ) : $f;
+				}
+			}
+			$forms = $next;
+		}
+		return array_values( array_diff( array_unique( $forms ), array( $original ) ) );
+	}
+
 	/**
 	 * How many rows from the front of a list fit into one pack (at least one).
 	 *
@@ -535,6 +653,7 @@ TXT;
 		$own = array(
 			'lead_lost'        => 'The number at the start of the text is missing: keep it at the start.',
 			'extra_period'     => 'There is a second full stop at the end: keep only one.',
+			'date_changed'     => 'This is a date for programs: copy it unchanged.',
 			'code_changed'     => 'A product code was changed: copy it exactly.',
 			'link_added'       => 'Do not add links or e-mail addresses that are not in the text, and leave a space between an address and the word behind it.',
 			'ai_mismatch'      => 'The earlier translation says something else than the text: translate this text.',

@@ -426,3 +426,75 @@ test( 'agent: however an AI fails, it stops in the end', function () {
 	eq( 0, $run( array_merge( ...array_fill( 0, 20, array( $no, $no, $no, $ok ) ) ) ) );
 	eq( 3, $run( array_fill( 0, 9, agent_judge( array_fill( 1, 12, array( $long, 'Oui.' ) ) ) ) ) );
 } );
+
+test( 'agent: one text in the spellings WordPress gives it', function () {
+	$k = function ( $s ) {
+		return AITP_Agent_Logic::spell_key( $s );
+	};
+	// A title, the same title in a meta tag, in a feed, and after wptexturize.
+	$same = array( "How to Fit Kids' Frames & Lenses?", 'How to Fit Kids&#039; Frames &amp; Lenses?', 'How to Fit Kids&#39; Frames &#038; Lenses?', 'How to Fit Kids’ Frames & Lenses?', 'How to Fit Kids&#8217; Frames &amp; Lenses?' );
+	foreach ( $same as $s ) {
+		eq( $k( $same[0] ), $k( $s ), $s );
+		foreach ( $same as $o ) {
+			ok( $s === $o || in_array( $o, AITP_Agent_Logic::spellings( $s ), true ), $s . ' → ' . $o );
+		}
+	}
+	ok( $k( $same[0] ) !== '' );
+	// Each kind of mark on its own: an excerpt keeps &hellip; while its apostrophe is plain.
+	ok( in_array( "Kids' frames — light and safe [&hellip;]", AITP_Agent_Logic::spellings( 'Kids&#039; frames — light and safe [&hellip;]' ), true ) );
+	ok( in_array( 'Kids&#8217; frames — light', AITP_Agent_Logic::spellings( 'Kids’ frames — light' ), true ) );
+	eq( $k( 'Frames “for kids” – safe…' ), $k( 'Frames &#8220;for kids&#8221; &#8211; safe&hellip;' ) );
+	eq( $k( 'Frames "for kids" - safe...' ), $k( 'Frames “for kids” – safe…' ) );
+	// Other texts.
+	ok( $k( 'Kids frames' ) !== $k( 'Kids Frames' ), 'case' );
+	ok( $k( "Kids' frames" ) !== $k( 'Kids frames' ) );
+	ok( $k( 'TR90 & TPEE' ) !== $k( 'TR90 and TPEE' ) );
+	// Not told: tags, and code shown as text, where the spelling is the text.
+	eq( '', $k( 'Our <b>kids</b> frames' ) );
+	eq( '', $k( '&lt;span id' ) );
+	eq( '', $k( 'Write &amp;amp; for an ampersand' ) );
+	eq( '', $k( str_repeat( "Kids' frames ", 100 ) ), 'too long to look up' );
+	eq( array(), AITP_Agent_Logic::spellings( 'Our <b>kids&#039;</b> frames' ) );
+	// Nothing in it is written in two ways: the database is not asked.
+	eq( array(), AITP_Agent_Logic::spellings( 'Read more about our frames' ) );
+	eq( array(), AITP_Agent_Logic::spellings( 'OK-11092 - Okay Eyewear' ) );
+	// Never the text itself, never twice, and not too many.
+	foreach ( array( "Kids' “safe” frames & lenses – light… and\u{00A0}more", 'Kids&#039; frames', "It's John's & Mary's \"best\" – really…" ) as $s ) {
+		$all = AITP_Agent_Logic::spellings( $s );
+		ok( ! in_array( $s, $all, true ) && count( $all ) === count( array_unique( $all ) ) && count( $all ) <= AITP_Agent_Logic::SPELLINGS, $s . ': ' . count( $all ) );
+		foreach ( $all as $o ) {
+			eq( $k( $s ), $k( $o ), $o );
+		}
+	}
+} );
+
+test( 'agent: dates written for programs are not handed out', function () {
+	$n = function ( $s, $l = 'es_MX' ) {
+		return AITP_Agent_Logic::needs_none( $s, AITP_Languages::info( $l ) );
+	};
+	foreach ( array( 'Tue, 29 Dec 2026 07:00:00 +0000', 'Tue, 29 Dec 2026 07:00:00 GMT', '29 Dec 2026 07:00 +0100', '2026-12-29T07:00:00+00:00', '2026-12-29T07:00:00Z', '2026-12-29T07:00:00.123+0800', '2026-12-29T07:00' ) as $d ) {
+		ok( AITP_Text::is_machine_date( $d ), $d );
+		eq( 'same', $n( $d ), $d );
+		eq( $d, AITP_Translator::fixed_translation( $d, AITP_Languages::info( 'ja' ) ), $d );
+	}
+	// With a time zone in letters only when written out in full: this may be the time of a webinar.
+	foreach ( array( '15 Jan 2027 10:00 GMT', 'Fri, 15 Jan 2027 10:00 GMT', '15 Jan 2027 10:00:00 EST' ) as $d ) {
+		ok( ! AITP_Text::is_machine_date( $d ), $d );
+		eq( '', $n( $d ), $d );
+	}
+	foreach ( array( 'Tue, 29 Dec 2026', 'December 29, 2026', 'Published on Tue, 29 Dec 2026 07:00:00 +0000', 'mar, 29 dic 2026 07:00:00 +0000', 'Open Mon, 9 to 5', 'May 2026 12:00 noon', '2026-12-29', 'Tue, 29 Dec 2026 07:00:00 +0000 and later' ) as $d ) {
+		ok( ! AITP_Text::is_machine_date( $d ), $d );
+	}
+	eq( '', $n( 'December 29, 2026' ), 'a date for readers is translated' );
+} );
+
+test( 'agent: the rules tell where the mark of a cut-off text goes', function () {
+	ok( strpos( AITP_Agent_Logic::RULES, 'cut off' ) !== false && strpos( AITP_Agent_Logic::RULES, '[…]' ) !== false );
+	ok( strlen( AITP_Agent_Logic::RULES ) < 2600, 'the description of a tool stays short: ' . strlen( AITP_Agent_Logic::RULES ) );
+} );
+
+test( 'agent: a translation taken for another spelling has only the entities a feed can read', function () {
+	eq( "Montures\u{00A0}: légères\u{2026} &amp; sûres &lt;ici&gt; &quot;x&quot; &#8217; &#x27;", AITP_Agent_Logic::plain_entities( 'Montures&nbsp;: légères&hellip; &amp; sûres &lt;ici&gt; &quot;x&quot; &#8217; &#x27;' ) );
+	eq( 'R&D; &nosuchname; &', AITP_Agent_Logic::plain_entities( 'R&D; &nosuchname; &' ) );
+	eq( 'é ñ', AITP_Agent_Logic::plain_entities( '&eacute; &ntilde;' ) );
+} );

@@ -39,10 +39,10 @@ final class AITP_Audit_Logic {
 	 * Any other code (and any code added later) leaves the row for a person: better to repair
 	 * too little than to throw away a good translation.
 	 */
-	const TIER_A_CODES = array( 'empty', 'untranslated', 'english_residue', 'too_short', 'too_long', 'sentences_missing', 'no_letters', 'protected_term_missing', 'placeholder_mismatch', 'link_changed', 'markup_mismatch', 'markup_unbalanced', 'no_translate_changed', 'foreign_script', 'source_residue', 'wrong_script', 'format_leak', 'control_chars', 'ai_mismatch', 'code_changed', 'lead_lost', 'extra_period' );
+	const TIER_A_CODES = array( 'empty', 'untranslated', 'english_residue', 'too_short', 'too_long', 'sentences_missing', 'no_letters', 'protected_term_missing', 'placeholder_mismatch', 'link_changed', 'markup_mismatch', 'markup_unbalanced', 'no_translate_changed', 'foreign_script', 'source_residue', 'wrong_script', 'format_leak', 'control_chars', 'ai_mismatch', 'code_changed', 'lead_lost', 'extra_period', 'date_changed' );
 
 	/** Damage a rule undoes without the AI, each proven by the row itself (see quick_fix()). */
-	const QUICK_CODES = array( 'lead_lost', 'extra_period' );
+	const QUICK_CODES = array( 'lead_lost', 'extra_period', 'date_changed' );
 
 	/** Codes a page visit cannot repair: always for a person. */
 	const TIER_B_FORCE = array( 'structured_broken' );
@@ -135,6 +135,10 @@ final class AITP_Audit_Logic {
 		// Half a tag left over from broken page code: nothing in it to translate.
 		if ( AITP_Text::is_tag_fragment( $original ) && AITP_Text::fold( $original ) === AITP_Text::fold( $translated ) ) {
 			return null;
+		}
+		// A date for programs: right only as it was. Nothing else is looked at.
+		if ( AITP_Text::is_machine_date( $original ) ) {
+			return self::quick_fix( $v, $original, $translated, $si, $ti ) ? array( 'severity' => self::ERROR, 'codes' => array( 'date_changed' ), 'details' => array() ) : null;
 		}
 		list( $src, $tgt ) = self::as_stored( $original, $translated );
 		$res               = $v->check( $src, $tgt, $si, $ti );
@@ -236,6 +240,8 @@ final class AITP_Audit_Logic {
 	 * - lead_lost: the number the text opens with was cut off as if it were the engine's own
 	 *   list numbering ("4. Background" → "Hintergrund", "0.4 mm" → "4 mm", "1,000+ pcs" →
 	 *   "000+ uds"). The opening of the original is put back.
+	 * - date_changed: a date written for programs (the pubDate of a feed) was put into words of
+	 *   the language. The original goes back.
 	 * - extra_period: a full stop added after the translation's own closing mark ("…です。.").
 	 *   The added one goes.
 	 *
@@ -254,6 +260,9 @@ final class AITP_Audit_Logic {
 		$original = (string) $original;
 		if ( ! is_string( $translated ) || trim( $translated ) === '' || AITP_Text::is_structured_data( $original ) ) {
 			return null;
+		}
+		if ( AITP_Text::is_machine_date( $original ) ) {
+			return trim( $translated ) === trim( $original ) ? null : array( 'translated' => $original, 'kinds' => array( 'date_changed' ) );
 		}
 		$check = function ( $t ) use ( $v, $original, $si, $ti ) {
 			list( $src, $tgt ) = self::as_stored( $original, $t );

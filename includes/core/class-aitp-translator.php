@@ -1239,7 +1239,7 @@ final class AITP_Translator {
 		if ( $t === 'ltr' || $t === 'rtl' ) {
 			return in_array( $ti['script'], array( 'Arab', 'Hebr', 'Thaa', 'Syrc' ), true ) ? 'rtl' : 'ltr';
 		}
-		if ( AITP_Text::is_date_format( $t ) || AITP_Text::is_tag_fragment( $t ) || AITP_Markup::is_markup_only( $t ) ) {
+		if ( AITP_Text::is_date_format( $t ) || AITP_Text::is_machine_date( $t ) || AITP_Text::is_tag_fragment( $t ) || AITP_Markup::is_markup_only( $t ) ) {
 			return (string) $text;
 		}
 		return null;
