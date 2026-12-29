@@ -47,7 +47,15 @@ final class AITP_Admin_Agent {
 		if ( $t === 'claude' ) {
 			return 'Claude Code';
 		}
-		return is_array( $k ) && $k['client'] !== '' ? $k['client'] : __( 'Your AI', 'ai-translator-for-translatepress' );
+		$c = is_array( $k ) ? (string) $k['client'] : '';
+		// Connected with the text to paste (0.8.4): the tool named itself.
+		if ( stripos( $c, 'codex' ) !== false ) {
+			return 'Codex';
+		}
+		if ( stripos( $c, 'claude' ) !== false ) {
+			return 'Claude Code';
+		}
+		return $c !== '' ? $c : __( 'Your AI', 'ai-translator-for-translatepress' );
 	}
 
 	/** @return string What the owner tells the tool. */
@@ -63,9 +71,10 @@ final class AITP_Admin_Agent {
 	 * @param string $label What it is, for screen readers.
 	 * @param string $copy  Button text.
 	 * @param int    $rows  Rows of the field.
+	 * @param bool   $main  The one thing to do here: the button stands out, the field does not grow.
 	 */
-	private static function copy_box( $text, $label, $copy, $rows = 2 ) {
-		echo '<div class="aitp-copy-box"><textarea class="large-text' . ( $rows > 2 ? ' code' : '' ) . '" rows="' . (int) $rows . '" readonly aria-label="' . esc_attr( $label ) . '"' . ( $rows > 2 ? ' dir="ltr" spellcheck="false"' : '' ) . '>' . esc_textarea( $text ) . '</textarea><p><button type="button" class="button aitp-copy" data-done="' . esc_attr__( 'Copied.', 'ai-translator-for-translatepress' ) . '">' . esc_html( $copy ) . '</button></p></div>';
+	private static function copy_box( $text, $label, $copy, $rows = 2, $main = false ) {
+		echo '<div class="aitp-copy-box' . ( $main ? ' aitp-copy-main' : '' ) . '"><textarea class="large-text' . ( $rows > 2 ? ' code' : '' ) . '" rows="' . (int) $rows . '" readonly aria-label="' . esc_attr( $label ) . '"' . ( $rows > 2 ? ' dir="ltr" spellcheck="false"' : '' ) . '>' . esc_textarea( $text ) . '</textarea><p><button type="button" class="button' . ( $main ? ' button-primary' : '' ) . ' aitp-copy" data-done="' . esc_attr__( 'Copied.', 'ai-translator-for-translatepress' ) . '">' . esc_html( $copy ) . '</button></p></div>';
 	}
 
 	/**
@@ -81,6 +90,11 @@ final class AITP_Admin_Agent {
 		if ( $fix ) {
 			/* translators: %s: number of texts */
 			$p[] = sprintf( __( '%s wrong translations', 'ai-translator-for-translatepress' ), number_format_i18n( $fix ) );
+			$rule = isset( $todo['rule'] ) ? min( $fix, (int) $todo['rule'] ) : 0;
+			if ( $rule ) {
+				/* translators: %s: number of texts. Follows "N wrong translations". */
+				$p[ count( $p ) - 1 ] .= sprintf( __( ' (%s of them only lost a number or a mark: repaired by rule, without the AI)', 'ai-translator-for-translatepress' ), number_format_i18n( $rule ) );
+			}
 		}
 		if ( $new ) {
 			/* translators: %s: number of texts */
@@ -271,7 +285,9 @@ final class AITP_Admin_Agent {
 			$live = 1000;
 		}
 		$body = (string) ob_get_clean();
-		echo '<div class="aitp-card aitp-agent" id="aitp-agent" data-stage="' . esc_attr( $shown ) . '" data-live="' . esc_attr( $live ? (string) $live : '' ) . '" data-say="' . esc_attr( $say ) . '"><h2>' . esc_html__( 'Let my own AI translate', 'ai-translator-for-translatepress' ) . ' <span class="aitp-tag aitp-tag-ok">' . esc_html__( 'uses your plan\'s allowance', 'ai-translator-for-translatepress' ) . '</span></h2>' . $body . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above.
+		// Whether the AI the text was made for is here: no key of that kind is unused (a new text gives up the unused ones).
+		$came = ! array_filter( $keys, function ( $k ) { return $k['tool'] === 'other' && ! (int) $k['used']; } );
+		echo '<div class="aitp-card aitp-agent" id="aitp-agent" data-stage="' . esc_attr( $shown ) . '" data-came="' . ( $came ? '1' : '0' ) . '" data-live="' . esc_attr( $live ? (string) $live : '' ) . '" data-say="' . esc_attr( $say ) . '"><h2>' . esc_html__( 'Let my own AI translate', 'ai-translator-for-translatepress' ) . ' <span class="aitp-tag aitp-tag-ok">' . esc_html__( 'uses your plan\'s allowance', 'ai-translator-for-translatepress' ) . '</span></h2>' . $body . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- built from escaped parts above.
 	}
 
 	/**
@@ -468,6 +484,18 @@ final class AITP_Admin_Agent {
 	/** The panel, step 1: which tool. */
 	private static function panel() {
 		echo '<h2 id="aitp-agent-connect-h">' . esc_html__( 'Connect my AI', 'ai-translator-for-translatepress' ) . '</h2>';
+		echo '<form class="aitp-agent-form"><input type="hidden" name="tool" value="ai">';
+		echo '<p>' . esc_html__( 'You get a text to copy. Send it to your AI, as it is: an AI helper that works on your computer, such as Codex (in the ChatGPT app) or Claude Code. It connects by itself and starts translating. There is nothing to set up.', 'ai-translator-for-translatepress' ) . '</p>';
+		echo '<p><strong>' . esc_html__( 'Good to know first', 'ai-translator-for-translatepress' ) . '</strong></p><ul class="ul-disc">';
+		echo '<li>' . esc_html__( 'The texts of your pages are sent to the company of the AI you choose.', 'ai-translator-for-translatepress' ) . '</li>';
+		echo '<li>' . esc_html__( 'If you bought extra credits there, they may be used once your plan\'s allowance is gone. You can switch that off in your account.', 'ai-translator-for-translatepress' ) . '</li>';
+		echo '<li>' . esc_html__( 'The connection can only take texts and hand in translations. It cannot log in to your site or change anything else.', 'ai-translator-for-translatepress' ) . '</li>';
+		if ( ! is_ssl() && ! in_array( wp_parse_url( home_url(), PHP_URL_HOST ), array( 'localhost', '127.0.0.1' ), true ) ) {
+			echo '<li class="aitp-field-error">' . esc_html__( 'This site has no secure address (https). Set that up first: the key could be read on the way.', 'ai-translator-for-translatepress' ) . '</li>';
+		}
+		echo '</ul><p><button type="submit" class="button button-primary">' . esc_html__( 'Make my text', 'ai-translator-for-translatepress' ) . '</button> <button type="button" class="button-link aitp-agent-close">' . esc_html__( 'Not now', 'ai-translator-for-translatepress' ) . '</button></p><p class="aitp-agent-error aitp-field-error" role="alert"></p></form>';
+		// For those who know their tool: the settings to enter by hand, as before 0.8.4.
+		echo '<details class="aitp-agent-byhand"><summary>' . esc_html__( 'I would rather enter the settings myself', 'ai-translator-for-translatepress' ) . '</summary>';
 		echo '<form class="aitp-agent-form"><fieldset><legend><strong>' . esc_html__( '1. Which tool do you use?', 'ai-translator-for-translatepress' ) . '</strong></legend>';
 		foreach ( array(
 			'codex'  => __( 'Codex (in the ChatGPT desktop app, or on its own)', 'ai-translator-for-translatepress' ),
@@ -476,14 +504,7 @@ final class AITP_Admin_Agent {
 		) as $k => $l ) {
 			echo '<p><label><input type="radio" name="tool" value="' . esc_attr( $k ) . '"' . checked( $k, 'codex', false ) . '> ' . esc_html( $l ) . '</label></p>';
 		}
-		echo '</fieldset><p><strong>' . esc_html__( 'Good to know first', 'ai-translator-for-translatepress' ) . '</strong></p><ul class="ul-disc">';
-		echo '<li>' . esc_html__( 'The texts of your pages are sent to the company of the AI you choose.', 'ai-translator-for-translatepress' ) . '</li>';
-		echo '<li>' . esc_html__( 'If you bought extra credits there, they may be used once your plan\'s allowance is gone. You can switch that off in your account.', 'ai-translator-for-translatepress' ) . '</li>';
-		echo '<li>' . esc_html__( 'The connection can only take texts and hand in translations. It cannot log in to your site or change anything else.', 'ai-translator-for-translatepress' ) . '</li>';
-		if ( ! is_ssl() && ! in_array( wp_parse_url( home_url(), PHP_URL_HOST ), array( 'localhost', '127.0.0.1' ), true ) ) {
-			echo '<li class="aitp-field-error">' . esc_html__( 'This site has no secure address (https). Set that up first: the key could be read on the way.', 'ai-translator-for-translatepress' ) . '</li>';
-		}
-		echo '</ul><p><button type="submit" class="button button-primary">' . esc_html__( 'Show me what to do', 'ai-translator-for-translatepress' ) . '</button> <button type="button" class="button-link aitp-agent-close">' . esc_html__( 'Not now', 'ai-translator-for-translatepress' ) . '</button></p><p class="aitp-agent-error aitp-field-error" role="alert"></p></form>';
+		echo '</fieldset><p><button type="submit" class="button">' . esc_html__( 'Show me the settings', 'ai-translator-for-translatepress' ) . '</button></p><p class="aitp-agent-error aitp-field-error" role="alert"></p></form></details>';
 	}
 
 	/**
@@ -494,6 +515,16 @@ final class AITP_Admin_Agent {
 	 */
 	private static function steps( $tool, array $c ) {
 		echo '<h2 id="aitp-agent-connect-h">' . esc_html__( 'Connect my AI', 'ai-translator-for-translatepress' ) . '</h2>';
+		if ( $tool === 'ai' ) {
+			echo '<p><strong>' . esc_html__( 'Copy this text and send it to your AI', 'ai-translator-for-translatepress' ) . '</strong></p>';
+			self::copy_box( AITP_Agent::paste_text( $c ), __( 'The text for your AI', 'ai-translator-for-translatepress' ), __( 'Copy the text', 'ai-translator-for-translatepress' ), 9, true );
+			echo '<ul class="ul-disc"><li>' . esc_html__( 'Start a new conversation with your AI, paste the text and send it. That is all.', 'ai-translator-for-translatepress' ) . '</li><li>' . esc_html__( 'It may ask whether it may reach the internet or run a command: allow it.', 'ai-translator-for-translatepress' ) . '</li><li>' . esc_html__( 'The text holds the key of this site and is shown only now. Do not pass it on to anybody else.', 'ai-translator-for-translatepress' ) . '</li></ul>';
+			echo '<p class="aitp-agent-test" role="status"></p>';
+			echo '<p class="aitp-agent-came aitp-agent-wait aitp-muted">' . esc_html__( 'Waiting for your AI… This line changes by itself once it is here.', 'ai-translator-for-translatepress' ) . '</p>';
+			echo '<p class="aitp-agent-came aitp-agent-here aitp-ok">' . esc_html__( 'Your AI is connected and has started. You can close this now; the card above shows how it goes.', 'ai-translator-for-translatepress' ) . '</p>';
+			echo '<p><button type="button" class="button aitp-agent-close">' . esc_html__( 'Done, close this', 'ai-translator-for-translatepress' ) . '</button></p>';
+			return;
+		}
 		if ( $tool === 'codex' ) {
 			echo '<p><strong>' . esc_html__( '2. Paste this at the end of the settings file of Codex, and save', 'ai-translator-for-translatepress' ) . '</strong></p>';
 			self::copy_box( $c['configs']['codex'], __( 'Settings for Codex', 'ai-translator-for-translatepress' ), __( 'Copy', 'ai-translator-for-translatepress' ), 6 );
@@ -575,7 +606,8 @@ final class AITP_Admin_Agent {
 	 */
 	public static function ajax( $do ) {
 		if ( $do === 'agent_connect' ) {
-			$tool = isset( $_POST['tool'] ) ? sanitize_key( wp_unslash( $_POST['tool'] ) ) : 'other'; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in AITP_Admin_Home::ajax().
+			$tool = isset( $_POST['tool'] ) ? sanitize_key( wp_unslash( $_POST['tool'] ) ) : 'ai'; // phpcs:ignore WordPress.Security.NonceVerification.Missing -- checked in AITP_Admin_Home::ajax().
+			$tool = in_array( $tool, array( 'codex', 'claude', 'other' ), true ) ? $tool : 'ai'; // ai: the text to paste; the key is kept as "other".
 			$c    = AITP_Agent::connect( $tool, get_current_user_id() );
 			if ( isset( $c['error'] ) ) {
 				wp_send_json_error( array( 'message' => $c['error'] === 'too_many' ? __( 'Too many tools are connected. Disconnect one first.', 'ai-translator-for-translatepress' ) : __( 'That did not work. Load the page again and try once more.', 'ai-translator-for-translatepress' ) ) );

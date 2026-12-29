@@ -476,7 +476,8 @@ final class AITP_Agent {
 		}
 		$out = self::locked(
 			function () use ( $tool, $user ) {
-				$keys = array_values( array_filter( self::keys(), function ( $k ) use ( $tool ) { return $tool === 'other' || $k['tool'] !== $tool; } ) );
+				// The same tool again: its old key goes. A tool without a name ("other", and the text to paste): only keys nobody ever came with go, else making the text a few times would fill the list.
+				$keys = array_values( array_filter( self::keys(), function ( $k ) use ( $tool ) { return $tool === 'other' ? ( $k['tool'] !== 'other' || (int) $k['used'] > 0 ) : $k['tool'] !== $tool; } ) );
 				if ( count( $keys ) >= AITP_Agent_Logic::KEYS ) {
 					return array( 'error' => 'too_many' );
 				}
@@ -510,6 +511,44 @@ final class AITP_Agent {
 			( new AITP_WP_Log() )->log( 'notice', 'agent_connect', array( 'tool' => $tool ) );
 		}
 		return $out;
+	}
+
+	/**
+	 * The text the owner pastes to the own AI: with it the AI connects by itself (0.8.4).
+	 * First way: no settings at all, the AI sends the requests from its terminal. Second way, when it
+	 * cannot send web requests: it adds the site to its own settings and is started again.
+	 * Written for the AI, in the language of the owner, so that it answers in that language.
+	 *
+	 * @param array $c AITP_Agent::connect().
+	 * @return string
+	 */
+	public static function paste_text( array $c ) {
+		$t = array(
+			__( 'Please translate my website for me. The website hands out the texts and checks your translations itself; you only fetch them, translate them yourself and hand them in. Nothing has to be installed.', 'ai-translator-for-translatepress' ),
+			'',
+			/* translators: %s: address of the website's interface */
+			sprintf( __( 'Address: %s', 'ai-translator-for-translatepress' ), $c['url'] ),
+			/* translators: %s: the key */
+			sprintf( __( 'Key: %s', 'ai-translator-for-translatepress' ), $c['key'] ),
+			__( '(Send the key with every request in the header "X-AITP-Key". Do not show it and do not pass it on.)', 'ai-translator-for-translatepress' ),
+			'',
+			__( 'How to work, from your terminal (JSON-RPC 2.0 over HTTP POST, header "Content-Type: application/json"):', 'ai-translator-for-translatepress' ),
+			/* translators: keep the JSON as it is */
+			__( '1. Say hello with {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"<the name of the AI tool you are, for example Codex or Claude Code>","version":"1"}}} and read "instructions" in the answer: they say how the work goes.', 'ai-translator-for-translatepress' ),
+			/* translators: keep the JSON as it is */
+			__( '2. Ask for the tools with {"jsonrpc":"2.0","id":2,"method":"tools/list"}. You call one with {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"next","arguments":{}}}; its answer is the JSON in result.content[0].text.', 'ai-translator-for-translatepress' ),
+			__( '3. Go on, one pack after another, until the website says stop. Then tell me what it said.', 'ai-translator-for-translatepress' ),
+			'',
+			__( 'Make it easy for me: write one small helper that sends the request it finds in a file (so that quotes cannot break the command). Each time, first write the request into that file, then run the helper with a command of its own that is the same every time, so that I have to allow it only once. If you need my permission to reach the internet, ask me. The translating you do yourself, text by text. Use only this address; do not look around on my computer and do not change anything else.', 'ai-translator-for-translatepress' ),
+			'',
+			/* translators: %s: name of the connection, e.g. translate-example-com */
+			sprintf( __( 'Only if you cannot send web requests at all: add the website to your own settings as an MCP server (over HTTP, name "%s", the same address and header), ask me to start you again, and then use its tools in the same way.', 'ai-translator-for-translatepress' ), $c['name'] ),
+			__( 'Codex, at the end of ~/.codex/config.toml:', 'ai-translator-for-translatepress' ),
+			$c['configs']['codex'],
+			__( 'Claude Code, one command:', 'ai-translator-for-translatepress' ),
+			$c['configs']['claude'],
+		);
+		return implode( "\n", $t );
 	}
 
 	/** @return string Name of this site in the tools. */
@@ -2500,14 +2539,15 @@ final class AITP_Agent {
 	public static function todo( $s = null ) {
 		global $wpdb;
 		$s   = $s ? $s : self::state();
-		$out = array( 'fix' => array(), 'new' => array(), 'counting' => true );
+		$out = array( 'fix' => array(), 'new' => array(), 'rule' => 0, 'counting' => true );
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-		$rows = (array) $wpdb->get_results( 'SELECT a.lang, COUNT(*) AS n FROM ' . AITP_Schema::table( 'audit' ) . " a WHERE a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND " . self::not_in( 'a', array( self::JOB_NO ) ) . ' GROUP BY a.lang', ARRAY_A );
+		$rows = (array) $wpdb->get_results( 'SELECT a.lang, COUNT(*) AS n, SUM(CASE WHEN ' . AITP_Audit_Logic::quick_only_sql( 'a.codes' ) . ' THEN 1 ELSE 0 END) AS q FROM ' . AITP_Schema::table( 'audit' ) . " a WHERE a.state = 'open' AND a.tier = 'a' AND a.kind = 'dictionary' AND " . self::not_in( 'a', array( self::JOB_NO ) ) . ' GROUP BY a.lang', ARRAY_A );
 		if ( self::$sure ) {
 			AITP_Db_Error::check();
 		}
 		foreach ( $rows as $r ) {
 			$out['fix'][ (string) $r['lang'] ] = (int) $r['n'];
+			$out['rule']                      += (int) $r['q']; // Repaired by rule, without the AI (0.8.4: the card says so).
 		}
 		$c = self::counted();
 		if ( isset( $c['n'], $c['base'] ) ) {

@@ -4452,8 +4452,8 @@ msgstr "你自己的 AI 正在翻，请先在下面那张卡片里暂停它。"
 msgid "Testing whether AI tools can reach this site…"
 msgstr "正在试 AI 工具能不能连到这个网站…"
 
-msgid "Test passed: this site can be reached with these settings."
-msgstr "试过了：用这段配置能连到这个网站。"
+msgid "Test passed: AI tools can reach this site."
+msgstr "试过了：AI 工具能连到这个网站。"
 
 msgid "The site did not answer the test as it should (%s). A security plugin or the firewall of your host may be blocking it: allow addresses that contain /aitp/v1/mcp there."
 msgstr "网站没有正常回应（%s）。可能是安全插件或主机的防火墙拦住了：请在那里放行带 /aitp/v1/mcp 的网址。"
@@ -4553,3 +4553,78 @@ msgstr "新补上的里面有 %s 条，网站里同一句话已经有译文，�
 
 msgid "a date for feed readers was translated"
 msgstr "给订阅工具看的时间被翻译了"
+
+msgid "Please translate my website for me. The website hands out the texts and checks your translations itself; you only fetch them, translate them yourself and hand them in. Nothing has to be installed."
+msgstr "请帮我翻译我的网站。网站自己会把要翻的文字发给你、自己检查你交回的译文；你只管领取、自己动手翻、再交回去。不用安装任何东西。"
+
+msgid "Address: %s"
+msgstr "地址：%s"
+
+msgid "Key: %s"
+msgstr "钥匙：%s"
+
+msgid "(Send the key with every request in the header \"X-AITP-Key\". Do not show it and do not pass it on.)"
+msgstr "（每次请求都把钥匙放在请求头 \"X-AITP-Key\" 里。不要把它显示出来，也不要转给别人。）"
+
+msgid "How to work, from your terminal (JSON-RPC 2.0 over HTTP POST, header \"Content-Type: application/json\"):"
+msgstr "做法：在你的终端里发请求（JSON-RPC 2.0，HTTP POST，请求头 \"Content-Type: application/json\"）："
+
+msgid "1. Say hello with {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"<the name of the AI tool you are, for example Codex or Claude Code>\",\"version\":\"1\"}}} and read \"instructions\" in the answer: they say how the work goes."
+msgstr "1. 先打个招呼：{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"<你是哪个 AI 工具就填哪个名字，比如 Codex 或 Claude Code>\",\"version\":\"1\"}}}，然后读回答里的 \"instructions\"，那里写着这件事怎么做。"
+
+msgid "2. Ask for the tools with {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}. You call one with {\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"next\",\"arguments\":{}}}; its answer is the JSON in result.content[0].text."
+msgstr "2. 用 {\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"} 看有哪些工具。调用一个工具的写法：{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"next\",\"arguments\":{}}}；它的回答是 result.content[0].text 里的 JSON。"
+
+msgid "3. Go on, one pack after another, until the website says stop. Then tell me what it said."
+msgstr "3. 一包接一包做下去，直到网站说停。然后把它说的话告诉我。"
+
+msgid "Make it easy for me: write one small helper that sends the request it finds in a file (so that quotes cannot break the command). Each time, first write the request into that file, then run the helper with a command of its own that is the same every time, so that I have to allow it only once. If you need my permission to reach the internet, ask me. The translating you do yourself, text by text. Use only this address; do not look around on my computer and do not change anything else."
+msgstr "请让我省事：写一个发请求用的小帮手，它只管把一个文件里的请求发出去（免得引号把命令弄坏）。每次先把请求写进那个文件，再单独用一条命令运行小帮手，这条命令每次都一模一样，这样我只需要允许一次。需要我同意你联网时，直接问我。翻译要你自己一段一段来。只访问这一个地址；不要在我的电脑上到处翻看，也不要改别的东西。"
+
+msgid "Only if you cannot send web requests at all: add the website to your own settings as an MCP server (over HTTP, name \"%s\", the same address and header), ask me to start you again, and then use its tools in the same way."
+msgstr "只有在你完全发不了网络请求时才这样做：把这个网站作为 MCP 服务加进你自己的设置（HTTP 方式，名字 \"%s\"，地址和请求头同上），让我把你重新打开，然后同样用它的工具干活。"
+
+msgid "Codex, at the end of ~/.codex/config.toml:"
+msgstr "Codex：加在 ~/.codex/config.toml 的末尾："
+
+msgid "Claude Code, one command:"
+msgstr "Claude Code：运行这一条命令："
+
+msgid " (%s of them only lost a number or a mark: repaired by rule, without the AI)"
+msgstr "（其中 %s 段只是少了编号或标点，按规则就能补回，不用 AI）"
+
+msgid "You get a text to copy. Send it to your AI, as it is: an AI helper that works on your computer, such as Codex (in the ChatGPT app) or Claude Code. It connects by itself and starts translating. There is nothing to set up."
+msgstr "点下面的按钮，会生成一段话。把它原样发给你的 AI，也就是能在你电脑上干活的 AI 助手，比如 Codex（在 ChatGPT 应用里）或 Claude Code。它自己会连上网站开始翻，你什么都不用配置。"
+
+msgid "Make my text"
+msgstr "生成这段话"
+
+msgid "I would rather enter the settings myself"
+msgstr "我想自己填配置"
+
+msgid "Show me the settings"
+msgstr "显示配置"
+
+msgid "Copy this text and send it to your AI"
+msgstr "复制这段话，发给你的 AI"
+
+msgid "The text for your AI"
+msgstr "发给你的 AI 的这段话"
+
+msgid "Copy the text"
+msgstr "复制这段话"
+
+msgid "Start a new conversation with your AI, paste the text and send it. That is all."
+msgstr "在你的 AI 里新开一个对话，把这段话粘贴进去发出，就可以了。"
+
+msgid "It may ask whether it may reach the internet or run a command: allow it."
+msgstr "它可能会问能不能联网、能不能运行命令：点允许。"
+
+msgid "The text holds the key of this site and is shown only now. Do not pass it on to anybody else."
+msgstr "这段话里有这个网站的专用钥匙，只显示这一次。不要发给别人。"
+
+msgid "Waiting for your AI… This line changes by itself once it is here."
+msgstr "正在等你的 AI… 它一连上，这一行会自己变。"
+
+msgid "Your AI is connected and has started. You can close this now; the card above shows how it goes."
+msgstr "你的 AI 已经连上并开始干活了。现在可以关掉这个窗口，进度看上面的卡片。"

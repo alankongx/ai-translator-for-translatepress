@@ -104,6 +104,8 @@
 - `uninstall.php`：卸载。
 - `admin/assets/admin.js`、`admin.css`：见第 1 节。
   - **样子（0.8.3）**：`admin.css` 最后一段「Look」只改样子，不改页面结构、文字和功能。颜色、圆角、阴影都是 `.aitp-wrap` 上的变量（`--aitp-accent` 等），要换色只改那一行。卡片的状态用标题前的小圆点表示，不再用左边的色条；专业工具的 `.form-table`、`.widefat` 各是一张卡片，页签是下划线式。别的插件在本页的通知（`.notice`）里的按钮不改。规则写在前面那几段老样式之后，靠后写的赢；改老样式时注意别被这一段盖掉。
+  - **连接傻瓜式（0.8.4）**：首页「连接我的 AI」不再先选工具。面板第一屏只有一个按钮「生成这段话」（表单里藏着 `tool=ai`），点了以后 `AITP_Admin_Agent::ajax('agent_connect')` → `AITP_Agent::connect()`（`ai` 按 `other` 存钥匙）→ `AITP_Agent::paste_text()` 拼出给 AI 看的一段话（地址、钥匙、怎么打招呼、怎么领活交活、发不了网络请求时怎么把网站加进自己的设置），放进 `copy_box(…, true)`（主按钮「复制这段话」）。这段话写在 `class-aitp-agent.php` 里而不是首页类里：它是给 AI 读的，里面必须有技术词，不归「首页不许出现技术词」那条测试管；它跟着后台语言翻译，AI 就用同一种语言回话。AI 第一步 `initialize` 报上自己的名字，卡片上的「Codex / Claude Code」由 `tool_name()` 从这个名字认出来。面板里「正在等你的 AI… / 已经连上」两行由 `admin.js` 把卡片的 `data-stage` 抄到面板上、样式表切换，不另发请求。原来的三种手工配置收在 `details.aitp-agent-byhand` 里。重新生成时，没人用过的 `other` 钥匙作废（`connect()` 里那一行过滤），用过的留着。
+  - **卡片数字拆分（0.8.4）**：`AITP_Agent::todo()` 多返回 `rule`（待修里只按规则就能修、不用 AI 的条数，同一条 SQL 里用 `quick_only_sql()` 数出来），`todo_text()` 在「翻错的 N 段」后面括号写明。
   - 改样子以后要看的：首页三种（3 步设置、平时、连接我的 AI）、自己的 AI 卡片 8 个阶段（`dev/e2e/ui-state.php <阶段>` 摆出来，只在测试台用）、七个专业工具页签、手机宽度、只用键盘走一遍（页签和按钮要有蓝色焦点框）。
 
 ## 3. 主要调用链

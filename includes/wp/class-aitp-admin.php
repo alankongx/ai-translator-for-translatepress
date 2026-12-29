@@ -200,7 +200,7 @@ final class AITP_Admin {
 					'checkDone'   => __( 'Check finished.', 'ai-translator-for-translatepress' ),
 					'switching'   => __( 'Check passed. Switching over…', 'ai-translator-for-translatepress' ),
 					'agentTest'   => __( 'Testing whether AI tools can reach this site…', 'ai-translator-for-translatepress' ),
-					'agentOk'     => __( 'Test passed: this site can be reached with these settings.', 'ai-translator-for-translatepress' ),
+					'agentOk'     => __( 'Test passed: AI tools can reach this site.', 'ai-translator-for-translatepress' ),
 					/* translators: %s: an error number */
 					'agentBad'    => __( 'The site did not answer the test as it should (%s). A security plugin or the firewall of your host may be blocking it: allow addresses that contain /aitp/v1/mcp there.', 'ai-translator-for-translatepress' ),
 				)

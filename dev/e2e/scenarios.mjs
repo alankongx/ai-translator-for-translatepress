@@ -3689,6 +3689,30 @@ const S = {
 			owner_lost_the_right: fired.isError === true && ! fired.pack,
 			plain_words: words.length === 0,
 		} );
+		// 0.8.4: one button makes a text; the owner pastes it to the own AI, which connects by itself.
+		const others = () => ev( 'echo wp_json_encode(array("k" => array_values(array_map(function ($k) { return array("client" => $k["client"], "used" => (int) $k["used"]); }, array_filter(AITP_Agent::keys(), function ($k) { return $k["tool"] === "other"; })))));' ).k;
+		const hp0 = await page();
+		const first = ( hp0.match( /<div id="aitp-agent-connect"[\s\S]*?<\/details>/ ) || [ '' ] )[ 0 ];
+		const t1 = await ajax( { do: 'agent_connect', tool: 'ai' } );
+		const t2 = await ajax( { do: 'agent_connect' } );
+		const area = ( ( t2.data.html.match( /<textarea[^>]*>([\s\S]*?)<\/textarea>/ ) || [] )[ 1 ] || '' ).replace( /&quot;/g, '"' ).replace( /&lt;/g, '<' ).replace( /&gt;/g, '>' ).replace( /&amp;/g, '&' );
+		const o1 = others();
+		const gone1 = await tool( t1.data.key, 'status' );
+		const hi = await raw( hello( '2025-06-18', 'Codex' ), { 'x-aitp-key': t2.data.key } );
+		const st2 = await tool( t2.data.key, 'status' );
+		const h8 = await page();
+		const t3 = await ajax( { do: 'agent_connect', tool: 'ai' } );
+		const o2 = others();
+		const split = ev( 'global $wpdb; $t = AITP_Schema::table("audit"); $b = AITP_Agent::todo(); foreach (array(array(990001, "lead_lost"), array(990002, "lead_lost,extra_period"), array(990003, "lead_lost,too_short")) as $r) { $wpdb->insert($t, array("kind" => "dictionary", "lang" => "fr_FR", "row_id" => $r[0], "original_hash" => sha1("o" . $r[0]), "translated_hash" => sha1("t" . $r[0]), "severity" => "error", "codes" => $r[1], "details" => "{}", "source" => "scan", "state" => "open", "tier" => "a", "updated_at" => current_time("mysql", true))); } $a = AITP_Agent::todo(); $m = new ReflectionMethod("AITP_Admin_Agent", "todo_text"); $m->setAccessible(true); $w = $m->invoke(null, array("fix" => array("fr_FR" => 3), "new" => array(), "rule" => 2, "counting" => false)); $n = $m->invoke(null, array("fix" => array("fr_FR" => 3), "new" => array(), "rule" => 0, "counting" => false)); $wpdb->query("DELETE FROM $t WHERE row_id IN (990001, 990002, 990003)"); echo wp_json_encode(array("fix" => array_sum($a["fix"]) - array_sum($b["fix"]), "rule" => $a["rule"] - $b["rule"], "with" => $w, "without" => $n));' );
+		record( 'own AI: the text to paste (0.8.4)', { first: text( first ).slice( 0, 200 ), area: area.replace( t2.data.key, '<key>' ).slice( 0, 300 ), o1, o2, gone1: gone1.isError, hi: hi.status, split }, {
+			one_button_first: /<input type="hidden" name="tool" value="ai">/.test( first ) && first.indexOf( 'type="radio"' ) > first.indexOf( '<details class="aitp-agent-byhand"' ) && first.indexOf( '<details class="aitp-agent-byhand"' ) > 0,
+			text_has_all_it_needs: t2.success && [ API, t2.data.key, 'X-AITP-Key', '"method":"initialize"', '"method":"tools/call"', '[mcp_servers.translate-localhost]', 'claude mcp add --transport http' ].every( ( x ) => area.includes( x ) ),
+			key_shown_once: ! h8.includes( t2.data.key ),
+			text_made_again_old_key_gone: o1.length === 1 && gone1.isError === true && ! gone1.languages,
+			ai_named_itself: hi.status === 200 && Array.isArray( st2.languages ) && text( card( h8 ) ).includes( 'Codex' ),
+			key_in_use_stays: t3.success && o2.length === 2 && o2.some( ( k ) => k.client.indexOf( 'Codex' ) === 0 && k.used > 0 ),
+			rule_repairs_told_apart: split.fix === 3 && split.rule === 2 && /2/.test( split.with.replace( '3', '' ) ) && split.with.length > split.without.length,
+		} );
 		ev( 'foreach (get_users(array("search" => "e2e_*")) as $u) { require_once ABSPATH . "wp-admin/includes/user.php"; wp_delete_user($u->ID); } echo "{}";' );
 		ev( CLEAR );
 		ev( 'update_option("aitp_usage", $in["usage"]); update_option("aitp_settings", $in["settings"]); if ($in["onb"]) { update_option("aitp_onboarding", $in["onb"], false); } else { delete_option("aitp_onboarding"); } echo "{}";', keep );

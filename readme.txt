@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.8.3
+Stable tag: 0.8.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -152,6 +152,12 @@ Yes, for what is already on the site: "Let my own AI translate" on the home page
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.8.4 =
+* Connecting your own AI is now one step. "Connect my AI" makes a text; you copy it and send it to your AI (Codex in the ChatGPT app, Claude Code or a tool like them), and it connects by itself and starts translating. No settings file, no Terminal, no restart. The panel says by itself when your AI is here. The settings to enter by hand, as before, are under "I would rather enter the settings myself".
+* A text that was made but never used stops working when you make a new one, so making it several times does not fill the list of connected tools.
+* The card says how many of the wrong translations only lost a number or a mark and are repaired by rule, without the AI, so the number your AI really has to translate is plain to see.
+* No change to the database tables. To go back, install 0.8.3.
 
 = 0.8.3 =
 * A new look for the plugin's pages: cards with round corners and soft borders, one blue for buttons, links and the open tab, bigger numbers on the home page, and the settings and tables of the pro tools in cards. Only the look: every button, text and function is where it was. Checked at phone width and with the keyboard alone; all text has a contrast of at least 4.5 to 1.

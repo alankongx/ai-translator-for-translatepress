@@ -25,7 +25,7 @@
 		form.querySelectorAll( '.aitp-openai-only' ).forEach( function ( el ) {
 			el.classList.toggle( 'aitp-hidden', p !== 'openai' );
 		} );
-		// Another service: the address typed for the previous one must not get the new key.
+		// Another service: the address of the previous one must not get the new key.
 		if ( fromUser && base.value && ( p === 'gemini' || ( preset && presets[ preset.value ] && presets[ preset.value ].base_url ) ) ) {
 			base.value = '';
 		}
@@ -142,10 +142,10 @@
 	}
 } )();
 
-// Home page: buttons say "Working…" and cannot be pressed twice; forms with data-confirm ask first.
+// Home page: buttons say "Working…", no second press; forms with data-confirm ask first.
 ( function () {
 	'use strict';
-	// A monthly limit typed in but not saved goes along with "Start using it" and "Translate the
+	// A monthly limit typed but not saved goes along with "Start using it" and "Translate the
 	// whole site now", so that neither starts without it.
 	document.addEventListener( 'submit', function ( e ) {
 		var f = e.target;
@@ -192,7 +192,7 @@
 		b.textContent = b.getAttribute( 'data-busy' ) || b.textContent;
 	} );
 
-	// Repair card: move the check or the repair on while the page is open, then redraw it.
+	// Repair card: move check or repair on while the page is open, then redraw.
 	var cfg = window.aitpHome;
 	var say = document.getElementById( 'aitp-fix-say' );
 	function post( what, more ) {
@@ -243,7 +243,7 @@
 		cfg.fix = tick;
 	}
 
-	// "Copy these addresses" (for a CDN cache).
+	// "Copy" buttons.
 	document.addEventListener( 'click', function ( e ) {
 		var b = e.target.closest ? e.target.closest( '.aitp-copy' ) : null;
 		var t = b ? ( b.closest( '.aitp-copy-box' ) || b.closest( '.aitp-card' ) ).querySelector( 'textarea' ) : null;
@@ -253,17 +253,20 @@
 		var done = function () {
 			b.textContent = b.getAttribute( 'data-done' );
 		};
-		if ( navigator.clipboard && window.isSecureContext ) {
-			navigator.clipboard.writeText( t.value ).then( done );
-		} else {
-			t.select();
+		var old = function () {
+			t.select(); // Stays selected, for Ctrl+C.
 			document.execCommand( 'copy' );
 			done();
+		};
+		if ( navigator.clipboard && window.isSecureContext ) {
+			navigator.clipboard.writeText( t.value ).then( done, old );
+		} else {
+			old();
 		}
 	} );
 } )();
 
-// Home page, step 1: save the service, then try one sentence per language, one request each.
+// Home page, step 1: save the service, then try one sentence per language.
 ( function () {
 	'use strict';
 	var cfg = window.aitpHome;
@@ -283,7 +286,7 @@
 		form.querySelectorAll( '.aitp-help-one' ).forEach( function ( el ) {
 			el.hidden = el.getAttribute( 'data-service' ) !== v;
 		} );
-		// One "Model" drop-down per service: only the chosen service's is shown and sent.
+		// One "Model" drop-down per service: only the chosen one's is shown and sent.
 		form.querySelectorAll( '.aitp-model-one' ).forEach( function ( el ) {
 			var on = el.getAttribute( 'data-service' ) === v;
 			var pick = el.querySelector( 'select' );
@@ -322,7 +325,7 @@
 		li.appendChild( tag );
 		li.appendChild( b );
 		if ( text ) {
-			// A translation keeps its own direction (Arabic, Hebrew …) inside the Chinese/English line.
+			// A translation keeps its own direction (Arabic, Hebrew …) inside the line.
 			var t = document.createElement( 'bdi' );
 			t.textContent = text;
 			li.appendChild( document.createTextNode( ': ' ) );
@@ -405,7 +408,7 @@
 	} );
 } )();
 
-// Home page: pre-launch check, one item per request; then (step 2) the switch.
+// Home page: pre-launch check, one item per request; then the switch.
 ( function () {
 	'use strict';
 	var cfg = window.aitpHome;
@@ -502,7 +505,7 @@
 	} );
 } )();
 
-// Home page, "Let my own AI translate": redraw the card while something goes on; connect a tool.
+// Home page, "Let my own AI translate": redraw the card while it works; connect a tool.
 ( function () {
 	'use strict';
 	var cfg = window.aitpHome;
@@ -524,12 +527,12 @@
 			timer = setTimeout( tick, now ? 0 : wait );
 		}
 	}
-	// Somebody is typing or selecting: leave the card alone.
+	// Somebody is typing: leave the card alone.
 	function in_use( c ) {
 		var a = document.activeElement;
 		return c.contains( a ) && ( a.tagName === 'INPUT' || ( a.tagName === 'TEXTAREA' && document.hasFocus() ) );
 	}
-	// What was open, typed or focused stays so in the new card.
+	// What was open, typed or focused stays so.
 	function keep( c, next ) {
 		var a = document.activeElement;
 		[ 'details', 'input[type=number]' ].forEach( function ( q ) {
@@ -566,7 +569,7 @@
 			c.parentNode.insertBefore( next, c );
 			keep( c, next );
 			c.remove();
-			// Only what changed for good is read out, not every count.
+			// Only a new stage is read out, not every count.
 			if ( next.getAttribute( 'data-stage' ) !== c.getAttribute( 'data-stage' ) ) {
 				say.textContent = next.getAttribute( 'data-say' );
 				cfg.fix( true );
@@ -574,6 +577,7 @@
 			next.querySelectorAll( '.aitp-agent-open' ).forEach( function ( b ) {
 				b.setAttribute( 'aria-expanded', panel.hidden ? 'false' : 'true' );
 			} );
+			panel.setAttribute( 'data-came', next.getAttribute( 'data-came' ) );
 			plan();
 		} ).catch( function () {
 			timer = setTimeout( tick, 15000 );
@@ -594,7 +598,7 @@
 			}
 		}
 	}
-	// Can a tool reach the site? The call it makes first, without the login of this browser.
+	// Can a tool reach the site? Its first call, without this browser's login.
 	function test( url, key, out ) {
 		out.textContent = cfg.agentTest;
 		fetch( url, {
@@ -642,6 +646,7 @@
 			panel.innerHTML = j.data.html; // Built and escaped on the server.
 			panel.focus();
 			test( j.data.url, j.data.key, panel.querySelector( '.aitp-agent-test' ) );
+			panel.setAttribute( 'data-came', '0' );
 			plan( true );
 		} ).catch( function () {
 			err.textContent = cfg.failed;
