@@ -63,7 +63,7 @@ final class AITP_Admin_Audit {
 	public static function tier_label( $t ) {
 		$map = array(
 			AITP_Audit_Logic::TIER_A   => __( 'Certainly wrong', 'ai-translator-for-translatepress' ),
-			AITP_Audit_Logic::TIER_B   => __( 'A person should look', 'ai-translator-for-translatepress' ),
+			AITP_Audit_Logic::TIER_B   => __( 'Not sure', 'ai-translator-for-translatepress' ),
 			AITP_Audit_Logic::TIER_REF => __( 'For reference', 'ai-translator-for-translatepress' ),
 			'all'                      => __( 'All levels', 'ai-translator-for-translatepress' ),
 		);
@@ -229,7 +229,7 @@ final class AITP_Admin_Audit {
 				echo '</tr>';
 			}
 			echo '</tbody></table></div>';
-			echo '<p class="description" style="max-width:820px;">' . esc_html__( '"Certainly wrong": empty, English stored, cut short, sentences or links missing and the like; only these are reset by "Reset all" and by the auto repair. "A person should look": sizes, model numbers, number formats, possible misplacements, meaning checks and structured data; they are reset only when you select them.', 'ai-translator-for-translatepress' ) . '</p>';
+			echo '<p class="description" style="max-width:820px;">' . esc_html__( '"Certainly wrong": empty, English stored, cut short, sentences or links missing and the like; only these are reset by "Reset all" and by the auto repair. "Not sure": sizes, model numbers, number formats, possible misplacements, meaning checks and structured data; they are reset only when you select them.', 'ai-translator-for-translatepress' ) . '</p>';
 			if ( $counts['ref'] ) {
 				/* translators: %s: findings */
 				echo '<details style="max-width:820px;margin:0 0 12px;"><summary>' . esc_html( sprintf( __( 'For reference only: %s (not counted as open)', 'ai-translator-for-translatepress' ), number_format_i18n( $counts['ref'] ) ) ) . '</summary><p>';
@@ -314,7 +314,7 @@ final class AITP_Admin_Audit {
 		$s     = AITP_Autofix::state();
 		$langs = AITP_Queue::tp_languages();
 		echo '<h2>' . esc_html__( 'Batch auto repair', 'ai-translator-for-translatepress' ) . '</h2>';
-		echo '<p class="description" style="max-width:860px;">' . esc_html__( 'Off by default. Works through "certainly wrong" findings of page text one batch at a time: backs up and resets one batch, visits only the pages that show those strings until they are translated again, checks the new translations, and starts the next batch only when the batch came out clean. It stops by itself when more than 5% of a batch is still wrong or untranslated, when English is stored as a translation, on provider errors or failed page loads, when TranslatePress no longer uses this engine, or when a batch is rolled back. "A person should look" and "for reference" findings, the accepted list, manual translations, structured data and interface text are never touched. Every batch can be rolled back under "Repairs". Try a few batches by hand first.', 'ai-translator-for-translatepress' ) . '</p>';
+		echo '<p class="description" style="max-width:860px;">' . esc_html__( 'Off by default. Works through "certainly wrong" findings of page text one batch at a time: backs up and resets one batch, visits only the pages that show those strings until they are translated again, checks the new translations, and starts the next batch only when the batch came out clean. It stops by itself when more than 5% of a batch is still wrong or untranslated, when English is stored as a translation, on provider errors or failed page loads, when TranslatePress no longer uses this engine, or when a batch is rolled back. "Not sure" and "for reference" findings, the accepted list, manual translations, structured data and interface text are never touched. Every batch can be rolled back under "Repairs". Try a few batches by hand first.', 'ai-translator-for-translatepress' ) . '</p>';
 
 		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="aitp_audit"><input type="hidden" name="do" value="autofix_settings">';
 		AITP_Admin::nonce_field( 'aitp_audit' );
@@ -493,7 +493,7 @@ final class AITP_Admin_Audit {
 				$parts[] = AITP_Admin::language_label( $l ) . ' ' . number_format_i18n( $c );
 			}
 			/* translators: 1: rows reset now, 2: rows per language, 3: maximum per click */
-			$all_q = sprintf( __( 'Reset %1$s findings that are certainly wrong (%2$s; at most %3$s per click)? "A person should look" findings are not touched. They are backed up first and can be rolled back.', 'ai-translator-for-translatepress' ), number_format_i18n( $n ), implode( ', ', $parts ), $max );
+			$all_q = sprintf( __( 'Reset %1$s findings that are certainly wrong (%2$s; at most %3$s per click)? "Not sure" findings are not touched. They are backed up first and can be rolled back.', 'ai-translator-for-translatepress' ), number_format_i18n( $n ), implode( ', ', $parts ), $max );
 			/* translators: %s: rows */
 			echo '<button class="button" name="do" value="repair_filter" onclick="return confirm(' . esc_attr( wp_json_encode( $all_q ) ) . ');">' . esc_html( sprintf( __( 'Reset all certainly wrong matching (%s)', 'ai-translator-for-translatepress' ), number_format_i18n( $n ) ) ) . '</button> ';
 		}

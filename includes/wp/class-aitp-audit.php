@@ -511,8 +511,19 @@ final class AITP_Audit {
 					$s = self::next_table( $s );
 				} elseif ( $s['phase'] === 'shared' ) {
 					self::scan_shared( $t, (int) $s['scan'] );
-					$s['phase']   = 'rows';
+					$s['phase']   = 'twins';
 					$s['last_id'] = 0;
+					$s['twin_n']  = 0;
+				} elseif ( $s['phase'] === 'twins' ) {
+					// 0.8.5. In lots, and where it has come to is saved: a site with many such texts must not hold the step up.
+					$m           = self::scan_twins( $t, (int) $s['scan'], (int) $s['last_id'], $end );
+					$s['twin_n'] = ( isset( $s['twin_n'] ) ? (int) $s['twin_n'] : 0 ) + $m['n'];
+					if ( ! $m['at'] || $s['twin_n'] >= self::TWIN_MAX ) {
+						$s['phase']   = 'rows';
+						$s['last_id'] = 0;
+					} else {
+						$s['last_id'] = $m['at'];
+					}
 				} elseif ( self::scan_chunk( $t, $v, $s ) < self::CHUNK ) {
 					$key = $t['kind'] . ':' . $t['lang'];
 					self::scan_neighbors( $t, (int) $s['scan'], isset( $s['rows'][ $key ] ) ? (int) $s['rows'][ $key ] : 0 );
@@ -558,7 +569,7 @@ final class AITP_Audit {
 			if ( $at === '' ) {
 				return self::close( $s );
 			}
-			if ( $s['phase'] === 'shared' ) {
+			if ( in_array( $s['phase'], array( 'shared', 'twins' ), true ) ) {
 				$s['left'][]  = $at . ':shared'; // The same text for unlike originals is not looked for; every text is still checked.
 				$s['phase']   = 'rows';
 				$s['last_id'] = 0;
@@ -727,6 +738,216 @@ final class AITP_Audit {
 				);
 			}
 		}
+	}
+
+	/** 0.8.5: rows with a translation that count as "the same text stored again": not parts of a block taken apart. */
+	const TWIN_SQL = "tt.status IN (1,2) AND tt.translated <> '' AND (tt.block_type IS NULL OR tt.block_type <> 2)";
+
+	/** 0.8.5: short texts by a machine, as the database can tell them (AITP_Audit_Logic::short_text() decides). */
+	const SHORT_SQL = "tt.status = 1 AND tt.translated <> '' AND CHAR_LENGTH(tt.original) <= 240 AND (tt.block_type IS NULL OR tt.block_type <> 2)";
+
+	/** 0.8.5: texts stored several times, read in one go / marked in one table at most. */
+	const TWIN_LOT = 400;
+	const TWIN_MAX = 20000;
+
+	/**
+	 * 0.8.5: a text TranslatePress stored in several rows (two visitors opened a new page at the same
+	 * moment) whose translations differ. The page shows one of them, and nobody knows which: a repair
+	 * of the other row changes nothing anybody sees. The rows by a machine are marked "for reference";
+	 * the owner's AI settles one of them, and the others take the same (AITP_Agent::sync_twins()).
+	 *
+	 * @param array $t    Table entry.
+	 * @param int   $scan Scan id.
+	 * @param int   $from Texts whose first row is above this one.
+	 * @param float $end  When the time is up.
+	 * @return array{at:int,n:int} at: where the next call goes on (0: this table is through); n: texts marked.
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	private static function scan_twins( array $t, $scan, $from, $end ) {
+		global $wpdb;
+		$out = array( 'at' => 0, 'n' => 0 );
+		if ( $t['kind'] !== 'dictionary' ) {
+			return $out;
+		}
+		AITP_Db_Error::saved( $wpdb->query( 'SET SESSION group_concat_max_len = 1000000' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$groups = (array) $wpdb->get_col( $wpdb->prepare( "SELECT GROUP_CONCAT(tt.id ORDER BY tt.id) FROM `{$t['table']}` tt WHERE " . self::TWIN_SQL . ' GROUP BY MD5(tt.original) HAVING COUNT(*) > 1 AND COUNT(DISTINCT MD5(tt.translated)) > 1 AND SUM(tt.status = 1) > 0 AND MIN(tt.id) > %d ORDER BY MIN(tt.id) LIMIT %d', (int) $from, self::TWIN_LOT ) );
+		AITP_Db_Error::check();
+		foreach ( $groups as $g ) {
+			$ids  = array_slice( array_map( 'intval', explode( ',', (string) $g ) ), 0, 50 );
+			$rows = self::rows( $t, $ids, true );
+			foreach ( $rows as $id => $r ) {
+				if ( (int) $r['status'] !== 1 || self::tp_kept( $r ) ) {
+					continue; // What a person wrote is not doubted: the others take it.
+				}
+				self::record( $t, $r, array( 'severity' => AITP_Audit_Logic::SUSPECT, 'codes' => array( 'twin_differs' ), 'details' => array( 'twins' => array_slice( array_values( array_diff( array_keys( $rows ), array( $id ) ) ), 0, 10 ) ) ), 'scan', $scan, true );
+			}
+			$out['n']++;
+			$out['at'] = (int) $ids[0];
+			if ( microtime( true ) > $end ) {
+				return $out; // The rest in the next step, from here.
+			}
+		}
+		if ( count( $groups ) < self::TWIN_LOT ) {
+			$out['at'] = 0;
+		}
+		return $out;
+	}
+
+	/**
+	 * 0.8.5: every row with the same text as some rows (byte for byte), by text.
+	 *
+	 * @param array $t    Dictionary table entry.
+	 * @param array $rows id => row.
+	 * @return array<string,array<int,array>> original => id => row (only texts with more than one row)
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	public static function twin_rows( array $t, array $rows ) {
+		global $wpdb;
+		$out = $rows ? self::same_original_rows( $t, $rows, true ) : array();
+		$ids = array();
+		foreach ( $out as $g ) {
+			$ids = array_merge( $ids, array_keys( $g ) );
+		}
+		if ( ! $ids ) {
+			return $out;
+		}
+		// Parts of a block that was taken apart are on no page: they neither take a translation nor give one.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$old = array_flip( array_map( 'intval', (array) $wpdb->get_col( "SELECT id FROM `{$t['table']}` WHERE block_type = 2 AND id IN (" . implode( ',', array_map( 'intval', $ids ) ) . ')' ) ) );
+		AITP_Db_Error::check();
+		foreach ( $out as $text => $g ) {
+			$out[ $text ] = array_diff_key( $g, $old );
+		}
+		return array_filter(
+			$out,
+			function ( $g ) {
+				return count( $g ) > 1;
+			}
+		);
+	}
+
+	/**
+	 * 0.8.5: the owner's AI settled a translation (found it right, or wrote it), and these rows hold
+	 * the very same text with the very same translation. They go on the list of what it looked at,
+	 * as accept_checked() does: what a check doubted about them is closed, and they are not handed
+	 * out once more when every short text is looked at.
+	 *
+	 * @param string  $lang  Language.
+	 * @param array[] $rows  Row id => row.
+	 * @param string  $label Name of the list.
+	 * @return int Rows.
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	public static function twins_right( $lang, array $rows, $label ) {
+		if ( ! $rows ) {
+			return 0;
+		}
+		$open  = self::open_findings( 'dictionary', $lang, array_keys( $rows ) );
+		$items = array();
+		foreach ( $rows as $id => $r ) {
+			$items[] = array( 'row' => $r, 'f' => isset( $open[ (int) $id ] ) ? (int) $open[ (int) $id ] : 0 );
+		}
+		self::accept_checked( $lang, $items, $label );
+		return count( $items );
+	}
+
+	/**
+	 * 0.8.5: a row that is to take the translation of its twin has a finding to go with its backup.
+	 *
+	 * @param array $t Dictionary table entry.
+	 * @param array $r Row.
+	 * @return int Finding id (0: the database did not take it).
+	 */
+	public static function twin_finding( array $t, array $r ) {
+		global $wpdb;
+		$audit = AITP_Schema::table( 'audit' );
+		$find  = $wpdb->prepare( "SELECT id FROM $audit WHERE kind = %s AND lang = %s AND row_id = %d", $t['kind'], $t['lang'], (int) $r['id'] ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$id    = (int) $wpdb->get_var( $find ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		if ( ! $id ) {
+			self::record( $t, $r, array( 'severity' => AITP_Audit_Logic::SUSPECT, 'codes' => array( 'twin_differs' ), 'details' => array() ), 'scan', (int) self::state()['scan'] );
+			$id = (int) $wpdb->get_var( $find ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		}
+		return $id;
+	}
+
+	/**
+	 * 0.8.5, when the owner asked for it: the next short texts (headings, buttons, labels) by a
+	 * machine, from the newest down, are marked for the owner's AI to look at, although no rule doubts
+	 * them: a short translation that belongs to another text passes every check of lengths. Rows a
+	 * check has anything on already (open, repaired, accepted) and rows on the accepted list are
+	 * passed over. Only a few at a time, so that the list of findings does not fill with them.
+	 *
+	 * @param array $t     Dictionary table entry.
+	 * @param int   $below Rows below this id.
+	 * @param int   $limit Rows read at most.
+	 * @return array{at:int,read:int,marked:int} at: the lowest row read (the next call goes on below it).
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	public static function flag_short( array $t, $below, $limit = 300 ) {
+		global $wpdb;
+		$out = array( 'at' => (int) $below, 'read' => 0, 'marked' => 0 );
+		if ( $t['kind'] !== 'dictionary' ) {
+			return $out;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( self::select_rows( $t ) . ' WHERE ' . self::SHORT_SQL . ' AND tt.id < %d ORDER BY tt.id DESC LIMIT %d', (int) $below, (int) $limit ), ARRAY_A );
+		AITP_Db_Error::check();
+		if ( ! $rows ) {
+			return $out;
+		}
+		$ids   = array_map( 'intval', wp_list_pluck( $rows, 'id' ) );
+		$audit = AITP_Schema::table( 'audit' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$has = array();
+		foreach ( (array) $wpdb->get_results( $wpdb->prepare( "SELECT row_id, state, codes FROM $audit WHERE kind = %s AND lang = %s AND row_id IN (" . implode( ',', $ids ) . ')', $t['kind'], $t['lang'] ), ARRAY_A ) as $f ) {
+			$has[ (int) $f['row_id'] ] = true;
+			if ( $f['state'] === 'open' && $f['codes'] === 'short_unchecked' ) {
+				$out['marked']++; // Marked by a request that was cut off before it could say so: still to look at.
+			}
+		}
+		AITP_Db_Error::check();
+		$acc  = self::accepted( $t['kind'], $t['lang'], $ids, true );
+		$scan = (int) self::state( true )['scan'];
+		$now  = current_time( 'mysql', true );
+		$vals = array();
+		foreach ( $rows as $r ) {
+			$id           = (int) $r['id'];
+			$out['at']    = $id;
+			$out['read'] += 1;
+			if ( isset( $has[ $id ] ) || ( isset( $acc[ $id ] ) && AITP_Audit_Logic::is_accepted( $r, $acc[ $id ] ) ) || ! AITP_Audit_Logic::short_text( $r ) || self::tp_kept( $r ) ) {
+				continue;
+			}
+			$vals[] = $wpdb->prepare( "(%s, %s, %d, %s, %s, %s, 'short_unchecked', %s, '{}', 'scan', %d, 'open', '', %s)", $t['kind'], $t['lang'], $id, sha1( (string) $r['original'] ), sha1( (string) $r['translated'] ), AITP_Audit_Logic::SUSPECT, AITP_Audit_Logic::TIER_REF, $scan, $now );
+		}
+		foreach ( array_chunk( $vals, 100 ) as $chunk ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+			AITP_Db_Error::saved( $wpdb->query( "INSERT IGNORE INTO $audit (kind, lang, row_id, original_hash, translated_hash, severity, codes, tier, details, source, scan, state, ai, updated_at) VALUES " . implode( ',', $chunk ) ) );
+			$out['marked'] += count( $chunk );
+		}
+		return $out;
+	}
+
+	/**
+	 * 0.8.5: how many short texts by a machine a table has (what flag_short() reads through).
+	 *
+	 * @param array $t Dictionary table entry.
+	 * @return int
+	 * @throws AITP_Db_Error When the database does not answer.
+	 */
+	public static function short_count( array $t ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
+		$n = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$t['table']}` tt WHERE " . self::SHORT_SQL );
+		AITP_Db_Error::check();
+		return $n;
+	}
+
+	/** 0.8.5: the owner does not want short texts looked at any more: those marked and not looked at yet are taken off the list. */
+	public static function drop_short() {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( 'DELETE FROM ' . AITP_Schema::table( 'audit' ) . " WHERE state = 'open' AND codes = 'short_unchecked'" );
 	}
 
 	/**
@@ -914,12 +1135,12 @@ final class AITP_Audit {
 		foreach ( $s['tables'] as $tl ) {
 			$key = implode( ':', $tl );
 			if ( ! in_array( $key, $s['left'], true ) ) {
-				$kinds[] = $wpdb->prepare( '(kind = %s AND lang = %s', $tl[0], $tl[1] ) . ( in_array( $key . ':shared', $s['left'], true ) ? " AND FIND_IN_SET('shared_translation', codes) = 0)" : ')' );
+				$kinds[] = $wpdb->prepare( '(kind = %s AND lang = %s', $tl[0], $tl[1] ) . ( in_array( $key . ':shared', $s['left'], true ) ? " AND FIND_IN_SET('shared_translation', codes) = 0 AND FIND_IN_SET('twin_differs', codes) = 0)" : ')' );
 			}
 		}
 		if ( $kinds ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared
-			AITP_Db_Error::saved( $wpdb->query( $wpdb->prepare( "DELETE FROM $table WHERE source = 'scan' AND state IN ('open','dismissed') AND scan <> %d AND NOT ($ai) AND (" . implode( ' OR ', $kinds ) . ')', (int) $s['scan'] ) ) );
+			AITP_Db_Error::saved( $wpdb->query( $wpdb->prepare( "DELETE FROM $table WHERE source = 'scan' AND state IN ('open','dismissed') AND scan <> %d AND NOT ($ai) AND codes <> 'short_unchecked' AND (" . implode( ' OR ', $kinds ) . ')', (int) $s['scan'] ) ) );
 		}
 		// Imported findings are kept until handled; those whose row no longer matches are moved aside.
 		foreach ( $s['tables'] as $tl ) {
@@ -2305,7 +2526,7 @@ final class AITP_Audit {
 	 * @return array<int,array<int,array{0:string,1:string}>> row id => [[original_hash, translated_hash]...]
 	 * @throws AITP_Db_Error When the database does not answer.
 	 */
-	private static function dismissed( $kind, $lang, array $ids ) {
+	public static function dismissed( $kind, $lang, array $ids ) {
 		global $wpdb;
 		$ids = array_values( array_unique( array_filter( array_map( 'intval', $ids ) ) ) );
 		$out = array();

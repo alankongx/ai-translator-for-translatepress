@@ -25,7 +25,8 @@ test( 'C10: the SQL used for stored findings names every code of the rule', func
 	foreach ( array_merge( AITP_Audit_Logic::TIER_A_CODES, AITP_Audit_Logic::TIER_B_FORCE ) as $c ) {
 		ok( strpos( $sql, "FIND_IN_SET('$c', codes)" ) !== false, $c );
 	}
-	ok( strpos( $sql, "codes IN ('near_misaligned')" ) !== false );
+	ok( strpos( $sql, "codes IN ('" . implode( "','", AITP_Audit_Logic::TIER_REF_CODES ) . "')" ) !== false );
+	ok( in_array( 'near_misaligned', AITP_Audit_Logic::TIER_REF_CODES, true ) );
 } );
 
 test( 'C10: tiers on reviewed real-site data (skipped without the private fixtures)', function () {

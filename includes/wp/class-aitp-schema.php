@@ -11,10 +11,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 final class AITP_Schema {
 
-	const VERSION = '13';
+	const VERSION = '14';
 
 	/** The last version with other rules of the check: a check finished by an older one is done again. */
-	const RULES = '13';
+	const RULES = '14';
 
 	/**
 	 * @param string $name Short name: cache, failures, review, log, queue, audit, repair.

@@ -247,6 +247,37 @@ TXT;
 	}
 
 	/**
+	 * 0.8.5: what a row whose text is stored in several rows is to do about the other translations
+	 * of that text. TranslatePress shows one of the rows, and nothing tells which: they must agree.
+	 *
+	 * A translation a person wrote counts before any by a machine: the row takes it, no AI needed.
+	 * Else the AI is shown the other translation along with this one and settles it.
+	 *
+	 * @param array   $row   The row: id, translated.
+	 * @param array[] $group Rows with the same text (this one may be among them): id, translated, status.
+	 * @return array{0:string,1:string} none (they agree by now) | person | other, and that translation.
+	 */
+	public static function twin_choice( array $row, array $group ) {
+		$own   = (string) $row['translated'];
+		$other = null;
+		$human = null;
+		foreach ( $group as $r ) {
+			if ( (int) $r['id'] === (int) $row['id'] || trim( (string) $r['translated'] ) === '' || ! in_array( (int) $r['status'], array( 1, 2 ), true ) ) {
+				continue;
+			}
+			if ( (int) $r['status'] === 2 ) {
+				$human = $human === null || (int) $r['id'] > (int) $human['id'] ? $r : $human; // The newest of them.
+			} elseif ( (string) $r['translated'] !== $own ) {
+				$other = $other === null || (int) $r['id'] < (int) $other['id'] ? $r : $other; // The oldest: most likely the one shown.
+			}
+		}
+		if ( $human !== null ) {
+			return (string) $human['translated'] === $own ? array( 'none', '' ) : array( 'person', (string) $human['translated'] );
+		}
+		return $other === null ? array( 'none', '' ) : array( 'other', (string) $other['translated'] );
+	}
+
+	/**
 	 * The entries of a "submit" call. Models do not always keep to the form: a map id => text and
 	 * a list given as a string are read too. Never guessed: an entry without an id is left out.
 	 *

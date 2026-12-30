@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.8.4
+Stable tag: 0.8.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -152,6 +152,14 @@ Yes, for what is already on the site: "Let my own AI translate" on the home page
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.8.5 =
+* A text this site stored more than once: TranslatePress sometimes keeps the same text in two rows (two visitors opened a new page at the same moment) and shows one of them. Until now a repair could land in the row nobody sees. The check of old translations now marks such texts when their translations differ, your AI is shown both and settles it, and the other rows take the same translation by themselves, each with a backup. Where a person wrote one of them, that translation is used, without any AI.
+* New: "Let my AI go through all short texts". When a heading, a button or a label has the translation of another text, no check can tell, because the lengths fit. Your AI can now go through every short text once: what is right stays as it is (and is noted on the accepted list), only what is wrong is translated again. It is off until you press the button; on a large site it takes hours and a good part of your allowance. You can stop it at any time.
+* Nothing is "left for you" any more: you need not read the languages of your site. What your AI tried several times without a translation that passed the checks stays as it is, and "Let my AI try these again" hands it out once more. What is no work for an AI (very long texts, data meant for programs, code the site cannot store) is named as such and no longer counted as left, so the card no longer asks you to tell your AI to start again when there is nothing it could do.
+* When your AI translates a text anew and comes to the very words the site already has, they count as right and are noted on the accepted list. Until now such a text was left for a person.
+* The level "A person should look" of the check is now called "Not sure".
+* No change to the database tables. After the update the check of old translations runs once more by itself. To go back, install 0.8.4.
 
 = 0.8.4 =
 * Connecting your own AI is now one step. "Connect my AI" makes a text; you copy it and send it to your AI (Codex in the ChatGPT app, Claude Code or a tool like them), and it connects by itself and starts translating. No settings file, no Terminal, no restart. The panel says by itself when your AI is here. The settings to enter by hand, as before, are under "I would rather enter the settings myself".

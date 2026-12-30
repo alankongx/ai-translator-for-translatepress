@@ -47,8 +47,12 @@ final class AITP_Audit_Logic {
 	/** Codes a page visit cannot repair: always for a person. */
 	const TIER_B_FORCE = array( 'structured_broken' );
 
-	/** Codes that alone are only a hint (rows next to errors). */
-	const TIER_REF_CODES = array( 'near_misaligned' );
+	/**
+	 * Codes that alone are only a hint: rows next to errors; 0.8.5: a text stored in several rows whose
+	 * translations differ (the page shows one of them), and a short text the owner's AI is asked to
+	 * look at although no rule doubts it.
+	 */
+	const TIER_REF_CODES = array( 'near_misaligned', 'twin_differs', 'short_unchecked' );
 
 	/**
 	 * Tier of a finding.
@@ -1028,7 +1032,7 @@ final class AITP_Audit_Logic {
 	 * @return array|null Finding to store instead; null: nothing is left of it.
 	 */
 	public static function again( array $codes, $f ) {
-		$others = array_values( array_intersect( $codes, array( 'ai_mismatch', 'shared_translation', 'near_misaligned', 'imported', 'auto_retried' ) ) );
+		$others = array_values( array_intersect( $codes, array( 'ai_mismatch', 'shared_translation', 'near_misaligned', 'twin_differs', 'short_unchecked', 'imported', 'auto_retried' ) ) );
 		if ( ! $f && ! array_diff( $others, array( 'auto_retried' ) ) ) {
 			return null;
 		}

@@ -508,3 +508,31 @@ test( 'agent 0.8.4: a translation handed in as it is means the AI found it right
 	eq( false, AITP_Agent_Logic::unchanged( '', '' ), 'nothing is not a translation' );
 	ok( strpos( AITP_Agent_Logic::RULES, '"current"' ) !== false, 'the tool is told what "current" is for' );
 } );
+
+test( '0.8.5: a text stored in several rows: whose translation counts', function () {
+	$row = array( 'id' => 122556, 'translated' => 'Kraftpapierbeutel', 'status' => 1 );
+	$old = array( 'id' => 106565, 'translated' => 'Farbige Tannenzapfen entdecken', 'status' => 1 );
+	eq( array( 'none', '' ), AITP_Agent_Logic::twin_choice( $row, array() ), 'no other row' );
+	eq( array( 'none', '' ), AITP_Agent_Logic::twin_choice( $row, array( $row ) ), 'only itself' );
+	eq( array( 'none', '' ), AITP_Agent_Logic::twin_choice( $row, array( $row, array( 'id' => 5, 'translated' => 'Kraftpapierbeutel', 'status' => 1 ) ) ), 'they agree' );
+	eq( array( 'other', 'Farbige Tannenzapfen entdecken' ), AITP_Agent_Logic::twin_choice( $row, array( $row, $old ) ), 'the AI is shown the other one' );
+	eq( array( 'other', 'Kraftpapierbeutel' ), AITP_Agent_Logic::twin_choice( $old, array( $row, $old ) ), 'and the other way round' );
+	eq( array( 'other', 'A' ), AITP_Agent_Logic::twin_choice( $row, array( array( 'id' => 9, 'translated' => 'B', 'status' => 1 ), array( 'id' => 3, 'translated' => 'A', 'status' => 1 ), $row ) ), 'of several, the oldest: most likely the one shown' );
+	eq( array( 'none', '' ), AITP_Agent_Logic::twin_choice( $row, array( $row, array( 'id' => 7, 'translated' => '', 'status' => 0 ), array( 'id' => 8, 'translated' => ' ', 'status' => 1 ) ) ), 'a row without a translation is no other translation' );
+	$human = array( 'id' => 200, 'translated' => 'Kraftpapiertüten', 'status' => 2 );
+	eq( array( 'person', 'Kraftpapiertüten' ), AITP_Agent_Logic::twin_choice( $row, array( $row, $old, $human ) ), 'what a person wrote counts before any machine' );
+	eq( array( 'person', 'Neu' ), AITP_Agent_Logic::twin_choice( $row, array( $row, $human, array( 'id' => 300, 'translated' => 'Neu', 'status' => 2 ) ) ), 'the newest of them' );
+	eq( array( 'none', '' ), AITP_Agent_Logic::twin_choice( array( 'id' => 1, 'translated' => 'Kraftpapiertüten', 'status' => 1 ), array( $old, $human ) ), 'it has the words of the person already: nothing to do, whatever other machines say' );
+} );
+
+test( '0.8.5: the new marks are hints only, and stay when a finding is looked at again', function () {
+	eq( 'ref', AITP_Audit_Logic::tier( 'suspect', array( 'twin_differs' ) ) );
+	eq( 'ref', AITP_Audit_Logic::tier( 'suspect', array( 'short_unchecked' ) ) );
+	eq( 'ref', AITP_Audit_Logic::tier( 'suspect', array( 'near_misaligned', 'twin_differs' ) ) );
+	eq( 'b', AITP_Audit_Logic::tier( 'suspect', array( 'twin_differs', 'number_format' ) ), 'with something a rule doubts it is more than a hint' );
+	eq( 'a', AITP_Audit_Logic::tier( 'error', array( 'twin_differs', 'too_long' ) ) );
+	eq( array( 'twin_differs' ), AITP_Audit_Logic::again( array( 'twin_differs' ), null )['codes'], 'no rule can see it in the row alone' );
+	eq( array( 'short_unchecked' ), AITP_Audit_Logic::again( array( 'short_unchecked' ), null )['codes'] );
+	eq( array( 'too_long', 'short_unchecked' ), AITP_Audit_Logic::again( array( 'short_unchecked' ), array( 'severity' => 'error', 'codes' => array( 'too_long' ), 'details' => array() ) )['codes'] );
+} );
+

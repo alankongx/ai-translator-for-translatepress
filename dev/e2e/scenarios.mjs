@@ -1889,7 +1889,7 @@ const S = {
 		record( 'batch3: old batch records move to their table, tiers filled', mig, {
 			all_250_moved: mig.rows === 250 && mig.created === '2020-09-13 12:26:41' && mig.auto === 0,
 			existing_record_kept: mig.kept === 'table' && mig.kept_reset === 7,
-			option_copied_not_deleted: mig.option_left === true && mig.version === '13',
+			option_copied_not_deleted: mig.option_left === true && mig.version === '14',
 			tiers_filled_the_same: mig.tiers > 0 && mig.tiers_same === mig.tiers,
 		} );
 
@@ -3524,7 +3524,7 @@ const S = {
 		const badAnswers = [];
 		for ( let i = 0; i < 6 && b && b.pack; i++ ) {
 			const r = await tool( key, 'submit', { pack: b.pack, translations: b.items.map( ( x ) => ( { id: x.id, text: 'Oui.' } ) ) } );
-			badAnswers.push( { n: b.items.length, saved: r.saved, back: r.sent_back, left: r.left_for_a_person, stop: r.stop } );
+			badAnswers.push( { n: b.items.length, saved: r.saved, back: r.sent_back, left: r.kept_as_they_are, stop: r.stop } );
 			b = r.next || r; // The same texts again, as a real tool gets them.
 		}
 		const s7 = st();
@@ -3617,7 +3617,7 @@ const S = {
 		const s8 = st();
 		const c2 = seedc( 'check' );
 		const h6 = await page();
-		const left = ev( `global $wpdb; echo wp_json_encode(array("no" => array_map(function ($c) { return array($c["l"], (int) $c["r"], $c["c"]); }, AITP_Agent::given_up()), "right" => $wpdb->get_var("SELECT translated FROM " . ${ T( rightLang ) } . " WHERE id = " . (int) $in)));`, right.id );
+		const left = ev( `global $wpdb; echo wp_json_encode(array("no" => array_map(function ($c) { return array($c["l"], (int) $c["r"], $c["c"]); }, AITP_Agent::given_up()), "right" => $wpdb->get_var("SELECT translated FROM " . ${ T( rightLang ) } . " WHERE id = " . (int) $in), "acc" => (bool) AITP_Audit::accepted("dictionary", ${ JSON.stringify( rightLang ) }, array((int) $in))));`, right.id );
 		wp( 'aitp', 'audit', 'scan', '--minutes=5' );
 		const c3 = ev( 'echo wp_json_encode(array("wrong" => AITP_Fixall::wrong_by_lang()));' );
 		const p_ = c2.plant;
@@ -3627,8 +3627,9 @@ const S = {
 			finished: end.stop === true && /Everything is done/.test( end.say ) && s8.phase === 'done' && stage( h6 ) === 'done',
 			nothing_left: Object.values( s8.todo.new ).every( ( v ) => v === 0 ) && Object.values( s8.todo.fix ).every( ( v ) => v === 0 ),
 			what_ends_every_session_is_left: poison.sizes.length === 4 && poison.sizes[ 2 ] <= 5 && poison.sizes[ 3 ] <= 5 && left.no.some( ( l ) => l[ 0 ] === poison.lang && l[ 1 ] === +poison.id && l[ 2 ] === 'no_answer' ),
-			old_one_called_right_is_left: askedAbout === 1 && left.right === right.translated && left.no.some( ( l ) => l[ 0 ] === rightLang && l[ 1 ] === +right.id && l[ 2 ] === 'kept_old' ),
-			nothing_else_is_left: left.no.length === poison.sizes[ 3 ] + 1 && s8.gave_up === left.no.length,
+			// 0.8.5: an AI that translates it anew and comes to the very same words finds it right. It is not left for a person any more.
+			old_one_called_right_is_accepted: askedAbout === 1 && left.right === right.translated && ! left.no.some( ( l ) => l[ 0 ] === rightLang && l[ 1 ] === +right.id ) && left.acc === true,
+			nothing_else_is_left: left.no.length === poison.sizes[ 3 ] && s8.gave_up === left.no.length,
 			nothing_wrong_by_the_same_rules: c2.wrong.length === 0 && Object.keys( c3.wrong ).length === 0,
 			never_handed_out: [ 'code', 'json', 'form', 'part', 'long', 'person' ].every( ( k ) => p_[ k ].as_it_was && ! seen[ seed.plant[ k ].lang + ':' + seed.plant[ k ].id ] ),
 			wrong_one_repaired: p_.english.status === 1 && p_.english.text !== 'Our testing lab checks every single delivery of lenses.',
@@ -3786,6 +3787,162 @@ const S = {
 			off_again: sw2.status === 302 && ! Object.values( cur( pEnd ) ).some( ( c ) => c !== null ),
 			the_check_marks_a_heading_with_a_sentence: d3.r80 === 'open:near_misaligned' && ! ( 'r81' in d3 ),
 			the_check_marks_what_stands_beside: d3.r61 === 'open:near_misaligned' && d3.r0 === 'open:near_misaligned' && d3.r3 === 'open:near_misaligned' && ! ( 'r4' in d3 ),
+		} );
+		}
+		// 0.8.5: a text stored in several rows (the page shows one of them); every short text looked at once;
+		// what the AI cannot do is not "left for a person".
+		{
+		ev( CLEAR );
+		const DE = T( 'de_DE' );
+		// AITP_UI_DUMP=<folder>: the pages as they are at each point, for a look at them (the walk through the interface).
+		const snap = async ( name ) => {
+			const html = await page();
+			if ( process.env.AITP_UI_DUMP ) {
+				mkdirSync( process.env.AITP_UI_DUMP, { recursive: true } );
+				writeFileSync( `${ process.env.AITP_UI_DUMP }/home-${ name }.html`, html );
+				writeFileSync( `${ process.env.AITP_UI_DUMP }/audit-${ name }.html`, await ( await fetchRetry( ADMIN + 'options-general.php?page=aitp&tab=audit&f_tier=all', { headers: { cookie } } ) ).text() );
+			}
+			return text( card( html ) );
+		};
+		const put = ( rows, base ) => ev( `global $wpdb; $t = ${ DE }; $a = AITP_Schema::table("audit"); $b = $in[1] ? (int) $in[1] : (int) $wpdb->get_var("SELECT MAX(id) FROM $t") + 1000;
+			foreach ($in[0] as $r) {
+				$sev = isset($r[5]) ? "error" : "suspect";
+				$wpdb->insert($t, array("id" => $b + $r[0], "original" => $r[1], "translated" => $r[2], "status" => $r[4], "block_type" => 0));
+				if ($r[3] !== "") { $wpdb->insert($a, array("kind" => "dictionary", "lang" => "de_DE", "row_id" => $b + $r[0], "original_hash" => sha1($r[1]), "translated_hash" => sha1($r[2]), "severity" => $sev, "codes" => $r[3], "tier" => AITP_Audit_Logic::tier($sev, explode(",", $r[3])), "details" => "{}", "source" => "scan", "scan" => 1, "state" => isset($r[6]) ? $r[6] : "open", "updated_at" => current_time("mysql", true))); }
+			}
+			$s = (array) get_option("aitp_agent", array()); $s["trusted"] = 1; update_option("aitp_agent", $s, false); echo wp_json_encode(array("base" => $b));`, [ rows, base || 0 ] );
+		const LONG = 'This paragraph is far too long to be a heading, a button or a label, so nobody looks at it when only the short texts of the site are gone through.';
+		const DATA = '{"@context":"https://schema.org","@type":"Product","name":"Fire powder"}';
+		const B = put( [
+			[ 1, 'Shaker Jars', 'Streuflaschen', '', 2 ],                       // A person wrote it.
+			[ 501, 'Shaker Jars', 'Wachsfackeln entdecken', '', 1 ],            // The same text again, by a machine, wrong.
+			[ 2, 'Plastic Tubs', 'Plastikdosen', '', 1 ],
+			[ 502, 'Plastic Tubs', 'Plastikdosen', '', 1 ],                        // Stored twice, and they agree.
+			[ 3, 'Gift Crates', 'Geschenkboxen', '', 1 ],
+			[ 503, 'Gift Crates', 'Wachsfackeln entdecken', '', 1 ],                // Stored twice by machines, and they differ.
+			[ 10, 'Sample Approval Step', 'Teilen Sie oben den Produkttyp mit.', '', 1 ], // Short, wrong, and no rule can tell.
+			[ 11, 'Outdoor fire goods', 'Feuerwerk für draußen', '', 1 ],
+			[ 12, LONG, 'Dieser Absatz ist viel zu lang für eine Überschrift, einen Knopf oder ein Etikett, also sieht ihn niemand an, wenn nur die kurzen Texte durchgegangen werden.', '', 1 ],
+			[ 13, 'Custom Canisters', 'Dosen nach Wunsch', '', 2 ],
+			[ 14, 'Fire Starter Kit', 'Feuerstarter-Set', '', 1 ],                 // Short and right.
+		], 0 ).base;
+		// The check, for this table only: what it marks.
+		const tw = ev( `$m = new ReflectionMethod("AITP_Audit", "scan_twins"); $m->setAccessible(true); echo wp_json_encode($m->invoke(null, AITP_Audit::table_for("dictionary", "de_DE"), 1, 0, microtime(true) + 30));` );
+		const look = () => ev( `global $wpdb; $t = ${ DE }; $a = AITP_Schema::table("audit"); $b = (int) $in; $out = array("rows" => array(), "audit" => array());
+			foreach ($wpdb->get_results("SELECT id, translated FROM $t WHERE id >= $b ORDER BY id", ARRAY_A) as $r) { $out["rows"]["r" . ((int) $r["id"] - $b)] = $r["translated"]; }
+			foreach ($wpdb->get_results("SELECT row_id, state, codes FROM $a WHERE lang = 'de_DE' AND row_id >= $b ORDER BY row_id", ARRAY_A) as $r) { $out["audit"]["r" . ((int) $r["row_id"] - $b)] = $r["state"] . ":" . $r["codes"]; }
+			$out["backups"] = array_map("intval", $wpdb->get_col("SELECT row_id - $b FROM " . AITP_Schema::table("repair") . " WHERE lang = 'de_DE' AND row_id >= $b ORDER BY row_id"));
+			$out["short_open"] = (int) $wpdb->get_var("SELECT COUNT(*) FROM $a WHERE state = 'open' AND codes = 'short_unchecked'");
+			$s = AITP_Agent::state(); $out["s"] = array_map("intval", array_intersect_key($s, array_flip(array("seen", "fixed", "rule", "twin", "review", "short", "short_end", "gave_up", "short_n", "short_p")))); $out["phase"] = $s["phase"]; $out["sfin"] = array_keys(array_filter((array) $s["sfin"]));
+			$t2 = AITP_Agent::todo(); $out["todo"] = array("unsure" => $t2["unsure"], "short" => $t2["short"], "fix" => array_sum($t2["fix"])); $out["aside"] = AITP_Agent::not_for_ai($s); echo wp_json_encode($out);`, B );
+		const m0 = look().audit;
+		// As on the real site: one row of a text was marked for another reason, the row the page shows was not. And a text an AI cannot do.
+		put( [
+			[ 0, 'Kraft Paper Pouches', 'Farbige Tannenzapfen entdecken', '', 1 ],
+			[ 500, 'Kraft Paper Pouches', 'Kraftpapierbeutel', 'near_misaligned', 1 ],
+			[ 20, DATA, DATA.replace( 'Fire powder', 'Feuerpulver' ), 'shared_translation', 1 ],
+			[ 50, 'Metal Lids', 'Metalldeckel', 'near_misaligned', 1 ],
+			[ 550, 'Metal Lids', 'Deckel aus Metall', 'shared_translation', 1, null, 'dismissed' ], // A person said: not a problem.
+			[ 60, 'Glass Jars', 'Glasbehälter', 'near_misaligned', 1 ],
+			[ 560, 'Glass Jars', 'Wachsfackeln entdecken', '', 1 ],                // Part of a block that was taken apart: on no page.
+		], B );
+		ev( `global $wpdb; $wpdb->query("UPDATE " . ${ DE } . " SET block_type = 2 WHERE id = " . ((int) $in + 560)); echo "{}";`, B );
+		const rk = ( await ajax( { do: 'agent_connect', tool: 'codex' } ) ).data.key;
+		const want = { language: 'de_DE', work: 'fix' };
+		await post( { do: 'agent_review', on: '1' } );
+		const st0 = await tool( rk, 'status' );
+		const d0 = look();
+		const cur = ( p ) => Object.fromEntries( ( p.items || [] ).filter( ( i ) => Number( i.id ) >= B ).map( ( i ) => [ 'r' + ( Number( i.id ) - B ), i.current === undefined ? null : i.current ] ) );
+		const note = ( p, n ) => ( ( p.items || [] ).find( ( i ) => Number( i.id ) - B === n ) || {} ).note || '';
+		// The AI: what it is told to change gets these words; everything else it finds right.
+		const answer = ( p, change ) => p.items.map( ( i ) => {
+			const n = p.code === 'de_DE' ? Number( i.id ) - B : -1;
+			return { id: i.id, text: n in change ? ( change[ n ] === null ? pseudo( i.text, p.language, p.keep || [] ) : change[ n ] ) : ( i.current !== undefined ? i.current : pseudo( i.text, p.language, p.keep || [] ) ) };
+		} );
+		const p1 = await tool( rk, 'next', want );
+		const r1 = await tool( rk, 'submit', { pack: p1.pack, translations: answer( p1, { 503: 'Geschenkboxen' } ) } );
+		const p2 = r1.next || {};
+		const r2 = p2.pack ? await tool( rk, 'submit', { pack: p2.pack, translations: answer( p2, {} ) } ) : {};
+		if ( r2.next && r2.next.pack ) await tool( rk, 'release', { pack: r2.next.pack } );
+		const d1 = look();
+		const h1 = await snap( 'h1' );
+		// Every short text once.
+		const sw = await post( { do: 'agent_short', on: '1' } );
+		const h2 = await snap( 'h2' );
+		const st1 = await tool( rk, 'status' );
+		const d2 = look();
+		let x = await tool( rk, 'next', want );
+		const got = {};
+		let packs = 0;
+		let endDe = x;
+		while ( x && x.pack && packs < 80 ) {
+			packs++;
+			Object.assign( got, cur( x ) );
+			const r = await tool( rk, 'submit', { pack: x.pack, translations: answer( x, { 10: null, 11: null } ) } );
+			endDe = r;
+			x = r.next || ( r.wait ? await tool( rk, 'next', want ) : {} );
+			if ( x.wait ) x = await tool( rk, 'next', want );
+		}
+		const d3 = look();
+		const h3 = await snap( 'h3' );
+		// The other languages are through as well (as if): the end.
+		ev( '$s = AITP_Agent::state(); foreach (AITP_Queue::tp_languages() as $l) { $s["sfin"][$l] = 1; } update_option("aitp_agent", $s, false); echo "{}";' );
+		x = await tool( rk, 'next' );
+		let end = x;
+		for ( let i = 0; i < 60 && x && ( x.pack || x.wait ); i++ ) {
+			end = x.pack ? await tool( rk, 'submit', { pack: x.pack, translations: answer( x, {} ) } ) : await tool( rk, 'next' );
+			x = end.next || end;
+		}
+		const d4 = look();
+		const h4 = await snap( 'h4' );
+		const sw2 = await post( { do: 'agent_short', on: '1' } );
+		const d5 = look();
+		const sw3 = await post( { do: 'agent_short', on: '0' } );
+		const d6 = look();
+		// What the AI tried in vain: the owner lets it try again.
+		put( [ [ 30, 'Burns for 45 minutes in every weather, in wind and in rain.', 'Burns for 45 minutes in every weather, in wind and in rain.', 'untranslated', 1, 'a' ] ], B );
+		let b = await tool( rk, 'next', want );
+		const tries = [];
+		for ( let i = 0; i < 5 && b && b.pack; i++ ) {
+			const r = await tool( rk, 'submit', { pack: b.pack, translations: b.items.map( ( i ) => ( { id: i.id, text: 'Ja.' } ) ) } );
+			tries.push( { ids: b.items.map( ( i ) => Number( i.id ) - B ), saved: r.saved, back: r.sent_back, kept: r.kept_as_they_are } );
+			b = r.next || {};
+		}
+		const d7 = look();
+		const h7 = await snap( 'h7' );
+		const re = await post( { do: 'agent_retry' } );
+		const d8 = look();
+		const h8 = await snap( 'h8' );
+		const again = await tool( rk, 'next', want );
+		const r9 = again.pack ? await tool( rk, 'submit', { pack: again.pack, translations: answer( again, { 30: null } ) } ) : {};
+		const d9 = look();
+		// The check as a whole: twins are marked, those that agree by now are not.
+		put( [ [ 40, 'Wax Candle Sticks', 'Wachsfackeln', '', 1 ], [ 540, 'Wax Candle Sticks', 'Farbige Tannenzapfen entdecken', '', 1 ] ], B );
+		wp( 'aitp', 'audit', 'scan', '--minutes=5' );
+		const d10 = look().audit;
+		record( 'own AI: a text stored twice, every short text once, nothing left for a person (0.8.5)', { m0, tw, st0: st0.to_look_at, p1: cur( p1 ), n3: note( p1, 3 ), n503: note( p1, 503 ), n500: note( p1, 500 ), r1: { saved: r1.saved, right: r1.found_right, twins: r1.same_text_rows_updated }, p2: cur( p2 ), d1, h1: h1.slice( -700 ), h2: h2.slice( -500 ), st1: st1.to_look_at, d2: { s: d2.s, todo: d2.todo }, packs, got, endDe: { stop: endDe.stop, say: endDe.say }, d3: { rows: d3.rows, audit: d3.audit, s: d3.s, sfin: d3.sfin, todo: d3.todo, backups: d3.backups }, end: { stop: end.stop, say: end.say }, d4: { s: d4.s, phase: d4.phase, short_open: d4.short_open }, h4: h4.slice( -600 ), d5: d5.s, d6: d6.s, tries, d7: { s: d7.s, todo: d7.todo }, h7: h7.slice( -700 ), d8: { s: d8.s, todo: d8.todo }, again: cur( again ), r9: r9.saved, d9: d9.rows.r30, d10 }, {
+			the_check_marks_twins_that_differ: tw.at === 0 && tw.n === 2 && m0.r3 === 'open:twin_differs' && m0.r503 === 'open:twin_differs' && m0.r501 === 'open:twin_differs',
+			not_a_person_s_row_nor_twins_that_agree: ! ( 'r1' in m0 ) && ! ( 'r2' in m0 ) && ! ( 'r502' in m0 ),
+			what_no_ai_can_do_is_not_counted: st0.to_look_at && st0.to_look_at.texts === d0.todo.unsure && Object.values( d0.audit ).filter( ( v ) => v.startsWith( 'open:' ) ).length === 7 && d1.todo.unsure === 0 && d1.aside === 1 && d1.audit.r20 === 'open:shared_translation' && d1.rows.r20 === DATA.replace( 'Fire powder', 'Feuerpulver' ),
+			// One row of a text in a pack: the other row of "Gift Crates" waits for what is settled here.
+			the_ai_is_told_the_other_translation: JSON.stringify( cur( p1 ) ) === JSON.stringify( { r50: 'Metalldeckel', r60: 'Glasbehälter', r500: 'Kraftpapierbeutel', r503: 'Wachsfackeln entdecken' } ) && note( p1, 503 ).includes( '"Geschenkboxen"' ) && /may be the translation of another text/.test( note( p1, 500 ) ),
+			a_person_s_words_go_to_the_twin_without_ai: d1.rows.r501 === 'Streuflaschen' && d1.rows.r1 === 'Streuflaschen' && d1.s.rule === 1 && d1.audit.r501.startsWith( 'fixed:' ),
+			twins_settled_by_the_ai_agree: r1.saved === 1 && r1.found_right === 3 && d1.rows.r503 === 'Geschenkboxen' && d1.rows.r3 === 'Geschenkboxen' && d1.audit.r503.startsWith( 'fixed:' ) && d1.audit.r3.startsWith( 'accepted:' ),
+			the_row_the_page_shows_follows: r1.same_text_rows_updated === 1 && d1.rows.r0 === 'Kraftpapierbeutel' && d1.rows.r500 === 'Kraftpapierbeutel' && d1.audit.r0 === 'fixed:twin_differs' && d1.audit.r500.startsWith( 'accepted:' ),
+			each_with_its_backup_and_counted: d1.backups.join() === '0,501,503' && d1.s.fixed === 2 && d1.s.twin === 1 && d1.s.seen === 5 && JSON.stringify( cur( p2 ) ) === JSON.stringify( { r502: 'Plastikdosen' } ),
+			// "Not a problem", said a person of the other row: it keeps its translation. So does what is on no page.
+			a_person_s_word_and_old_blocks_are_kept: d1.rows.r550 === 'Deckel aus Metall' && d1.audit.r550 === 'dismissed:shared_translation' && d1.rows.r50 === 'Metalldeckel' && d1.rows.r560 === 'Wachsfackeln entdecken' && ! ( 'r560' in d1.audit ) && d1.audit.r60.startsWith( 'accepted:' ),
+			told_on_the_card: /重复存的记录|stored more than once/.test( h1 ) && /不交给 AI|not given to an AI/.test( h1 ) && ! /留给你|left for you/.test( h1 ) && /让我的 AI 把短文字全部看一遍|Let my AI go through all short texts/.test( h1 ),
+			short_texts_switch: sw.status === 302 && /不用看短文字了|Stop going through short texts/.test( h2 ) && d2.s.short === 1 && d2.s.short_n > 0 && d2.todo.short === d2.s.short_n && st1.to_look_at && st1.to_look_at.texts === d2.s.short_n,
+			// Not once more: what has a finding of any kind, what a person wrote, long texts, and the other row of a text the AI found right ("Plastic Tubs").
+			every_short_text_is_given_once: [ 'r10', 'r11', 'r14' ].every( ( r ) => r in got ) && ! [ 'r0', 'r1', 'r2', 'r3', 'r12', 'r13', 'r20', 'r50', 'r60', 'r500', 'r501', 'r502', 'r503', 'r550', 'r560' ].some( ( r ) => r in got ) && got.r10 === 'Teilen Sie oben den Produkttyp mit.',
+			wrong_ones_replaced_right_ones_noted: d3.rows.r10 !== 'Teilen Sie oben den Produkttyp mit.' && d3.rows.r11 !== 'Feuerwerk für draußen' && d3.rows.r2 === 'Plastikdosen' && d3.rows.r14 === 'Feuerstarter-Set' && d3.audit.r10 === 'fixed:short_unchecked' && d3.audit.r14 === 'accepted:short_unchecked' && ! ( 'r2' in d3.audit ) && ! ( 'r12' in d3.audit ) && ! ( 'r13' in d3.audit ) && d3.backups.join() === '0,10,11,501,503',
+			one_language_through: d3.sfin.join() === 'de_DE' && endDe.stop === true && /nothing left of what you asked for/.test( endDe.say ) && d3.s.short === 1 && /不用看短文字了|Stop going through short texts/.test( h3 ),
+			the_end_is_told: end.stop === true && /Everything is done/.test( end.say ) && d4.phase === 'done' && d4.s.short === 0 && d4.s.short_end > 0 && d4.short_open === 0 && /把短文字全部看过一遍了|went through every short text/.test( h4 ) && /再全部看一遍|go through all short texts again/.test( h4 ),
+			again_from_the_top_and_off: sw2.status === 302 && d5.s.short === 1 && d5.s.short_p === 0 && d5.s.short_end === 0 && sw3.status === 302 && d6.s.short === 0 && d6.s.review === 1,
+			tried_in_vain_stays_as_it_is: tries.length === 3 && tries[ 2 ].kept === 1 && d7.s.gave_up === 1 && d7.todo.fix === 0 && /暂时保持原样|stay as they are for now/.test( h7 ) && /让我的 AI 再试一次|Let my AI try these again/.test( h7 ) && ! /留给你|left for you/.test( h7 ),
+			the_owner_lets_it_try_again: re.status === 302 && d8.s.gave_up === 0 && d8.todo.fix === 1 && /再说一次|start once more/.test( h8 ) && ( again.items || [] ).some( ( i ) => Number( i.id ) - B === 30 ) && r9.saved === 1 && d9.rows.r30 !== 'Burns for 45 minutes in every weather, in wind and in rain.',
+			the_whole_check_marks_twins: d10.r40 === 'open:twin_differs' && d10.r540 === 'open:twin_differs' && ! /open:.*twin_differs/.test( String( d10.r0 ) + d10.r500 + d10.r3 + d10.r503 + d10.r2 + d10.r502 ),
 		} );
 		}
 		ev( 'foreach (get_users(array("search" => "e2e_*")) as $u) { require_once ABSPATH . "wp-admin/includes/user.php"; wp_delete_user($u->ID); } echo "{}";' );
@@ -4017,7 +4174,7 @@ const S = {
 		const ends = run( 'while (AITP_Audit::step(20)["result"] === "running"); echo "{}";' );
 		const s1 = run( S9 );
 		record( 'old results: checked again after the update, false alarms go, real ones stay', { seed, up, s1 }, {
-			starts_by_itself: up.db === '13' && up.status === 'running' && up.cron === true,
+			starts_by_itself: up.db === '14' && up.status === 'running' && up.cron === true,
 			stopped_repair_can_still_be_undone: seed.stage === 'stopped' && up.stage === 'stopped' && s1.stage === 'stopped',
 			given_up_rows_stay_marked: s1.codes.some( ( c ) => c.startsWith( seed.ids.tried + ':a:' ) && c.endsWith( ',auto_retried' ) ) && ! ( s1.wrong.fr_FR > 3 ),
 			ai_findings_stay: s1.codes.includes( seed.ids.ai + ':a:shared_translation,ai_mismatch' ) && s1.codes.includes( seed.ids.ai_too + ':a:protected_pattern_missing,ai_mismatch' ),
@@ -4031,7 +4188,7 @@ const S = {
 		const prev = run( S9 );
 		run( 'while (AITP_Audit::step(20)["result"] === "running"); update_option("aitp_db_version", AITP_Schema::RULES, false); echo "{}";' );
 		const same = run( S9 );
-		record( 'old results: also after an update from the version right before', { prev, same }, { checked_again: prev.db === '13' && prev.status === 'running' && prev.cron === true, not_for_nothing: same.status === 'done' } );
+		record( 'old results: also after an update from the version right before', { prev, same }, { checked_again: prev.db === '14' && prev.status === 'running' && prev.cron === true, not_for_nothing: same.status === 'done' } );
 		// Findings of an older version are looked at again before a row is repaired.
 		const picked = run( `global $wpdb; ${ T } $wpdb->update($a, array("codes" => "markup_mismatch,too_short"), array("row_id" => ${ seed.ids.code }, "lang" => "fr_FR", "kind" => "dictionary"));
 			$bad = array("kind" => "dictionary", "lang" => "fr_FR", "row_id" => ${ seed.ids.title }, "severity" => "error", "codes" => "markup_mismatch,too_short", "tier" => "a", "details" => "{}", "source" => "scan", "scan" => 1, "state" => "open", "ai" => "", "updated_at" => current_time("mysql", true));
@@ -4046,14 +4203,14 @@ const S = {
 		const off = run( 'echo wp_json_encode(array("db" => get_option("aitp_db_version"), "status" => AITP_Audit::state()["status"], "due" => (bool) get_option("aitp_recheck")));' );
 		wp( 'plugin', 'activate', 'translatepress-multilingual' );
 		const on = run( 'AITP_Audit::recheck_due(); $s = AITP_Audit::state(); $n = count($s["tables"]); $s["ti"] = 3; $s["phase"] = "rows"; update_option("aitp_audit_state", $s, false); AITP_Audit::recheck(); $r = AITP_Audit::state(); while (AITP_Audit::step(20)["result"] === "running"); echo wp_json_encode(array("status" => $s["status"], "tables" => $n, "due" => (bool) get_option("aitp_recheck"), "again" => $r["ti"], "end" => AITP_Audit::state()["status"]));' );
-		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '13' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
+		record( 'old results: checked as soon as TranslatePress is back', { off, on }, { waits: off.db === '14' && off.status === 'done' && off.due === true, then_checks: on.status === 'running' && on.tables > 0 && on.due === false, half_done_starts_over: on.again === 0 && on.end === 'done' } );
 		// Another request in the middle of a step: not started over under its feet, but with the next step.
 		const busy = run( 'global $wpdb; $s = AITP_Audit::state(); $s["started"] = 1; $s["status"] = "running"; $s["ti"] = 3; update_option("aitp_audit_state", $s, false); $wpdb->insert($wpdb->options, array("option_name" => "aitp_audit_lock", "option_value" => (time() + 60) . "|other||" . time(), "autoload" => "no")); AITP_Audit::recheck(); $o = array("due" => (bool) get_option("aitp_recheck"), "started" => AITP_Audit::state()["started"], "ti" => AITP_Audit::state()["ti"]); $wpdb->delete($wpdb->options, array("option_name" => "aitp_audit_lock")); AITP_Audit::tick(); while (AITP_Audit::step(20)["result"] === "running"); $o["due_after"] = (bool) get_option("aitp_recheck"); $o["started_after"] = AITP_Audit::state()["started"]; $o["end"] = AITP_Audit::state()["status"]; echo wp_json_encode($o);' );
 		record( 'old results: a step of another request is not disturbed', { busy }, { waits: busy.due === true && busy.started === 1 && busy.ti === 3, next_step_starts_over: busy.due_after === false && busy.started_after > 1 && busy.end === 'done' } );
 		// A repair that is only paused keeps its rows and its card.
 		run( 'update_option("aitp_fixall", array("since" => time() - 900, "phase" => "rest", "wrong" => 2, "fixed" => 1, "still" => 0, "cdn" => "", "undone" => 0), false); $s = AITP_Autofix::state(); $s["status"] = "stopped"; $s["reason"] = "manual"; update_option("aitp_autofix_state", $s, false); update_option("aitp_db_version", "8", false); echo "{}";' );
 		const paused = run( S9 );
-		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '13' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
+		record( 'old results: a paused repair is left alone', { paused }, { not_checked_again: paused.db === '14' && paused.status === 'done' && paused.stage === 'paused', checked_later: run( 'echo wp_json_encode(array("due" => (bool) get_option("aitp_recheck")));' ).due === true } );
 		run( `global $wpdb; ${ T } delete_option("aitp_fixall"); delete_option("aitp_recheck"); delete_option("aitp_autofix_state"); $wpdb->query("DELETE FROM $t WHERE id IN (${ Object.values( seed.ids ).join() })"); $wpdb->query("DELETE FROM $a"); echo "{}";` );
 		// "Out of time" holds a text back for visitors only, and is not a refusal of the AI.
 		const late = run( `$k = array(); foreach (array("deferred" => "Text that ran out of time", "too_short" => "Text the AI got wrong") as $why => $x) { $k[$why] = AITP_Translator::failure_key($x, "en_US", "fr_FR"); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); (new AITP_WP_Failures())->failed($k[$why], array("reason" => $why)); }

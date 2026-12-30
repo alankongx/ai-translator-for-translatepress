@@ -919,6 +919,8 @@ final class AITP_Admin {
 			'shared_translation'        => __( 'same translation as an unrelated text', 'ai-translator-for-translatepress' ),
 			'imported'                  => __( 'from imported list', 'ai-translator-for-translatepress' ),
 			'near_misaligned'           => __( 'next to misplaced translations', 'ai-translator-for-translatepress' ),
+			'twin_differs'              => __( 'this text is stored more than once, with different translations', 'ai-translator-for-translatepress' ),
+			'short_unchecked'           => __( 'short text, waiting for your AI to look at it', 'ai-translator-for-translatepress' ),
 			'identical'                 => __( 'left exactly as the original', 'ai-translator-for-translatepress' ),
 			'already_target'            => __( 'left unchanged: the original already seems to be in this language', 'ai-translator-for-translatepress' ),
 			'capitals_only'             => __( 'the same words with more capital letters; perhaps not translated', 'ai-translator-for-translatepress' ),
