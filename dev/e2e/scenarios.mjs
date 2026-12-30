@@ -3709,6 +3709,8 @@ const S = {
 			one_button_first: /<input type="hidden" name="tool" value="ai">/.test( first ) && first.indexOf( 'type="radio"' ) > first.indexOf( '<details class="aitp-agent-byhand"' ) && first.indexOf( '<details class="aitp-agent-byhand"' ) > 0,
 			text_has_all_it_needs: t2.success && [ API, t2.data.key, 'X-AITP-Key', '"method":"initialize"', '"method":"tools/call"', '[mcp_servers.translate-localhost]', 'claude mcp add --transport http' ].every( ( x ) => area.includes( x ) ),
 			key_shown_once: ! h8.includes( t2.data.key ),
+			// 0.8.6: the text names the model to work with, and so does the hint next to it.
+			text_names_the_model: [ 'GPT-Sol', 'Sonnet', 'high' ].every( ( x ) => area.includes( x ) ) && area.indexOf( 'GPT-Sol' ) < area.indexOf( 'X-AITP-Key' ) && /GPT-Sol[^<]*Sonnet/.test( t2.data.html.replace( /<textarea[\s\S]*?<\/textarea>/, '' ) ),
 			text_made_again_old_key_gone: o1.length === 1 && gone1.isError === true && ! gone1.languages,
 			ai_named_itself: hi.status === 200 && Array.isArray( st2.languages ) && text( card( h8 ) ).includes( 'Codex' ),
 			key_in_use_stays: t3.success && o2.length === 2 && o2.some( ( k ) => k.client.indexOf( 'Codex' ) === 0 && k.used > 0 ),

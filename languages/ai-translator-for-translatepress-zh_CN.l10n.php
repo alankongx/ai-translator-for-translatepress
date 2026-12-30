@@ -1428,5 +1428,7 @@ return array (
     'Reset %1$s findings that are certainly wrong (%2$s; at most %3$s per click)? "Not sure" findings are not touched. They are backed up first and can be rolled back.' => '把 %1$s 条「确定是错的」改回未翻译（%2$s；每次最多 %3$s 条）？「拿不准」的不会动。改之前先备份，可以回滚。',
     'this text is stored more than once, with different translations' => '同一句话存了不止一条，译文不一样',
     'short text, waiting for your AI to look at it' => '短文字，等你的 AI 看',
+    'Model and thinking depth: if you are ChatGPT or Codex, do this work with the newest GPT-Sol and thinking depth "high"; if you are Claude, with the newest Sonnet and thinking depth "high". If you are set to something else and can switch by yourself, switch first. If you cannot, tell me in one sentence where I choose it, and go on with the work without waiting for me.' => '模型和思考深度：如果你是 ChatGPT 或 Codex，这件事请用 GPT-Sol 的最新版，思考深度选「高」（high）；如果你是 Claude，请用 Sonnet 的最新版，思考深度选「高」（high）。你现在不是这样、又能自己切换的话，先切过去；切不了，就用一句话告诉我在哪里选，然后照常开始干活，不用等我。',
+    'Best choose the model there before you send it: the newest GPT-Sol in ChatGPT or Codex, the newest Sonnet in Claude, and thinking depth "high" in both. That translates well and uses less of your allowance than the largest models.' => '发之前，最好先在你的 AI 里选好模型：ChatGPT 或 Codex 选 GPT-Sol 的最新版，Claude 选 Sonnet 的最新版，思考深度都选「高」。这样翻得好，额度也比用最大的模型省。',
   ),
 );

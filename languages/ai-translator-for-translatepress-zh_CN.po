@@ -4733,3 +4733,9 @@ msgstr "同一句话存了不止一条，译文不一样"
 
 msgid "short text, waiting for your AI to look at it"
 msgstr "短文字，等你的 AI 看"
+
+msgid "Model and thinking depth: if you are ChatGPT or Codex, do this work with the newest GPT-Sol and thinking depth \"high\"; if you are Claude, with the newest Sonnet and thinking depth \"high\". If you are set to something else and can switch by yourself, switch first. If you cannot, tell me in one sentence where I choose it, and go on with the work without waiting for me."
+msgstr "模型和思考深度：如果你是 ChatGPT 或 Codex，这件事请用 GPT-Sol 的最新版，思考深度选「高」（high）；如果你是 Claude，请用 Sonnet 的最新版，思考深度选「高」（high）。你现在不是这样、又能自己切换的话，先切过去；切不了，就用一句话告诉我在哪里选，然后照常开始干活，不用等我。"
+
+msgid "Best choose the model there before you send it: the newest GPT-Sol in ChatGPT or Codex, the newest Sonnet in Claude, and thinking depth \"high\" in both. That translates well and uses less of your allowance than the largest models."
+msgstr "发之前，最好先在你的 AI 里选好模型：ChatGPT 或 Codex 选 GPT-Sol 的最新版，Claude 选 Sonnet 的最新版，思考深度都选「高」。这样翻得好，额度也比用最大的模型省。"

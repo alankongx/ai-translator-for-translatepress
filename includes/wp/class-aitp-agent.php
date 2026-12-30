@@ -629,6 +629,9 @@ final class AITP_Agent {
 		$t = array(
 			__( 'Please translate my website for me. The website hands out the texts and checks your translations itself; you only fetch them, translate them yourself and hand them in. Nothing has to be installed.', 'ai-translator-for-translatepress' ),
 			'',
+			// 0.8.6: which model to work with. An AI cannot always switch by itself, so it says where and goes on.
+			__( 'Model and thinking depth: if you are ChatGPT or Codex, do this work with the newest GPT-Sol and thinking depth "high"; if you are Claude, with the newest Sonnet and thinking depth "high". If you are set to something else and can switch by yourself, switch first. If you cannot, tell me in one sentence where I choose it, and go on with the work without waiting for me.', 'ai-translator-for-translatepress' ),
+			'',
 			/* translators: %s: address of the website's interface */
 			sprintf( __( 'Address: %s', 'ai-translator-for-translatepress' ), $c['url'] ),
 			/* translators: %s: the key */

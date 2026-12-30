@@ -4,7 +4,7 @@ Tags: translatepress, translation, gemini, openai, multilingual
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.8.5
+Stable tag: 0.8.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -152,6 +152,10 @@ Yes, for what is already on the site: "Let my own AI translate" on the home page
 Updates come from the GitHub releases of this plugin. To turn update checks off: `add_filter( 'aitp_github_updates', '__return_false' );`
 
 == Changelog ==
+
+= 0.8.6 =
+* The text you send to your AI now says which model to work with: the newest GPT-Sol in ChatGPT or Codex, the newest Sonnet in Claude, thinking depth "high" in both. That translates well and uses less of your allowance than the largest models. If your AI is set to something else and cannot switch by itself, it tells you where to choose and goes on with the work. The same advice is shown next to the text.
+* No change to the database tables. To go back, install 0.8.5.
 
 = 0.8.5 =
 * A text this site stored more than once: TranslatePress sometimes keeps the same text in two rows (two visitors opened a new page at the same moment) and shows one of them. Until now a repair could land in the row nobody sees. The check of old translations now marks such texts when their translations differ, your AI is shown both and settles it, and the other rows take the same translation by themselves, each with a backup. Where a person wrote one of them, that translation is used, without any AI.
