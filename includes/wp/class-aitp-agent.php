@@ -1159,9 +1159,9 @@ final class AITP_Agent {
 					break 2;
 				}
 				if ( $kind === 'review' ) {
-					$new = self::take_review( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late, true );
+					$new = self::take_review( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late, true, $found );
 				} elseif ( $kind === 'short' ) {
-					$new = self::take_short( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late );
+					$new = self::take_short( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late, $found );
 				} else {
 					$new = $kind === 'fix' ? self::take_fix( $s, $l, $room - count( $found ), $bytes, (bool) $found, $rules, $end, $late ) : self::take_new( $s, $l, $room - count( $found ), $bytes, (bool) $found, $end, $late, $rules );
 				}
@@ -1194,20 +1194,75 @@ final class AITP_Agent {
 				$new[] = $i['c'];
 			}
 		}
-		$ok = AITP_Tasks::add( self::JOB, $new, array( __CLASS__, 'task_key' ) ) === count( $new );
+		$ok    = AITP_Tasks::add( self::JOB, $new, array( __CLASS__, 'task_key' ) ) === count( $new );
+		$error = (string) $wpdb->last_error;
+		if ( ! $ok && $new && $error === '' ) {
+			// 0.8.7: fewer entries than texts, and the database refused nothing. Then a text was found
+			// twice, or it is noted for somebody else: the pack goes out without it. Only a text that
+			// is noted nowhere was not taken by the database.
+			$kept = self::noted( $pack, $found );
+			if ( $kept !== null ) {
+				( new AITP_WP_Log() )->log( 'info', 'agent_twice', array( 'texts' => count( $found ) - count( $kept ) ) );
+				if ( ! $kept ) {
+					return self::wait( 'Call next again now.' );
+				}
+				$found = $kept;
+				$ok    = true;
+			}
+		}
 		foreach ( $ok ? $old : array() as $task => $c ) {
 			$ok = $ok && AITP_Tasks::update( $task, $c );
+			if ( ! $ok ) {
+				$error = (string) $wpdb->last_error;
+			}
 		}
 		if ( ! $ok ) {
 			// What is not noted as handed out could not be handed in: the AI would translate it for nothing.
-			$error = (string) $wpdb->last_error;
 			AITP_Tasks::remove( array_diff( array_keys( self::claims( $pack ) ), array_keys( $old ) ) );
+			unset( $s['rlow'][ $lang ] ); // 0.8.7: the looking went past these texts; it begins from the top, or they would be passed over in this run.
 			self::halt( $s, $error );
 			return array( 'stop' => true, 'say' => AITP_Agent_Logic::say( 'not_saved' ) );
 		}
 		$s['lang'] = $lang;
 		$s['tool'] = $k['tool'];
 		return self::render( $s, $pack, $lang, $found );
+	}
+
+	/**
+	 * 0.8.7, after fewer entries were added to the list than a pack has new texts: which of its texts
+	 * are noted for this pack. A text that was found twice is kept once; one that is noted for another
+	 * pack is left out.
+	 *
+	 * @param string  $pack  Pack.
+	 * @param array[] $found Its texts (see hand()).
+	 * @return array[]|null The texts to hand out. Null: a text is noted nowhere, so the database did not take it.
+	 */
+	private static function noted( $pack, array $found ) {
+		$mine = array();
+		$held = array();
+		foreach ( self::claims() as $c ) {
+			if ( $c['p'] === $pack ) {
+				$mine[ self::task_key( $c ) ] = true;
+			} else {
+				$held[ self::task_key( $c ) ] = true;
+			}
+		}
+		$keep = array();
+		$took = array();
+		foreach ( $found as $i ) {
+			$key = self::task_key( $i['c'] );
+			if ( ! empty( $i['task'] ) ) {
+				$keep[] = $i; // Noted before; it gets this pack below.
+			} elseif ( isset( $took[ $key ] ) ) {
+				continue;
+			} elseif ( isset( $mine[ $key ] ) ) {
+				$keep[]       = $i;
+				$took[ $key ] = true;
+			} elseif ( ! isset( $held[ $key ] ) ) {
+				return null;
+			}
+		}
+		return $keep;
 	}
 
 	/**
@@ -1595,9 +1650,11 @@ final class AITP_Agent {
 	 * @param float  $end   When the time is up.
 	 * @param bool   $late  Set when it was.
 	 * @param bool   $rules Also save what needs no AI. Not when only looking (any()).
+	 * @param array[] $have Texts the pack has already (0.8.7): they are not noted as handed out yet, so
+	 *                      they are found here once more when the looking begins from the top (take_short()).
 	 * @return array[] Items: c (with v = 1), row, text.
 	 */
-	private static function take_review( array &$s, $lang, $room, $bytes, $begun, $end, &$late, $rules = false ) {
+	private static function take_review( array &$s, $lang, $room, $bytes, $begun, $end, &$late, $rules = false, array $have = array() ) {
 		global $wpdb;
 		$t = AITP_Audit::table_for( 'dictionary', $lang );
 		if ( ! $t || $room < 1 ) {
@@ -1612,6 +1669,15 @@ final class AITP_Agent {
 		$at    = isset( $s['rlow'][ $lang ] ) ? (int) $s['rlow'][ $lang ] : PHP_INT_MAX;
 		$begin = true;
 		$sent  = array(); // Texts in this pack.
+		$skip  = array(); // Rows in this pack.
+		foreach ( $have as $i ) {
+			if ( $i['c']['l'] === $lang ) {
+				$skip[ (int) $i['c']['r'] ] = true;
+				if ( isset( $i['row']['original'] ) ) {
+					$sent[ (string) $i['row']['original'] ] = true;
+				}
+			}
+		}
 		do {
 			if ( ! $begin && microtime( true ) > $end ) {
 				$late = ! $out;
@@ -1638,6 +1704,9 @@ final class AITP_Agent {
 			foreach ( $list as $f ) {
 				$at    = (int) $f['row_id'];
 				$fid   = (int) $f['id'];
+				if ( isset( $skip[ $at ] ) ) {
+					continue;
+				}
 				$r     = isset( $rows[ $at ] ) ? $rows[ $at ] : null;
 				$block = AITP_Audit_Logic::reset_block( $f, $r, isset( $acc[ $at ] ) ? $acc[ $at ] : array() );
 				if ( $block !== '' ) {
@@ -1740,9 +1809,10 @@ final class AITP_Agent {
 	 * @param bool   $begun The pack has texts already.
 	 * @param float  $end   When the time is up.
 	 * @param bool   $late  Set when it was.
+	 * @param array[] $have Texts the pack has already (see take_review()).
 	 * @return array[] Items, as take_review() gives them.
 	 */
-	private static function take_short( array &$s, $lang, $room, $bytes, $begun, $end, &$late ) {
+	private static function take_short( array &$s, $lang, $room, $bytes, $begun, $end, &$late, array $have = array() ) {
 		$t = AITP_Audit::table_for( 'dictionary', $lang );
 		if ( ! $t ) {
 			$s['sfin'][ $lang ] = 1; // Nothing to read there: the language is through.
@@ -1765,7 +1835,7 @@ final class AITP_Agent {
 			}
 			if ( $m['marked'] ) {
 				unset( $s['rlow'][ $lang ] ); // They are above where the looking has come to.
-				$out = self::take_review( $s, $lang, $room, $bytes, $begun, $end, $late, true );
+				$out = self::take_review( $s, $lang, $room, $bytes, $begun, $end, $late, true, $have );
 				if ( $out || $late || $s['phase'] === 'stopped' ) {
 					return $out;
 				}

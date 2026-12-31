@@ -3973,6 +3973,17 @@ const S = {
 			one_text_does_not_hold_up_the_others: e.one_row.saved === 89 && e.one_row.end === 'done' && e.one_row.most === 1 && e.one_row.left.join() === 'not_saved',
 			nothing_handed_out_that_cannot_be_noted: e.no_list.stop && ! e.no_list.pack && /takes no new entries/.test( e.no_list.say ) && e.no_list.afterwards === 40 && e.no_list.most === 1,
 		} );
+		// 0.8.7: the last short texts of one lot and the first of the next in one pack; what the list of handed-out texts does not take.
+		const sl = e.short_lots, nt = e.noted_twice;
+		record( 'own AI: short texts across two lots of rows, and a text that is noted already (0.8.7)', { lots: sl, noted: nt }, {
+			a_pack_takes_from_both_lots: sl.sizes.join() === '30,30,30,30,30,30,30,30,30,30,30,20' && sl.twice_in_a_pack === 0,
+			every_text_once_to_the_end: sl.handed_out === 350 && sl.most === 1 && sl.through && sl.open === 0 && sl.tasks === 0 && sl.end.stop && /nothing left of what you asked for/.test( sl.end.say ),
+			nothing_stops: sl.phase === 'rest' && sl.halt === '' && sl.weak === 0 && sl.errors_logged === 0,
+			noted_for_another_pack_is_left_out: nt.first === 30 && nt.all_noted.wait && ! nt.all_noted.pack && nt.all_noted.phase === 'rest' && nt.all_noted.tasks === 30 && nt.some_noted.texts === 10 && nt.some_noted.the_free_ones && nt.some_noted.found_right === 10 && nt.some_noted.mine_still === 20,
+			and_it_is_in_the_log_not_an_error: nt.some_noted.logged === 2 && nt.some_noted.errors === 0 && nt.some_noted.phase === 'rest' && nt.some_noted.weak === 0,
+			sorted_right: nt.sorted.kept === '1,2' && nt.sorted.nowhere === null,
+			noted_nowhere_still_stops: nt.noted_nowhere.stop && ! nt.noted_nowhere.pack && nt.noted_nowhere.phase === 'stopped' && nt.noted_nowhere.errors === 1 && /takes no new entries/.test( nt.noted_nowhere.say ),
+		} );
 		const m = e.many;
 		record( 'own AI: many packs taken at once', m, {
 			not_past_the_trial: m.trial.texts === 50 && m.trial.saved === 50 && m.trial.phase === 'look',

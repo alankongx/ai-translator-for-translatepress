@@ -1546,6 +1546,109 @@ $cases = array(
 		return $out;
 	},
 
+	// 0.8.7, every short text once: the last few of one lot of rows and the first of the next lot go
+	// into one pack. Each text is in it once, and the work goes on to the end.
+	'short_lots' => function () use ( $fresh, $plant, $connect, $trust, $wpdb ) {
+		$fresh();
+		$long = str_repeat( 'A longer sentence about the shop. ', 3 ); // Read with the short texts, too long to be one of them.
+		for ( $i = 0; $i < 360; $i++ ) {
+			$far = $i >= 60 && $i < 70;
+			$plant( 'fr_FR', $far ? $long . "Number $i." : "Lens cloth number $i", $far ? "Une phrase plus longue sur la boutique, trois fois. Numéro $i." : "Chiffon pour verres numéro $i", 1 );
+		}
+		$key = $connect();
+		$trust();
+		AITP_Agent::set_review( true );
+		AITP_Agent::set_short( true );
+		$logs  = function () use ( $wpdb ) { return (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . AITP_Schema::table( 'log' ) . " WHERE event = 'agent_not_saved'" ); };
+		$log0  = $logs();
+		$seen  = array();
+		$sizes = array();
+		$twice = 0;
+		$r     = AITP_Agent::call( 'next', array( 'language' => 'fr_FR' ), $key );
+		$p     = $r;
+		for ( $n = 0; $n < 40 && ( isset( $p['pack'] ) || ! empty( $p['wait'] ) ); $n++ ) {
+			if ( ! isset( $p['pack'] ) ) {
+				$r = AITP_Agent::call( 'next', array( 'language' => 'fr_FR' ), $key );
+				$p = $r;
+				continue;
+			}
+			$ids     = wp_list_pluck( $p['items'], 'id' );
+			$twice  += count( $ids ) - count( array_unique( $ids ) );
+			$sizes[] = count( $ids );
+			$back    = array();
+			foreach ( $p['items'] as $i ) {
+				$seen[ $i['id'] ] = ( isset( $seen[ $i['id'] ] ) ? $seen[ $i['id'] ] : 0 ) + 1;
+				$back[]           = array( 'id' => $i['id'], 'text' => $i['current'] );
+			}
+			$r = AITP_Agent::call( 'submit', array( 'pack' => $p['pack'], 'translations' => $back ), $key );
+			$p = isset( $r['next'] ) ? $r['next'] : ( isset( $r['wait'] ) ? $r : array() );
+		}
+		$s   = AITP_Agent::state();
+		$log = $logs() - $log0;
+		return array( 'sizes' => $sizes, 'handed_out' => count( $seen ), 'most' => $seen ? max( $seen ) : 0, 'twice_in_a_pack' => $twice, 'phase' => $s['phase'], 'halt' => isset( $s['halt'] ) ? $s['halt'] : '', 'weak' => (int) $s['weak'], 'through' => ! empty( $s['sfin']['fr_FR'] ), 'end' => array( 'stop' => ! empty( $r['stop'] ), 'say' => isset( $r['say'] ) ? mb_substr( $r['say'], 0, 90 ) : '' ), 'errors_logged' => $log, 'open' => (int) $wpdb->get_var( 'SELECT COUNT(*) FROM ' . AITP_Schema::table( 'audit' ) . " WHERE state = 'open'" ), 'tasks' => AITP_Tasks::count( 'agent' ) );
+	},
+
+	// 0.8.7, the list of what is handed out takes fewer entries than a pack has texts. A text that is
+	// noted for another pack is left out and the work goes on; only when the database took a text
+	// nowhere does everything stop.
+	'noted_twice' => function () use ( $fresh, $plant, $connect, $trust, $wpdb ) {
+		$fresh();
+		for ( $i = 0; $i < 100; $i++ ) {
+			$plant( 'fr_FR', "Lens cloth number $i", "Chiffon pour verres numéro $i", 1 );
+		}
+		$a = $connect( 'claude' );
+		$b = $connect( 'codex' );
+		$trust();
+		AITP_Agent::set_review( true );
+		AITP_Agent::set_short( true );
+		$want  = array( 'language' => 'fr_FR' );
+		$logs  = function ( $event ) use ( $wpdb ) { return (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(*) FROM ' . AITP_Schema::table( 'log' ) . ' WHERE event = %s', $event ) ); };
+		$log0  = array( $logs( 'agent_twice' ), $logs( 'agent_not_saved' ) );
+		$first = AITP_Agent::call( 'next', $want, $a );
+		// As if the looking did not know what is handed out already.
+		$blind = function ( $q ) { return strpos( $q, 'SELECT a.* FROM' ) === 0 ? str_replace( 'k.job IN (', '1 = 0 AND k.job IN (', $q ) : $q; };
+		AITP_Agent::set_review( true ); // From the top again.
+		add_filter( 'query', $blind );
+		$all = AITP_Agent::call( 'next', $want, $b );
+		remove_filter( 'query', $blind );
+		$out = array( 'first' => count( $first['items'] ), 'all_noted' => array( 'wait' => ! empty( $all['wait'] ), 'pack' => isset( $all['pack'] ), 'phase' => AITP_Agent::state()['phase'], 'tasks' => AITP_Tasks::count( 'agent' ) ) );
+		// Ten of them are free again.
+		$free = array_slice( AITP_Tasks::first( 'agent', 100, true ), 0, 10, true );
+		AITP_Tasks::remove( array_keys( $free ) );
+		AITP_Agent::set_review( true );
+		add_filter( 'query', $blind );
+		$some = AITP_Agent::call( 'next', $want, $b );
+		remove_filter( 'query', $blind );
+		$ids  = isset( $some['items'] ) ? array_map( 'intval', wp_list_pluck( $some['items'], 'id' ) ) : array();
+		$gone = array_map( 'intval', wp_list_pluck( $free, 'r' ) );
+		sort( $ids );
+		sort( $gone );
+		$back = array();
+		foreach ( isset( $some['items'] ) ? $some['items'] : array() as $i ) {
+			$back[] = array( 'id' => $i['id'], 'text' => $i['current'] );
+		}
+		$r = isset( $some['pack'] ) ? AITP_Agent::call( 'submit', array( 'pack' => $some['pack'], 'translations' => $back ), $b ) : array();
+		$out['some_noted'] = array( 'texts' => count( $ids ), 'the_free_ones' => $ids === $gone, 'phase' => AITP_Agent::state()['phase'], 'weak' => (int) AITP_Agent::state()['weak'], 'found_right' => isset( $r['found_right'] ) ? $r['found_right'] : null, 'mine_still' => count( array_filter( AITP_Tasks::first( 'agent', 100, true ), function ( $c ) use ( $first ) { return $c['p'] === $first['pack']; } ) ), 'logged' => $logs( 'agent_twice' ) - $log0[0], 'errors' => $logs( 'agent_not_saved' ) - $log0[1] );
+		// The database says nothing and takes nothing.
+		$mute = function ( $q ) { return strpos( $q, 'INSERT IGNORE INTO ' . AITP_Schema::table( 'tasks' ) ) === 0 ? 'DO 0' : $q; };
+		add_filter( 'query', $mute );
+		$none = AITP_Agent::call( 'next', $want, $b );
+		remove_filter( 'query', $mute );
+		// The sorting itself: found twice, sent back before, noted for another pack, noted nowhere.
+		AITP_Tasks::clear( 'agent' );
+		$c = function ( $row, $pack ) { return array( 'p' => $pack, 'k' => 'x', 'u' => time() + 600, 'l' => 'fr_FR', 'r' => $row, 'f' => 1 ); };
+		AITP_Tasks::add( 'agent', array( $c( 1, 'mine' ), $c( 2, '' ), $c( 3, 'other' ) ), array( 'AITP_Agent', 'task_key' ) );
+		$old   = array_search( 2, array_map( 'intval', wp_list_pluck( AITP_Tasks::first( 'agent', 10, true ), 'r' ) ), true );
+		$noted = new ReflectionMethod( 'AITP_Agent', 'noted' );
+		$noted->setAccessible( true );
+		$item  = function ( $row, $task = 0 ) use ( $c ) { return array( 'c' => $c( $row, '' ), 'text' => "t$row" ) + ( $task ? array( 'task' => $task ) : array() ); };
+		$kept  = $noted->invoke( null, 'mine', array( $item( 1 ), $item( 1 ), $item( 2, $old ), $item( 3 ) ) );
+		$out['sorted'] = array( 'kept' => is_array( $kept ) ? implode( ',', array_map( function ( $i ) { return $i['c']['r']; }, $kept ) ) : null, 'nowhere' => $noted->invoke( null, 'mine', array( $item( 1 ), $item( 4 ) ) ) );
+		AITP_Tasks::clear( 'agent' );
+		$out['noted_nowhere'] = array( 'stop' => ! empty( $none['stop'] ), 'pack' => isset( $none['pack'] ), 'say' => isset( $none['say'] ) ? mb_substr( $none['say'], 0, 60 ) : '', 'phase' => AITP_Agent::state()['phase'], 'errors' => $logs( 'agent_not_saved' ) - $log0[1] );
+		return $out;
+	},
+
 	'_leave'    => function () use ( $fresh, $plain, $connect, $trust, $work, $wpdb, $dict, $done ) {
 		$fresh();
 		$plain( 'fr_FR', 1000, 40 );
